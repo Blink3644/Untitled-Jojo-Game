@@ -51,7 +51,13 @@ CANVAS = pal.add("Ring canvas", "#efe3c4", "#c9b894", "#8e7f64")
 ROPE = pal.add("Ring rope", "#ff6a6a", "#c83c46", "#842532")
 LAMP = pal.add("Gaslight (glows)", "#fff7cc", "#ffdc80", "#f0a848")
 GREEN = pal.add("Bottle green", "#4f9a62", "#2f6a44", "#1b432c")
-EMISSIVE = {HAMON, LAMP}
+VIOLET = pal.add("B violet", "#a866e6", "#6a2fa0", "#3e1a66")
+SILVER = pal.add("B hair, silver", "#ffffff", "#d6d8ea", "#9a9cc0")
+PALE = pal.add("Skin pale", "#fbeae6", "#e0c2c4", "#a88894")
+GLOVE = pal.add("B gloves + boots", "#5a3a6e", "#3a2448", "#241630")
+BLOOD = pal.add("Vampire red (glows)", "#ff8aa0", "#e8204a", "#8a1030")
+AUBURN = pal.add("A hair, auburn", "#f08a44", "#b04e22", "#6a2a14")
+EMISSIVE = {HAMON, LAMP, BLOOD}
 
 
 # --------------------------------------------------------------- duelists ----
@@ -59,11 +65,11 @@ def limb(g: Grid, a, b, r0, r1, c, **kw):
     g.capsule(a, b, r0, r1, c, **kw)
 
 
-def face(g: Grid, cx, cy, cz, skin: int):
-    """Eyes, heavy brow and mouth on the +y face of a head centred at (cx,cy,cz)."""
+def face(g: Grid, cx, cy, cz, skin: int, eye: int = EYE):
+    """Eyes, heavy brows, nose and mouth on the +y face of a head centred at (cx,cy,cz)."""
     fy = int(cy + 5)
     for ex in (cx - 2, cx + 2):
-        g.box(ex, ex, fy - 1, fy, cz + 1, cz + 1, EYE)              # eyes
+        g.box(ex, ex, fy - 1, fy, cz + 1, cz + 1, eye)              # eyes
     g.box(cx - 3, cx - 2, fy - 1, fy, cz + 3, cz + 3, EYE)           # heavy brows
     g.box(cx + 2, cx + 3, fy - 1, fy, cz + 3, cz + 3, EYE)
     g.box(cx, cx, fy, fy + 1, cz - 1, cz, skin)                      # nose
@@ -71,103 +77,125 @@ def face(g: Grid, cx, cy, cz, skin: int):
 
 
 def duelist_a() -> Grid:
-    """The Bruiser: inverted-triangle silhouette, wrapped fists, sculpted crest."""
-    g = Grid(44, 44, 72)
-    cx, cy = 22, 20
-    # legs: wide boxer stance
-    hipL, hipR = (cx - 5, cy, 31), (cx + 5, cy, 31)
-    kneeL, kneeR = (cx - 9, cy + 3, 17), (cx + 8, cy - 3, 17)
-    ankL, ankR = (cx - 11, cy + 5, 4), (cx + 10, cy - 5, 4)
+    """The Heir: a towering noble Hamon brawler. Breathing pose: one hand on the
+    chest drawing breath, the other fist thrown skyward, crackling with Hamon."""
+    g = Grid(52, 50, 90)
+    cx, cy = 26, 22
+    # legs: planted power stance in tall riding boots
+    hipL, hipR = (cx - 6, cy, 36), (cx + 6, cy, 36)
+    kneeL, kneeR = (cx - 10, cy + 5, 20), (cx + 9, cy - 2, 19)
+    ankL, ankR = (cx - 12, cy + 7, 4), (cx + 11, cy - 4, 4)
     for h, k, a in ((hipL, kneeL, ankL), (hipR, kneeR, ankR)):
-        limb(g, h, k, 4.6, 3.4, CHAR)
-        limb(g, k, a, 3.4, 2.6, CHAR)
-        limb(g, a, (a[0], a[1] + 4, 2), 2.9, 2.9, BOOT)
-        limb(g, (a[0], a[1], 9), a, 3.0, 3.0, BOOT)
-    g.box(0, 43, 0, 43, 0, 0, 0)
-    # torso: narrow waist, huge chest
-    g.slab((cx, cy), 7, 5.2, 30, 52, CRIMSON, taper_top=1.65)
-    g.recolor(CRIMSON, CREAM, lambda x, y, z: (np.abs(x - cx) < 2.6) & (y > cy + 1) & (z > 36))
-    g.slab((cx, cy), 7.4, 5.6, 31, 34, BOOT)  # belt
-    g.box(cx - 1, cx + 1, cy + 5, cy + 6, 31, 34, BRASS)  # buckle
-    for bz in (39, 44):  # waistcoat buttons
-        g.box(cx + 3, cx + 3, cy + 5, cy + 5, bz, bz, BRASS)
-    # shoulders + neck + neckerchief
-    for sx in (cx - 10, cx + 10):
-        g.ellipsoid((sx, cy, 50), (4.4, 4.2, 4.0), SKIN_A)
-    limb(g, (cx, cy, 50), (cx, cy + 1, 55), 3.0, 2.6, SKIN_A)
-    g.ellipsoid((cx, cy + 4, 51), (3.0, 2.0, 2.0), CRIMSON)
-    # arms: guard. Lead (left, -x) forward, rear (right) cocked by the chin.
-    elL, fistL = (cx - 12, cy + 6, 41), (cx - 6, cy + 13, 50)
-    elR, fistR = (cx + 12, cy + 2, 40), (cx + 6, cy + 9, 48)
-    for sh, el, fi in (((cx - 10, cy, 50), elL, fistL), ((cx + 10, cy, 50), elR, fistR)):
-        limb(g, sh, el, 3.6, 3.0, SKIN_A)
-        limb(g, el, fi, 3.2, 3.4, SKIN_A)
-        t = 0.55
-        mid = tuple(el[i] + (fi[i] - el[i]) * t for i in range(3))
-        limb(g, mid, fi, 3.5, 3.6, BANDAGE)
-        g.ellipsoid(fi, (3.9, 3.9, 3.6), BANDAGE)
-    # head + sculpted crest (JoJo hair = a sculpted shape, not strands)
-    hz = 59
-    g.ellipsoid((cx, cy + 1, hz), (4.6, 5.0, 5.6), SKIN_A)
-    g.ellipsoid((cx, cy - 0.5, hz + 3), (4.9, 4.8, 3.4), HAIR_A, zmin=hz + 4)
-    g.ellipsoid((cx, cy - 1.5, hz), (4.9, 4.4, 5.4), HAIR_A, zmin=hz - 3)
-    limb(g, (cx, cy + 4, hz + 5), (cx, cy - 7, hz + 11), 3.6, 1.6, HAIR_A)
-    limb(g, (cx - 3, cy + 1, hz + 3), (cx - 4, cy - 6, hz + 7), 2.4, 1.2, HAIR_A)
-    limb(g, (cx + 3, cy + 1, hz + 3), (cx + 4, cy - 6, hz + 7), 2.4, 1.2, HAIR_A)
-    face(g, cx, cy + 1, hz, SKIN_A)
+        limb(g, h, k, 5.2, 3.8, CHAR)
+        limb(g, k, a, 3.8, 3.0, CHAR)
+        limb(g, (k[0], k[1], k[2] - 1), a, 3.9, 3.2, BOOT)               # boot shaft to the knee
+        limb(g, a, (a[0], a[1] + 5, 2), 3.2, 3.0, BOOT)
+        g.box(k[0] - 1, k[0] + 1, k[1] + 3, k[1] + 4, k[2] - 4, k[2] - 3, BRASS)  # buckle
+    g.v[:, :, 0] = 0
+    # torso: enormous chest over a narrow waist
+    g.slab((cx, cy), 8, 6, 34, 58, CREAM, taper_top=1.8)
+    g.slab((cx, cy), 8.6, 6.4, 35, 53, CRIMSON, taper_top=1.55)          # waistcoat
+    g.recolor(CRIMSON, CREAM, lambda x, y, z: (np.abs(x - cx) < (z - 34) * 0.22) & (y > cy + 2))
+    for bz in (38, 42, 46):
+        g.box(cx, cx, cy + 6, cy + 7, bz, bz, BRASS)
+    g.slab((cx, cy), 8.4, 6.4, 34, 36, BOOT)                             # belt
+    g.box(cx - 1, cx + 1, cy + 6, cy + 7, 34, 36, BRASS)
+    # cravat: a loose green knot with a tail lying over the shirt
+    g.ellipsoid((cx, cy + 6, 56), (2.6, 1.8, 1.8), GREEN)
+    limb(g, (cx, cy + 7, 55), (cx + 1, cy + 8, 49), 1.6, 1.2, GREEN)
+    # shoulders, neck
+    shL, shR = (cx - 13, cy, 57), (cx + 13, cy, 57)
+    for sh in (shL, shR):
+        g.ellipsoid(sh, (5.0, 4.8, 4.6), SKIN_A)
+    limb(g, (cx, cy, 57), (cx, cy + 1, 62), 3.6, 3.2, SKIN_A)
+    # arms: right fist skyward with Hamon, left palm on chest
+    elR, fiR = (cx + 17, cy + 3, 67), (cx + 13, cy + 5, 79)
+    elL, haL = (cx - 16, cy + 7, 46), (cx - 5, cy + 9, 51)
+    for sh, el, fi, glow in ((shR, elR, fiR, True), (shL, elL, haL, False)):
+        limb(g, sh, el, 4.2, 3.4, SKIN_A)
+        limb(g, el, fi, 3.6, 3.4, SKIN_A)
+        cuff = tuple(el[i] + (fi[i] - el[i]) * 0.62 for i in range(3))
+        cuff2 = tuple(el[i] + (fi[i] - el[i]) * 0.8 for i in range(3))
+        limb(g, cuff, cuff2, 3.9, 3.9, BOOT)                             # leather bracer
+        limb(g, cuff2, cuff2, 4.0, 4.0, BRASS)
+        g.ellipsoid(fi, (3.8, 3.8, 3.6), HAMON if glow else SKIN_A)
+    # head: square jaw, auburn hair rising into a breaking wave
+    hz = 67
+    cyh = cy + 1
+    g.ellipsoid((cx, cyh, hz), (4.8, 5.2, 6.0), SKIN_A)
+    g.box(cx - 4, cx + 4, cyh - 2, cyh + 4, hz - 5, hz - 3, SKIN_A)     # jaw
+    g.ellipsoid((cx, cyh - 1.5, hz + 2), (5.2, 4.8, 4.4), AUBURN, zmin=hz + 4)
+    g.ellipsoid((cx, cyh - 2.5, hz), (5.1, 4.2, 5.6), AUBURN, zmin=hz - 3)
+    limb(g, (cx, cyh - 5, hz + 4), (cx, cyh + 2, hz + 11), 4.2, 3.4, AUBURN)   # wave rises
+    limb(g, (cx, cyh + 2, hz + 11), (cx, cyh + 7, hz + 8), 3.0, 1.6, AUBURN)   # and curls forward
+    for sx in (cx - 5, cx + 5):
+        g.box(sx, sx, cyh, cyh + 2, hz - 2, hz + 2, AUBURN)              # sideburns
+    face(g, cx, cyh, hz, SKIN_A)
     return g
 
 
 def duelist_b() -> Grid:
-    """The Adept: tall and narrow, long coat with flared tails, braid, Hamon hand."""
-    g = Grid(52, 44, 74)
-    cx, cy = 26, 20
-    # coat tails first (legs overwrite inside the front opening)
-    g.slab((cx, cy - 1), 9.5, 7.5, 12, 36, TEAL, taper_top=0.62)
-    g.v[:, cy + 2:, :37][g.v[:, cy + 2:, :37] == TEAL] = 0  # open front
-    g.v[:, :, :12] = 0
-    # legs: contrapposto, one crossed forward
-    hipL, hipR = (cx - 3, cy, 32), (cx + 3, cy, 32)
-    kneeL, kneeR = (cx - 4, cy + 1, 17), (cx + 1, cy + 6, 18)
-    ankL, ankR = (cx - 4, cy + 1, 4), (cx - 1, cy + 10, 4)
-    for h, k, a in ((hipL, kneeL, ankL), (hipR, kneeR, ankR)):
-        limb(g, h, k, 3.6, 2.8, IVORY)
-        limb(g, k, a, 2.8, 2.2, IVORY)
-        limb(g, (a[0], a[1], 11), a, 2.6, 2.6, BOOT)
-        limb(g, a, (a[0], a[1] + 4, 2), 2.4, 2.2, BOOT)
-    # torso: narrow and tall
-    g.slab((cx, cy), 5.2, 4.4, 30, 52, TEAL, taper_top=1.35)
-    g.recolor(TEAL, IVORY, lambda x, y, z: (np.abs(x - cx) < 1.8) & (y > cy + 1) & (z > 33) & (z < 50))
-    g.slab((cx, cy), 5.6, 4.8, 33, 35, BRASS)  # sash
-    # high collar
-    g.ellipsoid((cx, cy, 53), (5.0, 4.6, 4.0), TEAL, zmin=50)
-    g.v[cx - 2:cx + 3, cy + 1:, 50:58][g.v[cx - 2:cx + 3, cy + 1:, 50:58] == TEAL] = 0
-    limb(g, (cx, cy, 50), (cx, cy + 1, 56), 2.4, 2.2, SKIN_B)
-    # arms: right hand framing the face, left arm flung out with Hamon
-    shL, shR = (cx - 7, cy, 50), (cx + 7, cy, 50)
-    elR, hR = (cx + 13, cy + 3, 53), (cx + 5, cy + 6, 61)
-    elL, hL = (cx - 14, cy + 1, 50), (cx - 23, cy + 3, 53)
-    for sh, el, hd, glow in ((shR, elR, hR, False), (shL, elL, hL, True)):
-        g.ellipsoid(sh, (3.2, 3.2, 3.2), TEAL)
-        limb(g, sh, el, 2.8, 2.4, TEAL)
-        limb(g, el, hd, 2.5, 2.1, TEAL)
-        cuff = tuple(el[i] + (hd[i] - el[i]) * 0.75 for i in range(3))
-        limb(g, cuff, cuff, 2.7, 2.7, BRASS)
-        g.ellipsoid(hd, (2.4, 2.4, 2.6), HAMON if glow else SKIN_B)
-        # splayed fingers
-        for k in (-1.5, 0, 1.5):
-            tip = (hd[0] + (hd[0] - el[0]) * 0.25 + k * 0.6, hd[1] + 1.2, hd[2] + 2.5 + abs(k) * -0.6)
-            limb(g, hd, tip, 0.8, 0.6, HAMON if glow else SKIN_B)
-    # head + sweep + braid
-    hz = 61
-    g.ellipsoid((cx, cy + 1, hz), (4.2, 4.6, 5.4), SKIN_B)
-    g.ellipsoid((cx, cy - 1, hz + 2), (4.6, 4.6, 4.2), HAIR_B, zmin=hz + 4)
-    g.ellipsoid((cx, cy - 1.5, hz), (4.6, 4.2, 5.2), HAIR_B, zmin=hz - 4)
-    limb(g, (cx - 4, cy + 4, hz + 5), (cx + 5, cy + 5, hz + 2), 1.8, 1.0, HAIR_B)  # swept fringe
-    limb(g, (cx, cy - 4, hz - 2), (cx + 1, cy - 8, hz - 22), 2.2, 1.3, HAIR_B)  # braid
-    for bz in (hz - 9, hz - 16):
-        g.ellipsoid((cx + 0.5, cy - 6, bz), (2.4, 2.4, 1.2), BRASS)
-    face(g, cx, cy + 1, hz, SKIN_B)
+    """The Usurper: a flamboyant vampire rival. Leans back looking down his nose,
+    one clawed hand splayed over his face, the other pointing at his opponent."""
+    g = Grid(56, 52, 84)
+    cx, cy = 28, 20
+    # legs: one straight, one stepped forward on the toe, knees together
+    hipL, hipR = (cx - 3, cy, 36), (cx + 3, cy, 36)
+    kneeL, kneeR = (cx - 3, cy + 1, 19), (cx, cy + 7, 21)
+    ankL, ankR = (cx - 3, cy + 1, 4), (cx - 1, cy + 10, 6)
+    for h, k, a, toe in ((hipL, kneeL, ankL, (cx - 3, cy + 5, 1)), (hipR, kneeR, ankR, (cx - 1, cy + 14, 1))):
+        limb(g, h, k, 3.8, 2.8, CHAR)
+        limb(g, k, a, 2.8, 2.2, CHAR)
+        limb(g, (k[0], k[1], k[2] + 1), a, 3.0, 2.4, GLOVE)              # tall boots
+        limb(g, a, toe, 2.4, 1.4, GLOVE)
+        limb(g, (k[0], k[1] + 1, k[2] + 1), (k[0], k[1] + 1, k[2] + 1), 2.0, 2.0, SILVER)  # knee guard
+    # torso: leans back as it rises
+    for z in range(34, 59):
+        t = (z - 34) / 24
+        g.ellipsoid((cx, cy - t * 5, z), (5.6 + 3.6 * t, 4.4, 0.8), PALE)
+    # coat: violet, open to the navel, sleeves, long split tails behind
+    for z in range(34, 59):
+        t = (z - 34) / 24
+        g.ellipsoid((cx, cy - t * 5 - 0.6, z), (6.2 + 3.8 * t, 4.6, 0.8), VIOLET)
+    g.recolor(VIOLET, PALE, lambda x, y, z: (np.abs(x - cx) < 1.5 + (z - 34) * 0.2) & (y > cy - (z - 34) * 0.21 + 1.5))
+    g.slab((cx, cy - 2), 9.5, 6.5, 10, 36, VIOLET, taper_top=0.62)      # tails
+    g.v[:, cy - 2:, :37][g.v[:, cy - 2:, :37] == VIOLET] = 0            # open in front
+    for x in range(0, 56, 4):                                            # dagged hem
+        g.v[x:x + 2, :, 10:13][g.v[x:x + 2, :, 10:13] == VIOLET] = 0
+    g.slab((cx, cy), 6.0, 4.8, 34, 36, SILVER)                           # silver belt
+    # flared standing collar, open at the front
+    for z in range(54, 70):
+        t = (z - 54) / 15
+        g.ellipsoid((cx, cy - 6, z), (7 + 6 * t, 5 + 3 * t, 0.8), VIOLET)
+        g.ellipsoid((cx, cy - 6, z), (5.5 + 6 * t, 3.5 + 3 * t, 0.8), 0)
+    g.v[:, cy - 1:, 54:71][g.v[:, cy - 1:, 54:71] == VIOLET] = 0
+    g.recolor(VIOLET, SILVER, lambda x, y, z: (z >= 67))                 # silver trim on the collar
+    # neck and shoulders
+    limb(g, (cx, cy - 5, 57), (cx, cy - 4, 62), 2.6, 2.4, PALE)
+    shL, shR = (cx - 9, cy - 5, 56), (cx + 9, cy - 5, 56)
+    for sh in (shL, shR):
+        g.ellipsoid(sh, (3.6, 3.6, 3.4), VIOLET)
+    # arms: right claw over the face, left pointing at the opponent
+    elR, hR = (cx + 14, cy, 52), (cx + 3, cy + 3, 64)
+    elL, hL = (cx - 15, cy + 1, 56), (cx - 23, cy + 7, 57)
+    for sh, el, hd in ((shR, elR, hR), (shL, elL, hL)):
+        limb(g, sh, el, 3.0, 2.5, VIOLET)
+        limb(g, el, hd, 2.5, 2.1, GLOVE)                                 # long gloves
+        g.ellipsoid(hd, (2.4, 2.4, 2.6), GLOVE)
+    for k in (-1.6, -0.5, 0.6, 1.7):                                    # splayed claws over the face
+        limb(g, hR, (hR[0] + k * 1.2, hR[1] + 1, hR[2] + 4 - abs(k)), 0.8, 0.6, GLOVE)
+        g.box(int(hR[0] + k * 1.2), int(hR[0] + k * 1.2), int(hR[1] + 1), int(hR[1] + 1),
+              int(hR[2] + 4 - abs(k)), int(hR[2] + 4 - abs(k)), BLOOD)
+    limb(g, hL, (hL[0] - 3, hL[1] + 4, hL[2]), 0.9, 0.7, GLOVE)        # the accusing finger
+    # head: tilted back, silver hair swept back into long points
+    hz = 65
+    cyh = cy - 4
+    g.ellipsoid((cx, cyh, hz), (4.4, 4.8, 5.6), PALE)
+    g.ellipsoid((cx, cyh - 1.5, hz + 2), (4.8, 4.6, 4.4), SILVER, zmin=hz + 4)
+    g.ellipsoid((cx, cyh - 2.5, hz), (4.8, 4.0, 5.4), SILVER, zmin=hz - 4)
+    for dx, dz, ln in ((-3, 2, 12), (0, 4, 15), (3, 2, 12), (-4, -2, 10), (4, -2, 10)):
+        limb(g, (cx + dx * 0.6, cyh - 3, hz + dz), (cx + dx * 1.4, cyh - ln, hz + dz - ln * 0.7), 2.2, 0.8, SILVER)
+    face(g, cx, cyh, hz, PALE, eye=BLOOD)
     return g
 
 
@@ -326,21 +354,44 @@ def hamon_ripples(img: Image.Image, cx, cy, scale=1.0):
         d.polygon([(x, y - s * 2), (x + s, y), (x, y + s * 2), (x - s, y)], fill=hex_rgb("#fff6b8"))
 
 
+def vampire_aura(img: Image.Image, cx, cy, scale=1.0):
+    """Jagged crimson menace spikes radiating from a point (vampire counterpart to Hamon ripples)."""
+    d = ImageDraw.Draw(img)
+    rnd = random.Random(23)
+    for i in range(22):
+        a = i / 22 * 2 * math.pi + rnd.uniform(-0.1, 0.1)
+        r0, r1 = 16 * scale, rnd.uniform(40, 80) * scale
+        w = 0.09
+        pts = [(cx + math.cos(a - w) * r0, cy + math.sin(a - w) * r0 * 0.8),
+               (cx + math.cos(a) * r1, cy + math.sin(a) * r1 * 0.8),
+               (cx + math.cos(a + w) * r0, cy + math.sin(a + w) * r0 * 0.8)]
+        d.polygon(pts, fill=hex_rgb("#e8204a") if i % 2 else hex_rgb("#8a1030"))
+
+
 def character_card(vox: np.ndarray, title: str, sub: str, bg_top: str, bg_bot: str, line_col: str,
-                   fname: str, hamon_at=None) -> Image.Image:
+                   fname: str, hamon_at=None, aura=None, go_cols=("#7a1c6e", "#3a1450")) -> Image.Image:
     fig = render(vox, pal, s=9, emissive=EMISSIVE, pad=30)
     W, H = 900, 1100
     card = gradient((W, H), bg_top, bg_bot)
     speed_lines(card, W * 0.5, H * 0.48, hex_rgb(line_col) + (255,))
     fx = (W - fig.width) // 2
     fy = H - fig.height - 150
-    card.alpha_composite(fig, (fx, fy))
+    if aura is None:
+        card.alpha_composite(fig, (fx, fy))
     if hamon_at is not None:
         hx, hy = hamon_at(fig)
         hamon_ripples(card, fx + hx, fy + hy, 1.3)
+    if aura is not None:
+        hx, hy = aura(fig)
+        aura_layer = Image.new("RGBA", card.size, (0, 0, 0, 0))
+        vampire_aura(aura_layer, fx + hx, fy + hy, 4.2)
+        under = card.copy()
+        under.alpha_composite(aura_layer)
+        under.alpha_composite(fig, (fx, fy))
+        card = under
     d = ImageDraw.Draw(card)
     for i, (gx, gy) in enumerate(((60, 120), (120, 210), (690, 150), (760, 250))):
-        draw_go(d, gx, gy, 70 - i * 4, hex_rgb("#7a1c6e") if i % 2 else hex_rgb("#3a1450"))
+        draw_go(d, gx, gy, 70 - i * 4, hex_rgb(go_cols[i % 2]))
     d.rectangle((0, H - 120, W, H), fill=INK)
     label(d, (36, H - 104), title, 42, fill=(255, 241, 214))
     label(d, (38, H - 50), sub, 22, fill=(220, 200, 170), bold=False)
@@ -352,23 +403,31 @@ def main():
     a = duelist_a()
     b = duelist_b()
     av, bv = face_plus_x(a), face_plus_x(b)
-    write_vox(os.path.join(VOX, "duelist_a_bruiser.vox"), av, pal)
-    write_vox(os.path.join(VOX, "duelist_b_adept.vox"), bv, pal)
+    chars = os.path.join(ROOT, "assets", "characters")
+    os.makedirs(chars, exist_ok=True)
+    write_vox(os.path.join(chars, "duelist_a.vox"), av, pal)
+    write_vox(os.path.join(chars, "duelist_b.vox"), bv, pal)
 
-    character_card(av, "DUELIST A  ·  THE BRUISER",
-                   "Inverted triangle, wrapped fists, sculpted crest. Crimson + brass.",
-                   "#ffb347", "#e8456b", "#ffd27a", "concept_duelist_a.png")
-
-    # Hamon hand position for B: find the brightest emissive pixels in its render.
+    # Hamon fist position: find the brightest gold pixels in the render.
     def hamon_spot(fig: Image.Image):
         arr = np.asarray(fig).astype(int)
         m = (arr[..., 0] > 250) & (arr[..., 1] > 235) & (arr[..., 2] > 150) & (arr[..., 2] < 200)
         ys, xs = np.nonzero(m)
-        return (float(xs.mean()), float(ys.mean())) if len(xs) else (fig.width * 0.8, fig.height * 0.4)
+        return (float(xs.mean()), float(ys.mean())) if len(xs) else (fig.width * 0.8, fig.height * 0.2)
 
-    character_card(bv, "DUELIST B  ·  THE ADEPT",
-                   "Tall and narrow, flared coat, braid. Teal + ivory. Hamon in the hand.",
-                   "#3a2a8a", "#1ab3a6", "#6a5ad0", "concept_duelist_b.png", hamon_at=hamon_spot)
+    def head_spot(fig: Image.Image):
+        a = np.asarray(fig.getchannel("A")) > 0
+        ys, xs = np.nonzero(a)
+        top = ys.min()
+        return (float(xs.mean()), float(top + (ys.max() - top) * 0.3))
+
+    character_card(av, "DUELIST A  ·  THE HEIR",
+                   "Towering noble Hamon brawler. Breath in, fist to the sky.",
+                   "#ffb347", "#e8456b", "#ffd27a", "concept_duelist_a.png", hamon_at=hamon_spot)
+    character_card(bv, "DUELIST B  ·  THE USURPER",
+                   "Flamboyant vampire rival. Leans back, looks down on you.",
+                   "#0b1e2a", "#1e6a78", "#2a4a66", "concept_duelist_b.png", aura=head_spot,
+                   go_cols=("#ff5ab4", "#e8204a"))
 
     # silhouettes test
     fa = render(av, pal, s=6, emissive=EMISSIVE, inner_lines=False, halftone=False)
@@ -402,7 +461,7 @@ def main():
     # versus shot + impact frame
     fa = render(av, pal, s=8, emissive=EMISSIVE)
     fb = ImageOps.mirror(render(bv, pal, s=8, emissive=EMISSIVE))
-    W, H = 1400, 820
+    W, H = 1400, max(fa.height, fb.height) + 80
     vs = gradient((W, H), "#2a1450", "#e8456b")
     speed_lines(vs, W / 2, H * 0.45, (255, 210, 122, 255), n=120, seed=5)
     vs.alpha_composite(fa, (W // 2 - fa.width - 40, H - fa.height - 40))
@@ -419,9 +478,9 @@ def main():
 
     # palette board
     groups = [
-        ("Duelist A", [CRIMSON, CREAM, CHAR, BOOT, BANDAGE, HAIR_A, SKIN_A]),
-        ("Duelist B", [TEAL, IVORY, HAIR_B, BRASS, SKIN_B]),
-        ("Powers + light", [HAMON, LAMP]),
+        ("Duelist A", [CRIMSON, CREAM, CHAR, BOOT, GREEN, AUBURN, SKIN_A]),
+        ("Duelist B", [VIOLET, SILVER, PALE, GLOVE, CHAR]),
+        ("Powers + light", [HAMON, BLOOD, LAMP, BRASS]),
         ("Foundry Yard", [BRICK, STONE, IRON, WOOD, CANVAS, ROPE, GREEN]),
     ]
     W, row = 1200, 150
