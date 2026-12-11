@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="StandProfile" format=3]
+
+[ext_resource type="Script" path="res://scripts/awakening/stand_profile.gd" id="1_script"]
+
+[resource]
+script = ExtResource("1_script")
+stand_id = &"killer_queen"
+display_name = "Killer Queen"
+era = 4
+weights = Dictionary[StringName, int]({
+&"deception": 1,
+&"desire": 3,
+&"paranoia": 1,
+&"restraint": 3
+})
+calibration = 0.942

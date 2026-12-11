@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="StandProfile" format=3]
+
+[ext_resource type="Script" path="res://scripts/awakening/stand_profile.gd" id="1_script"]
+
+[resource]
+script = ExtResource("1_script")
+stand_id = &"king_crimson"
+display_name = "King Crimson"
+era = 5
+weights = Dictionary[StringName, int]({
+&"deception": 2,
+&"dominance": 2,
+&"paranoia": 3
+})
+calibration = 1.2

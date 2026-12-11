@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="StandProfile" format=3]
+
+[ext_resource type="Script" path="res://scripts/awakening/stand_profile.gd" id="1_script"]
+
+[resource]
+script = ExtResource("1_script")
+stand_id = &"judgement"
+display_name = "Judgement"
+weights = Dictionary[StringName, int]({
+&"deception": 2,
+&"greed": 3,
+&"manipulation": 1
+})
+calibration = 1.2
