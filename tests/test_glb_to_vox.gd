@@ -68,7 +68,7 @@ func _test_convert() -> void:
 	check(doc.write_to_filesystem(state, TMP_GLB) == OK, "probe .glb is written")
 	probe.free()
 
-	var model: Dictionary = Voxelizer.convert_file(TMP_GLB, {"height": 64, "palette": "gaslight"})
+	var model: Dictionary = Voxelizer.convert_file(TMP_GLB, {"height": 64, "palette": "gaslight", "fine_head": false})
 	check(not model.has("error"), "probe converts (%s)" % model.get("error", "ok"))
 	if model.has("error"):
 		return
@@ -92,7 +92,7 @@ func _test_convert() -> void:
 	var solid: int = voxels.size() / 4
 	check(solid > int((model["stats"] as Dictionary)["surface_voxels"]), "inside is filled (%d solid voxels)" % solid)
 
-	var hollow: Dictionary = Voxelizer.convert_file(TMP_GLB, {"fill": false, "palette": "gaslight", "height": 64})
+	var hollow: Dictionary = Voxelizer.convert_file(TMP_GLB, {"fill": false, "palette": "gaslight", "height": 64, "fine_head": false})
 	var shell: PackedByteArray = hollow["voxels"]
 	check(shell.size() < voxels.size(), "--hollow keeps only the shell")
 	nose_x.clear()
@@ -134,6 +134,7 @@ func _test_convert() -> void:
 	DirAccess.remove_absolute(side)
 
 	check(Voxelizer.convert_file("user://does_not_exist.glb").has("error"), "a missing file reports an error")
+	_test_fine_head(mesh)
 	DirAccess.remove_absolute(TMP_GLB)
 	DirAccess.remove_absolute(TMP_VOX)
 
@@ -161,6 +162,44 @@ func _test_arms_down() -> void:
 	var kept: Array[Transform3D] = Voxelizer._posed_globals(skel, Transform3D.IDENTITY, {"arms_down": 0.0}, PackedStringArray())
 	check(kept[hand].origin.is_equal_approx(Vector3(0.74, 1.45, 0)), "arms_down 0 keeps the T-pose")
 	skel.free()
+
+
+## The fine head lines up with the body: together they fill the same box as the
+## single-grid model, the body stops at the cut, and CharacterModel finds the head.
+func _test_fine_head(whole: ArrayMesh) -> void:
+	var model: Dictionary = Voxelizer.convert_file(TMP_GLB, {"height": 64, "palette": "gaslight"})
+	check(model.has("head"), "a fine head is made by default")
+	if not model.has("head"):
+		return
+	var size: Vector3i = model["size"]
+	var cut: int = int(size.z * Voxelizer.HEAD_CUT)
+	var top: int = 0
+	var body: PackedByteArray = model["voxels"]
+	for i: int in body.size() / 4:
+		top = maxi(top, body[i * 4 + 2])
+	check(top == cut - 1, "the body stops at the cut (top z %d, cut %d)" % [top, cut])
+	var head: Dictionary = model["head"]
+	check((head["size"] as Vector3i).z == size.z * 2 - cut * 2, "the head file covers the cut to the crown at twice the detail")
+	var body_mesh: ArrayMesh = Loader.build_mesh(model, 0.03)
+	var head_mesh: ArrayMesh = Loader.build_mesh(head, 0.015)
+	var joined: AABB = body_mesh.get_aabb().merge(AABB(head_mesh.get_aabb().position + (head["offset"] as Vector3) * 0.03, head_mesh.get_aabb().size))
+	var want: AABB = whole.get_aabb()
+	check(joined.position.distance_to(want.position) < 0.035 and joined.end.distance_to(want.end) < 0.035,
+		"body + head fill the same box as the one-grid model (%s vs %s)" % [joined, want])
+	var hp: String = TMP_VOX.get_basename() + "_head.vox"
+	Writer.write_vox(TMP_VOX, model)
+	Writer.write_vox(hp, head)
+	var side: String = TMP_VOX.get_basename() + ".json"
+	var off: Vector3 = (head["offset"] as Vector3) * 0.03
+	var f: FileAccess = FileAccess.open(side, FileAccess.WRITE)
+	f.store_string(JSON.stringify({"head": {"file": hp.get_file(), "voxel_size": 0.015, "offset": [off.x, off.y, off.z]}}))
+	f.close()
+	var cm := preload("res://scripts/art/character_model.gd")
+	var info: Dictionary = cm.model_head_info(TMP_VOX)
+	check(not info.is_empty() and (info["offset"] as Vector3).is_equal_approx(off), "CharacterModel reads the head from the sidecar")
+	check(cm.model_head_info("") .is_empty(), "no model, no head")
+	DirAccess.remove_absolute(side)
+	DirAccess.remove_absolute(hp)
 
 
 ## A spare piece lying on the floor beside the body goes; a shoe under it stays.

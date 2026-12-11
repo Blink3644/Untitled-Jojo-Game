@@ -32,7 +32,12 @@ const DEFAULTS: Dictionary = {
 	"detail": 1.0,  ## how hard small, contrasting details (straps, emblems) are kept; 0 = off
 	"shades": true,  ## fold lit and shaded versions of one colour into one flat colour (the game's toon shader does the shading)
 	"despeckle": 2,  ## recolour patches of this many voxels or fewer that match nothing around them (0 = off)
+	"fine_head": true,  ## also make the head at twice the detail, as a separate file (see split_head)
 }
+
+## Where the fine head starts, as a share of the model's height (just under the chin
+## on a typical figure; long hair below it stays in the body).
+const HEAD_CUT: float = 0.86
 
 ## Samples per voxel along a triangle edge. 2 means one sample every half voxel.
 const SAMPLES_PER_VOXEL: float = 2.0
@@ -41,16 +46,66 @@ const LIGHTNESS_WEIGHT: float = 0.5
 
 
 ## Returns {"size", "voxels", "palette"} plus "stats", or {"error": message}.
+## With "fine_head" on it also returns "head": see split_head.
 static func convert_file(path: String, options: Dictionary = {}) -> Dictionary:
 	var opts: Dictionary = with_defaults(options)
 	var tris: Dictionary = load_triangles(path, opts)
 	if tris.has("error"):
 		return tris
 	var result: Dictionary = voxelize(tris, opts)
-	if result.has("stats"):
-		result["stats"]["notes"] = tris["notes"]
-		result["stats"]["parts"] = tris.get("parts", PackedStringArray())
+	if result.has("error"):
+		return result
+	result["stats"]["notes"] = tris["notes"]
+	result["stats"]["parts"] = tris.get("parts", PackedStringArray())
+	add_fine_head(result, tris, opts)
 	return result
+
+
+## Voxelizes again at twice the height and moves the head into model["head"] (split_head),
+## when "fine_head" is on and the doubled height still fits a .vox file.
+static func add_fine_head(model: Dictionary, tris: Dictionary, opts: Dictionary) -> void:
+	if not bool(opts.get("fine_head", true)) or int(opts["height"]) * 2 > VoxWriterScript.MAX_SIDE:
+		return
+	var fine_opts: Dictionary = opts.duplicate()
+	fine_opts["height"] = int(opts["height"]) * 2
+	fine_opts["_tones"] = model["_tones"]
+	fine_opts["_draw_as"] = model["_draw_as"]
+	var fine: Dictionary = voxelize(tris, fine_opts)
+	if not fine.has("error"):
+		split_head(model, fine)
+
+
+## Faces need more voxels than one grid gives a whole figure (a 128-tall head is about
+## 12 voxels wide). The same model voxelized at twice the height lines up exactly with
+## the normal one (same origin, half the voxel size), so the head can come from it:
+## the body loses everything from HEAD_CUT up, and model["head"] gets the fine voxels
+## from there up as its own model, plus "offset": where its mesh origin sits relative to
+## the body's, in body voxels and game axes (multiply by the body's voxel size).
+static func split_head(model: Dictionary, fine: Dictionary) -> void:
+	var size: Vector3i = model["size"]
+	var fsize: Vector3i = fine["size"]
+	var cut: int = int(size.z * HEAD_CUT)
+	var body := PackedByteArray()
+	var voxels: PackedByteArray = model["voxels"]
+	for i: int in voxels.size() / 4:
+		if voxels[i * 4 + 2] < cut:
+			body.append_array([voxels[i * 4], voxels[i * 4 + 1], voxels[i * 4 + 2], voxels[i * 4 + 3]])
+	var head := PackedByteArray()
+	var fv: PackedByteArray = fine["voxels"]
+	for i: int in fv.size() / 4:
+		if fv[i * 4 + 2] >= cut * 2:
+			head.append_array([fv[i * 4], fv[i * 4 + 1], fv[i * 4 + 2] - cut * 2, fv[i * 4 + 3]])
+	if head.is_empty():
+		return
+	model["voxels"] = body
+	var hsize := Vector3i(fsize.x, fsize.y, fsize.z - cut * 2)
+	# Mesh origins are the footprint centre at the model's floor (VoxLoader). A fine voxel
+	# q is body voxel q / 2, lifted by the cut.
+	var mv_offset := Vector3(hsize.x * 0.25 - size.x * 0.5, hsize.y * 0.25 - size.y * 0.5, cut)
+	model["head"] = {
+		"size": hsize, "voxels": head, "palette": fine["palette"],
+		"offset": Vector3(-mv_offset.y, mv_offset.z, -mv_offset.x),
+	}
 
 
 static func with_defaults(options: Dictionary) -> Dictionary:
@@ -520,17 +575,28 @@ static func voxelize(tris: Dictionary, opts: Dictionary) -> Dictionary:
 	var pts: Array[Vector3] = []
 	for cell: int in surface:
 		pts.append(lab[cell])
-	var tone_labs: Array[Vector3] = _kmeans(pts, weights, int(opts["colors"]))
-	tone_labs = _drop_blend_tones(tone_labs, pts)
+	# A second pass at another size (the fine head) reuses the first pass's tones and
+	# shading groups, so both come out in exactly the same colours.
+	var tone_labs: Array[Vector3]
+	var draw_as := PackedInt32Array()
+	if opts.has("_tones"):
+		tone_labs = opts["_tones"]
+		draw_as = opts["_draw_as"]
+	else:
+		tone_labs = _kmeans(pts, weights, int(opts["colors"]))
+		tone_labs = _drop_blend_tones(tone_labs, pts)
 	# Each voxel's tone, then shading folded away: lit and shaded tones of one material
 	# are drawn with that material's main colour.
 	var tone_of: Dictionary = {}
 	for cell: int in surface:
 		tone_of[cell] = _nearest(lab[cell], tone_labs)
-	if bool(opts["shades"]):
-		var draw_as: PackedInt32Array = _fold_shades(tone_labs, tone_of)
-		for cell: int in surface:
-			tone_of[cell] = draw_as[int(tone_of[cell])]
+	if draw_as.is_empty():
+		for t: int in tone_labs.size():
+			draw_as.append(t)
+		if bool(opts["shades"]):
+			draw_as = _fold_shades(tone_labs, tone_of)
+	for cell: int in surface:
+		tone_of[cell] = draw_as[int(tone_of[cell])]
 	var tone_index := PackedInt32Array()  # tone -> palette colour index (1-based)
 	var palette: PackedColorArray
 	var mode: String = String(opts["palette"])
@@ -594,7 +660,7 @@ static func voxelize(tris: Dictionary, opts: Dictionary) -> Dictionary:
 					voxels.append_array([x, y, z, ci])
 					used[ci] = int(used.get(ci, 0)) + 1
 	return {
-		"size": size, "voxels": voxels, "palette": palette,
+		"size": size, "voxels": voxels, "palette": palette, "_tones": tone_labs, "_draw_as": draw_as,
 		"stats": {
 			"surface_voxels": surface_count, "voxels": voxels.size() / 4,
 			"colours_used": used, "triangles": pos.size() / 3, "warnings": warnings,

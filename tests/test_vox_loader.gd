@@ -35,6 +35,11 @@ func _init() -> void:
 	check(CharacterModel.resolve_path("no_such_model") == "", "missing model resolves to empty")
 	check(VoxLoader.load_mesh("res://project.godot", 0.03) == null, "a non-vox file is rejected")
 	check(CharacterModel.list_models().has("duelist_a"), "list_models finds the built-in models")
+	DirAccess.make_dir_recursive_absolute(CharacterModel.USER_DIR)
+	var head_file: String = CharacterModel.USER_DIR + "zz_test_head.vox"
+	DirAccess.copy_absolute(CharacterModel.resolve_path("duelist_a"), head_file)
+	check(not CharacterModel.list_models().has("zz_test_head"), "list_models skips fine head files")
+	DirAccess.remove_absolute(head_file)
 
 	print("vox loader tests: %d failure(s)" % failures)
 	quit(1 if failures > 0 else 0)

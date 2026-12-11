@@ -17,6 +17,7 @@ extends SceneTree
 ##                        just off the body); 0 keeps the pose as it is
 ##   --flatten <passes>   melt baked texture shading into flat colour, default 4 (0 = off)
 ##   --detail <0..2>      how hard small contrasting details (straps, emblems) are kept, default 1
+##   --no-fine-head       don't make the separate twice-as-fine head file (<id>_head.vox)
 ##   --keep-shading       keep lit and shaded versions of a colour apart (default folds them into one)
 ##   --despeckle <n>      recolour stray patches of n voxels or fewer, default 2 (0 = off)
 ##   --no-project         colour by averaging instead of by what's visible from outside (old way)
@@ -80,6 +81,18 @@ func _init() -> void:
 	var meta: Dictionary = {}
 	if size.z != 64:
 		meta["voxel_size"] = vsize
+	var head_path: String = out_path.get_basename() + "_head.vox"
+	if model.has("head"):
+		var head: Dictionary = model["head"]
+		var herr: Error = Writer.write_vox(head_path, head)
+		if herr != OK:
+			printerr("Failed to write %s (error %d)" % [head_path, herr])
+			quit(1)
+			return
+		var off: Vector3 = (head["offset"] as Vector3) * vsize
+		meta["head"] = {"file": head_path.get_file(), "voxel_size": snappedf(vsize * 0.5, 0.00001), "offset": [snappedf(off.x, 0.0001), snappedf(off.y, 0.0001), snappedf(off.z, 0.0001)]}
+	elif FileAccess.file_exists(head_path):
+		DirAccess.remove_absolute(head_path)
 	var credits: Dictionary = Voxelizer.read_credits(input)
 	if not credits.is_empty():
 		meta["credits"] = credits
@@ -96,6 +109,9 @@ func _init() -> void:
 		size.x, size.y, size.z, stats["voxels"], stats["surface_voxels"], stats["triangles"],
 		(Time.get_ticks_msec() - started) / 1000.0])
 	print("  about %.2f m tall in game at %.4f m per voxel" % [size.z * vsize, vsize])
+	if model.has("head"):
+		var hs: Vector3i = model["head"]["size"]
+		print("  fine head: %s (%d x %d x %d voxels at %.4f m)" % [head_path.get_file(), hs.x, hs.y, hs.z, vsize * 0.5])
 	if not credits.is_empty():
 		print("  credits (kept in %s): \"%s\" by %s, %s, %s" % [side.get_file(), credits.get("title", "?"), credits.get("author", "?"), credits.get("license", "?"), credits.get("source", "?")])
 	else:

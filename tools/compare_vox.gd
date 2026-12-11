@@ -43,6 +43,7 @@ func _run() -> void:
 		printerr(model["error"])
 		quit(1)
 		return
+	Voxelizer.add_fine_head(model, tris, opts)
 	var vsize: float = 0.03 * 64.0 / (model["size"] as Vector3i).z
 	var vox_mesh: ArrayMesh = Loader.build_mesh(model, vsize)
 	var ref_mesh: ArrayMesh = Voxelizer.reference_mesh(tris, opts, vsize)
@@ -67,6 +68,12 @@ func _run() -> void:
 	flat.vertex_color_is_srgb = true
 	vox.material_override = flat
 	vp.add_child(vox)
+	if model.has("head"):
+		var head := MeshInstance3D.new()
+		head.mesh = Loader.build_mesh(model["head"], vsize * 0.5)
+		head.position = (model["head"]["offset"] as Vector3) * vsize
+		head.material_override = flat
+		vox.add_child(head)
 
 	for _f: int in 3:
 		await process_frame
