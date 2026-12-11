@@ -70,22 +70,33 @@ func _init() -> void:
 		return
 	var stats: Dictionary = model["stats"]
 	var size: Vector3i = model["size"]
-	# Keep the in-game height the same whatever the voxel count: 64 voxels at 0.03 m.
+	# Sidecar <name>.json: the voxel size when the model isn't 64 voxels tall (keeps the
+	# in-game height), and the original model's credits when the file carries them.
 	var vsize: float = snappedf(0.03 * 64.0 / size.z, 0.0001)
 	var side: String = out_path.get_basename() + ".json"
-	if size.z == 64:
+	var meta: Dictionary = {}
+	if size.z != 64:
+		meta["voxel_size"] = vsize
+	var credits: Dictionary = Voxelizer.read_credits(input)
+	if not credits.is_empty():
+		meta["credits"] = credits
+	if meta.is_empty():
 		if FileAccess.file_exists(side):
 			DirAccess.remove_absolute(side)
 	else:
 		var f: FileAccess = FileAccess.open(side, FileAccess.WRITE)
 		if f != null:
-			f.store_string(JSON.stringify({"voxel_size": vsize}) + "\n")
+			f.store_string(JSON.stringify(meta, "  ") + "\n")
 			f.close()
 	print("Saved %s" % ProjectSettings.globalize_path(out_path))
 	print("  %d x %d x %d voxels (%d solid, %d on the surface) from %d triangles, %.1f s" % [
 		size.x, size.y, size.z, stats["voxels"], stats["surface_voxels"], stats["triangles"],
 		(Time.get_ticks_msec() - started) / 1000.0])
-	print("  about %.2f m tall in game at %.4f m per voxel%s" % [size.z * vsize, vsize, "" if size.z == 64 else " (saved in %s)" % side.get_file()])
+	print("  about %.2f m tall in game at %.4f m per voxel" % [size.z * vsize, vsize])
+	if not credits.is_empty():
+		print("  credits (kept in %s): \"%s\" by %s, %s, %s" % [side.get_file(), credits.get("title", "?"), credits.get("author", "?"), credits.get("license", "?"), credits.get("source", "?")])
+	else:
+		print("  no credits found in the file: note the author and license yourself")
 	if String(opts.get("palette", "source")) == "gaslight":
 		var used: Dictionary = stats["colours_used"]
 		var names := PackedStringArray()

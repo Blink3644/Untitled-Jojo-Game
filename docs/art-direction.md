@@ -70,12 +70,14 @@ godot --headless --path <project folder> --script res://tools/glb_to_vox.gd -- "
 ```
 
 - Scales the model to 64 voxels tall, faces it the right way, and lowers T-pose arms (found from the skeleton's shape, so bone names don't matter).
-- Colour: baked texture shading is flattened, colours are grouped into a few flat tones, and each tone snaps to a Gaslight material (`scripts/art/art_palette.gd`, same indices as the concept tools). Glowing materials stay reserved. `--palette source` keeps the model's own colours instead.
+- Colour: each voxel is coloured by what you'd see from outside (rays into the original), small contrasting details such as straps and emblems are kept, baked texture shading is flattened, colours are grouped into flat tones, and the result keeps the model's own colours by default. `--palette gaslight` snaps each tone to a Gaslight material instead (`scripts/art/art_palette.gd`, same indices as the concept tools; glowing materials stay reserved).
 - Detail: `--height 128 --flatten 2 --colors 40` keeps much more (green trim, belts, boot details) and still comes out the same height in game: the tool writes `<id>.json` next to the `.vox` with the finer voxel size, and `CharacterModel` reads it. Copy both files.
 - Useful options: `--height`, `--colors`, `--arms-down 0` (keep the pose), `--yaw 180` (if it faces backwards), `--verbose`. Run with `--help` for all of them.
 - See the result without starting a match: `godot --path <project folder> res://tools/model_viewer.tscn`.
 - Tests: `godot --headless --script res://tests/test_glb_to_vox.gd` (builds its own probe model, no files needed).
-- Converted models of other people's characters stay in your own `user://characters/` folder. Don't commit them.
+- Credits: if the .glb carries them (Sketchfab downloads do), the tool copies title, author, license and link into `<name>.json` next to the `.vox`, and the model viewer shows them. CC-BY models need that credit wherever they're shown.
+- Compare a conversion with the original: `godot --path <project folder> --script res://tools/compare_vox.gd -- "<model.glb>" --out compare.png` (same options as the converter; needs a window, not `--headless`).
+- Converted models of other people's characters stay in your own `user://characters/` folder. Don't commit them: a CC-BY license from a fan modeller covers their mesh, not the character.
 
 ## 6. The M1 arena: the Foundry Yard
 A gaslit boxing ring in a disused brick foundry yard, 1880s England, at dusk.

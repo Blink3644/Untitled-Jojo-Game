@@ -61,8 +61,15 @@ func _show() -> void:
 	model.reload()
 	model.rotation.y = PI  # models face -Z; turn to face the camera
 	var path: String = CharacterModelScript.resolve_path(ids[current])
-	label.text = "%s  (%d / %d)\n%s\nLeft/Right: switch   Drag or Q/E: turn   R: reload   Esc: quit" % [
-		ids[current], current + 1, ids.size(), ProjectSettings.globalize_path(path)]
+	var credit: String = ""
+	var side: String = path.get_basename() + ".json"
+	if FileAccess.file_exists(side):
+		var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(side))
+		if data is Dictionary and (data as Dictionary).has("credits"):
+			var c: Dictionary = data["credits"]
+			credit = "\nBased on \"%s\" by %s (%s)" % [c.get("title", "?"), c.get("author", "?"), c.get("license", "?")]
+	label.text = "%s  (%d / %d)\n%s%s\nLeft/Right: switch   Drag or Q/E: turn   R: reload   Esc: quit" % [
+		ids[current], current + 1, ids.size(), ProjectSettings.globalize_path(path), credit]
 
 
 func _unhandled_input(event: InputEvent) -> void:

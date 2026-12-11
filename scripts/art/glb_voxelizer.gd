@@ -89,6 +89,34 @@ static func load_triangles(path: String, opts: Dictionary) -> Dictionary:
 	return tris
 
 
+## Credits stored in the file by its exporter (Sketchfab puts title, author, license
+## and source link in the glTF "asset.extras"). Empty if there are none.
+static func read_credits(path: String) -> Dictionary:
+	var text: String = ""
+	if path.get_extension().to_lower() == "glb":
+		var f: FileAccess = FileAccess.open(path, FileAccess.READ)
+		if f == null or f.get_length() < 20:
+			return {}
+		f.seek(12)
+		var json_len: int = f.get_32()
+		if f.get_buffer(4).get_string_from_ascii() != "JSON":
+			return {}
+		text = f.get_buffer(json_len).get_string_from_utf8()
+	else:
+		text = FileAccess.get_file_as_string(path)
+	var data: Variant = JSON.parse_string(text)
+	if not data is Dictionary:
+		return {}
+	var asset: Variant = (data as Dictionary).get("asset", {})
+	var extras: Variant = (asset as Dictionary).get("extras", {}) if asset is Dictionary else {}
+	var out: Dictionary = {}
+	if extras is Dictionary:
+		for key: String in ["title", "author", "license", "source"]:
+			if (extras as Dictionary).has(key):
+				out[key] = str(extras[key])
+	return out
+
+
 ## T-pose arms on a model with no skeleton (common in ripped models): find the arms
 ## from the shape and swing them down around the shoulders. The torso's half width is
 ## measured at chest height, below the arms; anything further out and above the chest
