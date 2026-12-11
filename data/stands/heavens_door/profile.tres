@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="StandProfile" format=3]
+
+[ext_resource type="Script" path="res://scripts/awakening/stand_profile.gd" id="1_script"]
+
+[resource]
+script = ExtResource("1_script")
+stand_id = &"heavens_door"
+display_name = "Heaven's Door"
+era = 4
+weights = Dictionary[StringName, int]({
+&"artistry": 3,
+&"curiosity": 3,
+&"pride": 2
+})
+calibration = 0.942

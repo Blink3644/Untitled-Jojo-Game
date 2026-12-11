@@ -139,6 +139,11 @@ Generate at least 30,000 random legal allocations (raise to 100 × N for a large
 - `data/stands/<stand_name>/profile.tres`: trait weights
 - `data/story/story_choices.tres`: story choices per era and the nodes they shift
 - `scripts/awakening/stand_matcher.gd`: pure function, traits + hidden factors in, Stand ID out. No scene dependencies.
+- `data/traits/awakening_tuning.tres`: era bonus, implied root share, calibration tool limits
+- `data/stands/stand_roster.tres`: every profile in roster order (pools are picked from it)
+- `scripts/awakening/`: GDScript port of the Python reference sim (`trait_sim.gd` build generators, `stand_calibrator.gd`, `archetype_search.gd`, `py_random.gd` for exact replay). Tools: `tools/calibrate_stands.gd`, `tools/find_archetype_builds.gd`.
+- Parity tests against the Python sim: `tests/test_stand_matcher.gd` (fast) and `tests/test_stand_coverage.gd`; reference output in `tests/fixtures/trait_sim_reference.json` (regenerate with `docs/reference/trait_sim/make_fixtures.py`).
+- Not ported yet (not in the reference sim): hidden factors and the 2% fallback. Story choices and passives data come with M2.
 
 ## Multiplayer
 - Traits, their change history, hidden factors and the resulting Stand save with the character.

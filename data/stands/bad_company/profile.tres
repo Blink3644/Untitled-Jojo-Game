@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="StandProfile" format=3]
+
+[ext_resource type="Script" path="res://scripts/awakening/stand_profile.gd" id="1_script"]
+
+[resource]
+script = ExtResource("1_script")
+stand_id = &"bad_company"
+display_name = "Bad Company"
+era = 4
+weights = Dictionary[StringName, int]({
+&"ambition": 3,
+&"loyalty": 1,
+&"vision": 2
+})
+calibration = 0.874
