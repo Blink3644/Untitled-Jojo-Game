@@ -97,11 +97,13 @@ func _simulate(f: NetCodec.InputFrame) -> bool:
 	velocity.x = horizontal.x
 	velocity.z = horizontal.z
 	var jumped: bool = false
-	if _grounded:
-		if f.jump:
-			velocity.y = movement.jump_velocity
-			jumped = true
+	if _grounded and f.jump:
+		velocity.y = movement.jump_velocity
+		jumped = true
 	else:
+		# Gravity applies on the ground too, so every tick pushes into the floor and move_and_slide
+		# finds it. Otherwise floor detection would lean on CharacterBody3D's internal "was on floor"
+		# flag, which a rewind can't reset, and replayed jumps got dropped.
 		velocity.y -= movement.gravity * dt
 	move_and_slide()
 	_grounded = is_on_floor()
