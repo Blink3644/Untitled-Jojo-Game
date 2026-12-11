@@ -1,0 +1,355 @@
+{
+ "branches": [
+  [
+   "Protector",
+   "Resolve",
+   "Compassion"
+  ],
+  [
+   "Stoicism",
+   "Resolve",
+   "Composure"
+  ],
+  [
+   "Courage",
+   "Resolve",
+   "Fear"
+  ],
+  [
+   "Honor",
+   "Resolve",
+   "Pride"
+  ],
+  [
+   "Fury",
+   "Passion",
+   "Pride"
+  ],
+  [
+   "Righteousness",
+   "Passion",
+   "Compassion"
+  ],
+  [
+   "Obsession",
+   "Passion",
+   "Desire"
+  ],
+  [
+   "Recklessness",
+   "Passion",
+   "Curiosity"
+  ],
+  [
+   "Healer's Heart",
+   "Compassion",
+   "Composure"
+  ],
+  [
+   "Loyalty",
+   "Compassion",
+   "Fear"
+  ],
+  [
+   "Dominance",
+   "Pride",
+   "Ambition"
+  ],
+  [
+   "Manipulation",
+   "Pride",
+   "Cunning"
+  ],
+  [
+   "Artistry",
+   "Pride",
+   "Curiosity"
+  ],
+  [
+   "Deception",
+   "Cunning",
+   "Fear"
+  ],
+  [
+   "Patience",
+   "Cunning",
+   "Composure"
+  ],
+  [
+   "Ingenuity",
+   "Cunning",
+   "Curiosity"
+  ],
+  [
+   "Detachment",
+   "Composure",
+   "Ambition"
+  ],
+  [
+   "Greed",
+   "Ambition",
+   "Desire"
+  ],
+  [
+   "Restraint",
+   "Desire",
+   "Composure"
+  ],
+  [
+   "Paranoia",
+   "Desire",
+   "Fear"
+  ],
+  [
+   "Vision",
+   "Ambition",
+   "Curiosity"
+  ]
+ ],
+ "stands": {
+  "Star Platinum": {
+   "era": 3,
+   "w": {
+    "Resolve": 3,
+    "Stoicism": 3,
+    "Protector": 2,
+    "Composure": 2,
+    "Courage": 1
+   }
+  },
+  "Magician's Red": {
+   "era": 3,
+   "w": {
+    "Passion": 3,
+    "Righteousness": 3,
+    "Honor": 1
+   }
+  },
+  "Hierophant Green": {
+   "era": 3,
+   "w": {
+    "Cunning": 3,
+    "Patience": 2,
+    "Ingenuity": 2,
+    "Loyalty": 1,
+    "Detachment": 1
+   }
+  },
+  "Silver Chariot": {
+   "era": 3,
+   "w": {
+    "Pride": 2,
+    "Honor": 3,
+    "Passion": 2,
+    "Fury": 1,
+    "Recklessness": 1
+   }
+  },
+  "The World": {
+   "era": 3,
+   "w": {
+    "Pride": 3,
+    "Ambition": 2,
+    "Dominance": 3,
+    "Manipulation": 2,
+    "Detachment": 1
+   }
+  },
+  "Crazy Diamond": {
+   "era": 4,
+   "w": {
+    "Compassion": 3,
+    "Healer's Heart": 3,
+    "Fury": 2,
+    "Loyalty": 1,
+    "Courage": 1
+   }
+  },
+  "Killer Queen": {
+   "era": 4,
+   "w": {
+    "Desire": 3,
+    "Restraint": 3,
+    "Paranoia": 1,
+    "Deception": 1
+   }
+  }
+ },
+ "pools": [
+  [
+   "P3 first",
+   [
+    "Star Platinum",
+    "Magician's Red",
+    "Hierophant Green",
+    "Silver Chariot"
+   ],
+   3
+  ],
+  [
+   "P3 full",
+   [
+    "Star Platinum",
+    "Magician's Red",
+    "Hierophant Green",
+    "Silver Chariot",
+    "The World"
+   ],
+   3
+  ],
+  [
+   "P4",
+   [
+    "Star Platinum",
+    "Magician's Red",
+    "Hierophant Green",
+    "Silver Chariot",
+    "The World",
+    "Crazy Diamond",
+    "Killer Queen"
+   ],
+   4
+  ]
+ ],
+ "canon": {
+  "Jotaro": [
+   {
+    "Resolve": 5,
+    "Composure": 5,
+    "Compassion": 2,
+    "Stoicism": 4,
+    "Protector": 3,
+    "Pride": 1
+   },
+   "Star Platinum",
+   [
+    "Star Platinum",
+    "Magician's Red",
+    "Hierophant Green",
+    "Silver Chariot",
+    "The World"
+   ],
+   3
+  ],
+  "Avdol": [
+   {
+    "Passion": 5,
+    "Compassion": 4,
+    "Resolve": 2,
+    "Righteousness": 4,
+    "Pride": 2,
+    "Honor": 2,
+    "Fury": 1
+   },
+   "Magician's Red",
+   [
+    "Star Platinum",
+    "Magician's Red",
+    "Hierophant Green",
+    "Silver Chariot",
+    "The World"
+   ],
+   3
+  ],
+  "Kakyoin": [
+   {
+    "Cunning": 5,
+    "Composure": 4,
+    "Curiosity": 2,
+    "Patience": 3,
+    "Ingenuity": 3,
+    "Compassion": 2,
+    "Fear": 1
+   },
+   "Hierophant Green",
+   [
+    "Star Platinum",
+    "Magician's Red",
+    "Hierophant Green",
+    "Silver Chariot",
+    "The World"
+   ],
+   3
+  ],
+  "Polnareff": [
+   {
+    "Pride": 5,
+    "Passion": 4,
+    "Resolve": 2,
+    "Honor": 4,
+    "Fury": 3,
+    "Compassion": 2
+   },
+   "Silver Chariot",
+   [
+    "Star Platinum",
+    "Magician's Red",
+    "Hierophant Green",
+    "Silver Chariot",
+    "The World"
+   ],
+   3
+  ],
+  "Dio": [
+   {
+    "Pride": 5,
+    "Ambition": 5,
+    "Cunning": 2,
+    "Dominance": 4,
+    "Manipulation": 2,
+    "Composure": 2
+   },
+   "The World",
+   [
+    "Star Platinum",
+    "Magician's Red",
+    "Hierophant Green",
+    "Silver Chariot",
+    "The World"
+   ],
+   3
+  ],
+  "Josuke": [
+   {
+    "Compassion": 5,
+    "Passion": 4,
+    "Pride": 2,
+    "Composure": 2,
+    "Healer's Heart": 4,
+    "Fury": 3
+   },
+   "Crazy Diamond",
+   [
+    "Star Platinum",
+    "Magician's Red",
+    "Hierophant Green",
+    "Silver Chariot",
+    "The World",
+    "Crazy Diamond",
+    "Killer Queen"
+   ],
+   4
+  ],
+  "Kira": [
+   {
+    "Desire": 5,
+    "Composure": 5,
+    "Fear": 2,
+    "Restraint": 4,
+    "Paranoia": 2,
+    "Cunning": 2
+   },
+   "Killer Queen",
+   [
+    "Star Platinum",
+    "Magician's Red",
+    "Hierophant Green",
+    "Silver Chariot",
+    "The World",
+    "Crazy Diamond",
+    "Killer Queen"
+   ],
+   4
+  ]
+ }
+}

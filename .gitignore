@@ -1,0 +1,8 @@
+# Godot
+.godot/
+*.import
+export_presets.cfg
+# Local notes
+CLAUDE.local.md
+# Python reference sim
+__pycache__/

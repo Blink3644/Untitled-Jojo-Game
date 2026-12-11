@@ -1,0 +1,592 @@
+{
+"Star Platinum": [
+0.4284,
+{
+"Resolve": 3,
+"Composure": 3,
+"Stoicism": 4
+}
+],
+"Magician's Red": [
+0.2986,
+{
+"Resolve": 2,
+"Compassion": 2,
+"Passion": 5,
+"Righteousness": 1
+}
+],
+"Hierophant Green": [
+0.1174,
+{
+"Resolve": 1,
+"Compassion": 2,
+"Cunning": 3,
+"Ambition": 1,
+"Composure": 2,
+"Patience": 1
+}
+],
+"Silver Chariot": [
+0.4678,
+{
+"Resolve": 2,
+"Passion": 1,
+"Desire": 1,
+"Pride": 2,
+"Honor": 4
+}
+],
+"The World": [
+0.1534,
+{
+"Resolve": 1,
+"Compassion": 1,
+"Cunning": 2,
+"Ambition": 4,
+"Pride": 2
+}
+],
+"Hermit Purple": [
+0.2364,
+{
+"Cunning": 3,
+"Curiosity": 4,
+"Passion": 2,
+"Recklessness": 1
+}
+],
+"The Fool": [
+0.1718,
+{
+"Resolve": 2,
+"Fear": 2,
+"Desire": 1,
+"Ambition": 3,
+"Pride": 1,
+"Courage": 1
+}
+],
+"Tower of Gray": [
+0.3705,
+{
+"Cunning": 3,
+"Passion": 2,
+"Desire": 2,
+"Obsession": 3
+}
+],
+"Dark Blue Moon": [
+0.3147,
+{
+"Fear": 2,
+"Cunning": 2,
+"Composure": 5,
+"Deception": 1
+}
+],
+"Strength": [
+0.2727,
+{
+"Desire": 5,
+"Ambition": 2,
+"Pride": 2,
+"Dominance": 1
+}
+],
+"Ebony Devil": [
+0.157,
+{
+"Cunning": 2,
+"Passion": 2,
+"Pride": 2,
+"Composure": 1,
+"Fury": 3
+}
+],
+"Yellow Temperance": [
+0.084,
+{
+"Fear": 3,
+"Cunning": 1,
+"Desire": 2,
+"Ambition": 2,
+"Pride": 2
+}
+],
+"Hanged Man": [
+0.2487,
+{
+"Cunning": 3,
+"Desire": 1,
+"Ambition": 2,
+"Pride": 1,
+"Composure": 2,
+"Detachment": 1
+}
+],
+"Emperor": [
+0.1555,
+{
+"Fear": 3,
+"Cunning": 2,
+"Curiosity": 2,
+"Ambition": 3
+}
+],
+"Empress": [
+0.2781,
+{
+"Compassion": 1,
+"Fear": 2,
+"Cunning": 2,
+"Desire": 1,
+"Pride": 1,
+"Deception": 3
+}
+],
+"Wheel of Fortune": [
+0.248,
+{
+"Curiosity": 3,
+"Passion": 2,
+"Pride": 3,
+"Fury": 1,
+"Recklessness": 1
+}
+],
+"Justice": [
+0.1905,
+{
+"Compassion": 1,
+"Fear": 1,
+"Cunning": 2,
+"Passion": 2,
+"Pride": 2,
+"Fury": 1,
+"Manipulation": 1
+}
+],
+"Lovers": [
+0.1009,
+{
+"Compassion": 1,
+"Fear": 3,
+"Cunning": 1,
+"Pride": 5
+}
+],
+"Sun": [
+0.3463,
+{
+"Desire": 2,
+"Ambition": 2,
+"Composure": 3,
+"Detachment": 2,
+"Restraint": 1
+}
+],
+"Death 13": [
+0.2276,
+{
+"Cunning": 2,
+"Desire": 2,
+"Pride": 5,
+"Manipulation": 1
+}
+],
+"Judgement": [
+0.2539,
+{
+"Fear": 2,
+"Cunning": 2,
+"Desire": 2,
+"Ambition": 2,
+"Deception": 1,
+"Greed": 1
+}
+],
+"High Priestess": [
+0.3545,
+{
+"Fear": 2,
+"Cunning": 3,
+"Curiosity": 2,
+"Deception": 1,
+"Ingenuity": 2
+}
+],
+"Geb": [
+0.3126,
+{
+"Resolve": 2,
+"Compassion": 2,
+"Fear": 2,
+"Composure": 3,
+"Loyalty": 1
+}
+],
+"Khnum": [
+0.2325,
+{
+"Compassion": 2,
+"Fear": 4,
+"Cunning": 2,
+"Loyalty": 1,
+"Deception": 1
+}
+],
+"Tohth": [
+0.2181,
+{
+"Fear": 5,
+"Curiosity": 1,
+"Desire": 3,
+"Paranoia": 1
+}
+],
+"Anubis": [
+0.1815,
+{
+"Passion": 2,
+"Desire": 2,
+"Ambition": 2,
+"Pride": 2,
+"Obsession": 1,
+"Dominance": 1
+}
+],
+"Bastet": [
+0.2776,
+{
+"Compassion": 2,
+"Fear": 2,
+"Cunning": 4,
+"Loyalty": 2
+}
+],
+"Sethan": [
+0.2864,
+{
+"Resolve": 1,
+"Fear": 2,
+"Ambition": 2,
+"Pride": 2,
+"Dominance": 3
+}
+],
+"Osiris": [
+0.2073,
+{
+"Cunning": 2,
+"Desire": 2,
+"Ambition": 2,
+"Composure": 3,
+"Greed": 1
+}
+],
+"Horus": [
+0.1674,
+{
+"Compassion": 2,
+"Fear": 1,
+"Passion": 2,
+"Ambition": 2,
+"Pride": 1,
+"Composure": 2
+}
+],
+"Atum": [
+0.1424,
+{
+"Cunning": 2,
+"Curiosity": 3,
+"Desire": 1,
+"Ambition": 1,
+"Ingenuity": 3
+}
+],
+"Cream": [
+0.2567,
+{
+"Compassion": 2,
+"Fear": 2,
+"Passion": 3,
+"Desire": 1,
+"Pride": 1,
+"Loyalty": 1
+}
+],
+"Crazy Diamond": [
+0.1471,
+{
+"Compassion": 5,
+"Cunning": 2,
+"Passion": 2,
+"Ambition": 1
+}
+],
+"Killer Queen": [
+0.3275,
+{
+"Cunning": 2,
+"Desire": 4,
+"Composure": 2,
+"Restraint": 2
+}
+],
+"The Hand": [
+0.3571,
+{
+"Compassion": 2,
+"Curiosity": 2,
+"Passion": 3,
+"Recklessness": 3
+}
+],
+"Echoes": [
+0.2098,
+{
+"Resolve": 4,
+"Fear": 5,
+"Courage": 1
+}
+],
+"Heaven's Door": [
+0.2531,
+{
+"Compassion": 1,
+"Curiosity": 5,
+"Pride": 4
+}
+],
+"Pearl Jam": [
+0.3182,
+{
+"Compassion": 2,
+"Curiosity": 3,
+"Composure": 2,
+"Healer's Heart": 3
+}
+],
+"Love Deluxe": [
+0.2463,
+{
+"Fear": 2,
+"Passion": 2,
+"Desire": 4,
+"Obsession": 1,
+"Paranoia": 1
+}
+],
+"Harvest": [
+0.156,
+{
+"Cunning": 2,
+"Curiosity": 2,
+"Desire": 2,
+"Ambition": 2,
+"Composure": 1,
+"Greed": 1
+}
+],
+"Bad Company": [
+0.1654,
+{
+"Resolve": 1,
+"Fear": 2,
+"Ambition": 5,
+"Pride": 1,
+"Composure": 1
+}
+],
+"Red Hot Chili Pepper": [
+0.2181,
+{
+"Curiosity": 2,
+"Passion": 2,
+"Ambition": 3,
+"Pride": 2,
+"Recklessness": 1
+}
+],
+"Surface": [
+0.3644,
+{
+"Fear": 2,
+"Cunning": 2,
+"Curiosity": 2,
+"Pride": 2,
+"Artistry": 1,
+"Deception": 1
+}
+],
+"Achtung Baby": [
+0.2552,
+{
+"Fear": 4,
+"Curiosity": 5,
+"Passion": 1
+}
+],
+"Highway Star": [
+0.3108,
+{
+"Fear": 1,
+"Passion": 3,
+"Desire": 2,
+"Ambition": 2,
+"Greed": 2
+}
+],
+"Cinderella": [
+0.2588,
+{
+"Compassion": 3,
+"Curiosity": 2,
+"Pride": 2,
+"Artistry": 3
+}
+],
+"Enigma": [
+0.3313,
+{
+"Fear": 2,
+"Curiosity": 2,
+"Desire": 2,
+"Composure": 2,
+"Paranoia": 2
+}
+],
+"Super Fly": [
+0.2141,
+{
+"Fear": 3,
+"Passion": 1,
+"Desire": 1,
+"Ambition": 2,
+"Composure": 2,
+"Detachment": 1
+}
+],
+"Boy II Man": [
+0.2725,
+{
+"Curiosity": 2,
+"Desire": 2,
+"Ambition": 2,
+"Pride": 2,
+"Artistry": 1,
+"Greed": 1
+}
+],
+"Atom Heart Father": [
+0.394,
+{
+"Compassion": 4,
+"Fear": 2,
+"Desire": 2,
+"Loyalty": 1,
+"Paranoia": 1
+}
+],
+"The Lock": [
+0.2727,
+{
+"Cunning": 2,
+"Desire": 1,
+"Ambition": 3,
+"Pride": 2,
+"Manipulation": 2
+}
+],
+"Aqua Necklace": [
+0.1834,
+{
+"Passion": 2,
+"Desire": 3,
+"Ambition": 2,
+"Composure": 2,
+"Detachment": 1
+}
+],
+"Earth Wind and Fire": [
+0.3122,
+{
+"Curiosity": 4,
+"Ambition": 2,
+"Composure": 3,
+"Vision": 1
+}
+],
+"Cheap Trick": [
+0.1639,
+{
+"Fear": 2,
+"Cunning": 4,
+"Desire": 2,
+"Pride": 1,
+"Paranoia": 1
+}
+],
+"Gold Experience": [
+0.2271,
+{
+"Resolve": 4,
+"Compassion": 1,
+"Curiosity": 2,
+"Ambition": 2,
+"Vision": 1
+}
+],
+"Sticky Fingers": [
+0.2206,
+{
+"Resolve": 4,
+"Compassion": 3,
+"Passion": 2,
+"Righteousness": 1
+}
+],
+"King Crimson": [
+0.1519,
+{
+"Fear": 2,
+"Passion": 1,
+"Desire": 2,
+"Ambition": 2,
+"Pride": 2,
+"Paranoia": 1
+}
+],
+"Stone Free": [
+0.1995,
+{
+"Resolve": 2,
+"Fear": 2,
+"Passion": 2,
+"Pride": 2,
+"Courage": 1,
+"Fury": 1
+}
+],
+"Tusk": [
+0.2392,
+{
+"Resolve": 5,
+"Passion": 2,
+"Desire": 2,
+"Obsession": 1
+}
+],
+"D4C": [
+0.2496,
+{
+"Compassion": 2,
+"Curiosity": 1,
+"Passion": 2,
+"Ambition": 3,
+"Righteousness": 2
+}
+]
+}
