@@ -5,12 +5,9 @@
 [ext_resource type="Resource" path="res://data/net_tuning.tres" id="3_net"]
 [ext_resource type="Script" path="res://scripts/camera/camera_rig.gd" id="4_rig"]
 [ext_resource type="Resource" path="res://data/camera_tuning.tres" id="5_camera"]
+[ext_resource type="Script" path="res://scripts/art/character_model.gd" id="6_model"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_body"]
-radius = 0.4
-height = 1.8
-
-[sub_resource type="CapsuleMesh" id="CapsuleMesh_body"]
 radius = 0.4
 height = 1.8
 
@@ -31,8 +28,7 @@ shape = SubResource("CapsuleShape3D_body")
 [node name="Visual" type="Node3D" parent="."]
 
 [node name="Body" type="MeshInstance3D" parent="Visual"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.9, 0)
-mesh = SubResource("CapsuleMesh_body")
+script = ExtResource("6_model")
 
 [node name="Nose" type="MeshInstance3D" parent="Visual"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.45, -0.4)
