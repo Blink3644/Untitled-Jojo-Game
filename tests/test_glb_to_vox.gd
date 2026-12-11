@@ -26,6 +26,7 @@ func check(cond: bool, what: String) -> void:
 func _init() -> void:
 	_test_convert()
 	_test_arms_down()
+	_test_floor_props()
 	print("glb to vox tests: %d failure(s)" % failures)
 	quit(1 if failures > 0 else 0)
 
@@ -160,6 +161,29 @@ func _test_arms_down() -> void:
 	var kept: Array[Transform3D] = Voxelizer._posed_globals(skel, Transform3D.IDENTITY, {"arms_down": 0.0}, PackedStringArray())
 	check(kept[hand].origin.is_equal_approx(Vector3(0.74, 1.45, 0)), "arms_down 0 keeps the T-pose")
 	skel.free()
+
+
+## A spare piece lying on the floor beside the body goes; a shoe under it stays.
+func _test_floor_props() -> void:
+	var root: Node3D = _make_probe()
+	for spot: Vector3 in [Vector3(0.9, 0.05, 0.0), Vector3(0.0, 0.05, 0.1)]:
+		var piece := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		box.size = Vector3(0.2, 0.1, 0.2)
+		piece.mesh = box
+		piece.position = spot
+		root.add_child(piece)
+	var tris: Dictionary = Voxelizer.collect_triangles(root)
+	root.free()
+	var before: int = (tris["pos"] as PackedVector3Array).size() / 3
+	Voxelizer._drop_floor_props(tris)
+	var after: int = (tris["pos"] as PackedVector3Array).size() / 3
+	check(before - after == 12, "the loose floor piece is left out (%d -> %d triangles)" % [before, after])
+	check((tris["tex"] as Array).size() == after, "per-triangle arrays stay in step")
+	var far: float = 0.0
+	for p: Vector3 in tris["pos"]:
+		far = maxf(far, p.x)
+	check(far < 0.5, "nothing is left out beside the body (x up to %.2f)" % far)
 
 
 func _bone(skel: Skeleton3D, bone_name: String, parent: int, offset: Vector3) -> int:

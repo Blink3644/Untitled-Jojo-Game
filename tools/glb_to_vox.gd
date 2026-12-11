@@ -24,7 +24,8 @@ extends SceneTree
 ##                        for files with two characters in them. The parts are listed in a note.
 ##   --yaw <degrees>      turn the model if it ends up facing the wrong way
 ##   --hollow             keep only the shell instead of a solid model
-##   --verbose            list each flat tone found and the palette colour it became
+##   --verbose            list each flat tone found and the palette colour it became,
+##                        and each mesh part (for --only)
 ##   --allow-glow         let colours use the reserved glowing materials (Hamon gold etc.)
 ##
 ## Nothing in the game imports this script; it only runs when you call it.
@@ -106,6 +107,8 @@ func _init() -> void:
 	if verbose:
 		for t: Dictionary in stats["tones"]:
 			print("  tone %s -> colour %d (%d voxels)" % [t["colour"], t["index"], t["voxels"]])
+		for part: String in stats.get("parts", PackedStringArray()):
+			print("  part %s" % part)
 	for note: String in stats.get("notes", PackedStringArray()):
 		print("  note: %s" % note)
 	for w: String in stats["warnings"]:

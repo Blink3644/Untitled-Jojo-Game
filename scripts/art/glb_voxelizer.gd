@@ -47,6 +47,7 @@ static func convert_file(path: String, options: Dictionary = {}) -> Dictionary:
 	var result: Dictionary = voxelize(tris, opts)
 	if result.has("stats"):
 		result["stats"]["notes"] = tris["notes"]
+		result["stats"]["parts"] = tris.get("parts", PackedStringArray())
 	return result
 
 
@@ -72,6 +73,7 @@ static func load_triangles(path: String, opts: Dictionary) -> Dictionary:
 	root.free()
 	if (tris["pos"] as PackedVector3Array).is_empty():
 		return {"error": "%s has no triangles" % path}
+	_drop_floor_props(tris)
 	_lower_static_arms(tris, opts)
 	# Still much wider than tall with several parts: probably two characters side by
 	# side (a user and their Stand). Say how to pick one.
@@ -1185,3 +1187,98 @@ static func _neighbours(i: int, size: Vector3i) -> PackedInt32Array:
 	if z > 0: out.append(i - size.x * size.y)
 	if z < size.z - 1: out.append(i + size.x * size.y)
 	return out
+
+
+## Some downloads ship spare pieces lying on the floor next to the character (extra
+## hands, weapons, a base). Drops loose pieces that sit low and lie outside the legs'
+## footprint. A piece is a set of triangles joined by shared corners.
+static func _drop_floor_props(tris: Dictionary) -> void:
+	var pos: PackedVector3Array = tris["pos"]
+	var n: int = pos.size() / 3
+	var lo_y: float = INF
+	var hi_y: float = -INF
+	for p: Vector3 in pos:
+		lo_y = minf(lo_y, p.y)
+		hi_y = maxf(hi_y, p.y)
+	var h: float = hi_y - lo_y
+	if h <= 0.0 or n < 2:
+		return
+	# Join triangles that share a corner (union-find over snapped positions).
+	var parent := PackedInt32Array()
+	parent.resize(n)
+	for t: int in n:
+		parent[t] = t
+	var seen: Dictionary = {}
+	var snap: float = h * 0.00002
+	for i: int in pos.size():
+		var key: Vector3i = Vector3i((pos[i] / snap).round())
+		var t: int = i / 3
+		if seen.has(key):
+			var a: int = _find(parent, t)
+			var b: int = _find(parent, int(seen[key]))
+			if a != b:
+				parent[a] = b
+		else:
+			seen[key] = t
+	# Legs' footprint: everything whose middle sits 15-45% up the body.
+	var foot_lo := Vector2(INF, INF)
+	var foot_hi := Vector2(-INF, -INF)
+	var pieces: Dictionary = {}  # root -> [count, top, centre sum]
+	for t: int in n:
+		var c: Vector3 = (pos[t * 3] + pos[t * 3 + 1] + pos[t * 3 + 2]) / 3.0
+		var f: float = (c.y - lo_y) / h
+		if f > 0.15 and f < 0.45:
+			foot_lo = foot_lo.min(Vector2(c.x, c.z))
+			foot_hi = foot_hi.max(Vector2(c.x, c.z))
+		var r: int = _find(parent, t)
+		var top: float = maxf(pos[t * 3].y, maxf(pos[t * 3 + 1].y, pos[t * 3 + 2].y))
+		if pieces.has(r):
+			var e: Array = pieces[r]
+			pieces[r] = [int(e[0]) + 1, maxf(float(e[1]), top), (e[2] as Vector3) + c]
+		else:
+			pieces[r] = [1, top, c]
+	if foot_lo.x == INF:
+		return
+	var margin: float = h * 0.05
+	var drop: Dictionary = {}
+	var dropped: int = 0
+	for r: int in pieces:
+		var e: Array = pieces[r]
+		var mid: Vector3 = (e[2] as Vector3) / float(e[0])
+		var low: bool = (float(e[1]) - lo_y) / h < 0.2
+		var outside: bool = (mid.x < foot_lo.x - margin or mid.x > foot_hi.x + margin
+				or mid.z < foot_lo.y - margin or mid.z > foot_hi.y + margin)
+		if low and outside and int(e[0]) < n / 4:
+			drop[r] = true
+			dropped += int(e[0])
+	if drop.is_empty():
+		return
+	var keep_pos := PackedVector3Array()
+	var keep_uv := PackedVector2Array()
+	var keep_col := PackedColorArray()
+	var keep_tex: Array = []
+	var uv: PackedVector2Array = tris["uv"]
+	var col: PackedColorArray = tris["col"]
+	var tex: Array = tris["tex"]
+	for t: int in n:
+		if drop.has(_find(parent, t)):
+			continue
+		for k: int in 3:
+			keep_pos.append(pos[t * 3 + k])
+			keep_uv.append(uv[t * 3 + k])
+			keep_col.append(col[t * 3 + k])
+		keep_tex.append(tex[t])
+	tris["pos"] = keep_pos
+	tris["uv"] = keep_uv
+	tris["col"] = keep_col
+	tris["tex"] = keep_tex
+	var notes: PackedStringArray = tris["notes"]
+	notes.append("left out %d loose piece(s) lying on the floor beside the character (%d triangles)" % [drop.size(), dropped])
+	tris["notes"] = notes
+
+
+static func _find(parent: PackedInt32Array, i: int) -> int:
+	while parent[i] != i:
+		parent[i] = parent[parent[i]]
+		i = parent[i]
+	return i
