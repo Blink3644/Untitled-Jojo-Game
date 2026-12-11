@@ -62,6 +62,27 @@ Characters are plain MagicaVoxel files, loaded at runtime by `scripts/art/vox_lo
 - **Export note:** exported builds only include `.vox` files from `res://` if the export preset lists `*.vox` under "Filters to export non-resource files". The `user://` folder works either way.
 - **Tests:** `godot --headless --script res://tests/test_vox_loader.gd`.
 
+### Converting a downloaded .glb into a voxel character
+`tools/glb_to_vox.gd` turns any glTF model (.glb or .gltf) into a `.vox` in this style and saves it to `user://characters/`, so it never touches the repo:
+
+```
+godot --headless --path <project folder> --script res://tools/glb_to_vox.gd -- "<full path to model.glb>" --id duelist_b
+```
+
+- Scales the model to 128 voxels tall by default (`--height 64` for crowd enemies), faces it the right way, and lowers T-pose arms (found from the skeleton's shape, so bone names don't matter).
+- Colour: each voxel is coloured by what you'd see from outside (rays into the original), small contrasting details such as straps and emblems are kept, baked texture shading is flattened, colours are grouped into flat tones, and the result keeps the model's own colours by default. `--palette gaslight` snaps each tone to a Gaslight material instead (`scripts/art/art_palette.gd`, same indices as the concept tools; glowing materials stay reserved).
+- Detail: `--height 128 --flatten 2 --colors 40` keeps much more (green trim, belts, boot details) and still comes out the same height in game: the tool writes `<id>.json` next to the `.vox` with the finer voxel size, and `CharacterModel` reads it. Copy both files.
+- Shading painted into the texture is folded away: a tone that is only a darker (or near-twin) version of a more common tone with the same hue is drawn as that tone, since the game's toon shader does the shading. Much darker tones stay, so printed patterns like checks survive. `--keep-shading` turns this off. Tiny stray patches (2 voxels or fewer) take the colour around them (`--despeckle 0` turns this off).
+- Fine head: by default the head (top 14% of the model) is also voxelized at twice the detail and saved as `<id>_head.vox`, using the same colours as the body. The body file stops at the chin, and `<id>.json` says where the head goes; `CharacterModel` adds it as a child named Head. Copy all three files. `--no-fine-head` makes one file as before. Conversion takes about 4x longer (around 12 s).
+- Faces: in the top 13% of the model, darker marks (eyes, brows, mouth) are kept even when they cover only part of a voxel, and are never despeckled, since a face reads through a few bold dark marks.
+- Spare pieces lying on the floor beside the character (extra hands, props) are left out, and the tool says so in a note.
+- Useful options: `--height`, `--colors`, `--arms-down 0` (keep the pose), `--yaw 180` (if it faces backwards), `--only` (pick mesh parts), `--verbose` (also lists the mesh parts). Run with `--help` for all of them.
+- See the result without starting a match: `godot --path <project folder> res://tools/model_viewer.tscn`.
+- Tests: `godot --headless --script res://tests/test_glb_to_vox.gd` (builds its own probe model, no files needed).
+- Credits: if the .glb carries them (Sketchfab downloads do), the tool copies title, author, license and link into `<name>.json` next to the `.vox`, and the model viewer shows them. CC-BY models need that credit wherever they're shown.
+- Compare a conversion with the original: `godot --path <project folder> --script res://tools/compare_vox.gd -- "<model.glb>" --out compare.png` (same options as the converter; needs a window, not `--headless`).
+- Converted models of other people's characters stay in your own `user://characters/` folder. Don't commit them: a CC-BY license from a fan modeller covers their mesh, not the character.
+
 ## 6. The M1 arena: the Foundry Yard
 A gaslit boxing ring in a disused brick foundry yard, 1880s England, at dusk.
 - Raised ring with crimson ropes and iron corner posts. Fights happen on the canvas, but the ropes are low enough to knock someone out of the ring into the yard.
