@@ -31,7 +31,6 @@ var _visual_offset: Vector3 = Vector3.ZERO
 var _server_queue: Array[NetCodec.InputFrame] = []
 var _last_received_seq: int = 0
 var _last_processed_seq: int = 0
-var _last_input: NetCodec.InputFrame = NetCodec.InputFrame.new()
 
 # Other clients: recent host states, for interpolation.
 var _snapshots: Array[Dictionary] = []
@@ -141,10 +140,9 @@ func _server_tick(delta: float) -> void:
 		# Catch up if the client's inputs piled up (e.g. after a lag spike).
 		while _server_queue.size() > net.max_input_backlog:
 			_process_client_input(_server_queue.pop_front())
-		if _server_queue.is_empty():
-			# No input arrived this tick: keep moving the way they were, but never repeat a jump.
-			_simulate(_last_input)
-		else:
+		# Simulate each client input exactly once, in order, so the host matches the client's
+		# prediction. If no input arrived this tick, the player waits for it instead of guessing.
+		if not _server_queue.is_empty():
 			_process_client_input(_server_queue.pop_front())
 	if global_position.y < movement.fall_respawn_y:
 		global_position = spawn_position
@@ -155,7 +153,6 @@ func _server_tick(delta: float) -> void:
 func _process_client_input(f: NetCodec.InputFrame) -> void:
 	_simulate(f)
 	_last_processed_seq = f.seq
-	_last_input = f.copy_without_jump()
 
 
 func _broadcast_state() -> void:

@@ -17,14 +17,6 @@ class InputFrame:
 	var jump: bool = false
 	var sprint: bool = false
 
-	func copy_without_jump() -> InputFrame:
-		var f := InputFrame.new()
-		f.seq = seq
-		f.move = move
-		f.yaw = yaw
-		f.sprint = sprint
-		return f
-
 
 static func pack_input(f: InputFrame) -> Array:
 	var flags: int = 0
