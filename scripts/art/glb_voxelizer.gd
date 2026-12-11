@@ -624,6 +624,12 @@ static func _bucket_triangles(vt: PackedVector3Array, size: Vector3i) -> Diction
 
 const RAY_GRID: int = 3  ## rays per open face, per side (3 x 3)
 const DETAIL_MIN_SHARE: float = 0.25  ## a colour must cover this much of a voxel to be rescued
+## Faces: in manga and anime a face reads through a few bold dark marks (eyes, brows,
+## mouth), which on a 128-tall model are a voxel or two. Above HEAD_START (share of
+## height) a darker colour needs only FACE_MIN_SHARE of the rays, needs no neighbour of
+## its own colour, and tiny patches are not despeckled away.
+const HEAD_START: float = 0.87
+const FACE_MIN_SHARE: float = 0.12
 const FACE_DIRS: Array[Vector3i] = [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 1, 0), Vector3i(0, -1, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]
 
 
@@ -731,9 +737,11 @@ static func _project_colours(lab: PackedVector3Array, hits: PackedInt32Array, su
 			var samples: Array[Vector3] = all_samples[cell]
 			var best: Vector3 = lab[cell]
 			var best_score: float = -1.0
+			var in_head: bool = p.z >= int(size.z * HEAD_START)
 			for g: Array in _group_colours(samples):
 				var share: float = float(g[1]) / samples.size()
-				if share < DETAIL_MIN_SHARE:
+				var face_mark: bool = in_head and (g[0] as Vector3).x < context.x - 0.05
+				if share < (FACE_MIN_SHARE if face_mark else DETAIL_MIN_SHARE):
 					continue
 				var score: float = share + detail * minf(context.distance_to(g[0]) / 0.15, 1.0) * 0.6
 				if score > best_score:
@@ -752,6 +760,8 @@ static func _project_colours(lab: PackedVector3Array, hits: PackedInt32Array, su
 			if c.is_equal_approx(medoids[cell]):
 				continue
 			var p := Vector3i(cell % sx, (cell / sx) % size.y, cell / sxy)
+			if p.z >= int(size.z * HEAD_START) and c.x < (medoids[cell] as Vector3).x - 0.05:
+				continue  # a face mark: one voxel is enough
 			var linked: bool = false
 			for dz: int in range(-1, 2):
 				for dy: int in range(-1, 2):
@@ -1380,7 +1390,7 @@ static func _despeckle(grid: PackedByteArray, surface: PackedInt32Array, size: V
 								patch.append(nb)
 						else:
 							touching[c] = int(touching.get(c, 0)) + 1
-		if patch.size() > max_size or touching.is_empty():
+		if patch.size() > max_size or touching.is_empty() or start / sxy >= int(size.z * HEAD_START):
 			continue
 		var top: int = 0
 		var top_n: int = 0
