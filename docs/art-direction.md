@@ -23,7 +23,7 @@ Concept art: `docs/art/concepts/`. Character models: `assets/characters/*.vox`; 
 
 ## 3. Scale and proportions
 - **Characters:** about 64 voxels tall (roughly 3 cm voxels for a 1.9 m figure). That is enough for a face with brows, eyes, nose and mouth, and for sculpted hair.
-- **World:** 5 cm voxels for structures and props, so characters stay crisper than the walls they smash. M1b (`docs/tech-test.md`) found that 5 cm only runs smoothly with the Voxel Tools add-on's C++ mesher; the GDScript mesher hitches up to about 150 ms during destruction. **So 5 cm depends on Elijah approving Voxel Tools. Without it, the world uses 10 cm voxels**, which the GDScript mesher handles fine. Characters stay at 3 cm either way. They're cheap: about 6k voxels and 1.7k triangles per hero.
+- **World:** 5 cm voxels for structures and props, so characters stay crisper than the walls they smash. M1b (`docs/tech-test.md`) measured 5 cm world + 3 cm characters at about 300 FPS with 200 zombies on Elijah's PC using only GDScript meshing. Destruction hitches appeared only on weak machines; the Voxel Tools add-on's C++ mesher or 10 cm world voxels are the fallbacks there. Characters are cheap: about 6k voxels and 1.7k triangles per hero.
 - **Proportions:** 8 to 9 heads tall. Broad shoulders, narrow waist, long legs. Hands and fists slightly oversized so attacks read.
 - **Hair is a sculpted shape,** not strands: crests, sweeps, braids, each one a solid block of colour. Hair colours can be non-natural (ink blue, magenta, teal).
 - **Faces:** minimal. One-voxel eyes, heavy two-voxel brows, a nose bump and a mouth line. Expression lives in the brows and the pose.
