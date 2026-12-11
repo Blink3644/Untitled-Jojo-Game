@@ -17,7 +17,7 @@ const ArtPaletteScript := preload("res://scripts/art/art_palette.gd")
 const VoxWriterScript := preload("res://scripts/art/vox_writer.gd")
 
 const DEFAULTS: Dictionary = {
-	"height": 64,  ## voxels from feet to crown (art direction: about 64)
+	"height": 128,  ## voxels from feet to crown. 128 keeps detail (Elijah's pick); 64 matches the original art direction
 	"palette": "source",  ## "source" = the model's own colours as flat tones, "gaslight" = snap to the art-direction palette
 	"colors": 16,  ## how many flat tones the model's colours are grouped into first
 	"arms_down": -1.0,  ## degrees to swing T-pose arms down; -1 = auto (arms hang 12 deg out), 0 = keep pose

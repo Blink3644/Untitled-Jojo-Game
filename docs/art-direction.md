@@ -69,7 +69,7 @@ Characters are plain MagicaVoxel files, loaded at runtime by `scripts/art/vox_lo
 godot --headless --path <project folder> --script res://tools/glb_to_vox.gd -- "<full path to model.glb>" --id duelist_b
 ```
 
-- Scales the model to 64 voxels tall, faces it the right way, and lowers T-pose arms (found from the skeleton's shape, so bone names don't matter).
+- Scales the model to 128 voxels tall by default (`--height 64` for crowd enemies), faces it the right way, and lowers T-pose arms (found from the skeleton's shape, so bone names don't matter).
 - Colour: each voxel is coloured by what you'd see from outside (rays into the original), small contrasting details such as straps and emblems are kept, baked texture shading is flattened, colours are grouped into flat tones, and the result keeps the model's own colours by default. `--palette gaslight` snaps each tone to a Gaslight material instead (`scripts/art/art_palette.gd`, same indices as the concept tools; glowing materials stay reserved).
 - Detail: `--height 128 --flatten 2 --colors 40` keeps much more (green trim, belts, boot details) and still comes out the same height in game: the tool writes `<id>.json` next to the `.vox` with the finer voxel size, and `CharacterModel` reads it. Copy both files.
 - Useful options: `--height`, `--colors`, `--arms-down 0` (keep the pose), `--yaw 180` (if it faces backwards), `--verbose`. Run with `--help` for all of them.

@@ -91,7 +91,7 @@ func _test_convert() -> void:
 	var solid: int = voxels.size() / 4
 	check(solid > int((model["stats"] as Dictionary)["surface_voxels"]), "inside is filled (%d solid voxels)" % solid)
 
-	var hollow: Dictionary = Voxelizer.convert_file(TMP_GLB, {"fill": false, "palette": "gaslight"})
+	var hollow: Dictionary = Voxelizer.convert_file(TMP_GLB, {"fill": false, "palette": "gaslight", "height": 64})
 	var shell: PackedByteArray = hollow["voxels"]
 	check(shell.size() < voxels.size(), "--hollow keeps only the shell")
 	nose_x.clear()

@@ -7,7 +7,7 @@ extends SceneTree
 ##   --id <name>          save as user://characters/<name>.vox, so CharacterModel picks it up
 ##                        (duelist_a = host, duelist_b = client). Default: the file's own name.
 ##   --out <path>         save somewhere else instead
-##   --height <voxels>    feet-to-crown height, default 64. More = finer detail; the in-game
+##   --height <voxels>    feet-to-crown height, default 128 (64 = chunkier, cheaper). The in-game
 ##                        height stays about 1.9 m (a <name>.json beside the .vox holds the scale)
 ##   --palette source     keep the model's own colours, reduced to --colors flat tones (default)
 ##   --palette gaslight   snap colours to the art-direction palette
