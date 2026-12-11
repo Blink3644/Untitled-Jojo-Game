@@ -29,6 +29,10 @@ var _jump_buffer: float = 0.0
 var _seq: int = 0
 var _pending: Array[NetCodec.InputFrame] = []
 var _visual_offset: Vector3 = Vector3.ZERO
+## Newest host state for our own player, applied at the start of the next physics tick.
+## Replays must run inside a physics tick: outside one, move_and_slide() uses the render
+## frame's delta instead of the physics delta, which threw replays off by about a frame.
+var _latest_state: Dictionary = {}
 
 # Host: inputs received from the owning client.
 var _server_queue: Array[NetCodec.InputFrame] = []
@@ -189,6 +193,10 @@ func _server_input(frames: Array) -> void:
 # --- Owning client: prediction and reconciliation -------------------------------
 
 func _client_predict_tick(delta: float) -> void:
+	if not _latest_state.is_empty():
+		var state: Dictionary = _latest_state
+		_latest_state = {}
+		_reconcile(state["ack"], state["pos"], state["vel"], state["grounded"])
 	var f: NetCodec.InputFrame = _gather_input(delta)
 	if _simulate(f):
 		_jump_buffer = 0.0
@@ -205,7 +213,8 @@ func _client_predict_tick(delta: float) -> void:
 @rpc("authority", "call_remote", "unreliable_ordered")
 func _client_state(ack_seq: int, pos: Vector3, vel: Vector3, grounded: bool, facing: float) -> void:
 	if is_local():
-		_reconcile(ack_seq, pos, vel, grounded)
+		if _latest_state.is_empty() or ack_seq >= int(_latest_state["ack"]):
+			_latest_state = {"ack": ack_seq, "pos": pos, "vel": vel, "grounded": grounded}
 	else:
 		_snapshots.append({"t": Time.get_ticks_usec() / 1_000_000.0, "pos": pos, "facing": facing})
 		if _snapshots.size() > MAX_SNAPSHOTS:
