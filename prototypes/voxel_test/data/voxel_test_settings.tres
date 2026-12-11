@@ -1,0 +1,20 @@
+[gd_resource type="Resource" script_class="VoxelTestSettings" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/voxel_test_settings.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+voxel_size = 0.1
+chunk_size = 16
+room_size_m = Vector3(8, 4, 8)
+wall_thickness_m = 0.3
+shades_per_material = 3
+build_collision = true
+carve_radius_m = 0.5
+remesh_on_threads = true
+character_voxel_size = 0.05
+zombie_voxel_size = 0.1
+zombie_speed = 1.2
+barrage_hits_per_second = 14.0
+port = 7000
+snapshot_hz = 20.0
