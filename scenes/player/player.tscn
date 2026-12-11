@@ -18,6 +18,8 @@ height = 1.8
 size = Vector3(0.25, 0.2, 0.3)
 
 [node name="Player" type="CharacterBody3D"]
+collision_layer = 2
+collision_mask = 1
 script = ExtResource("1_player")
 movement = ExtResource("2_movement")
 net = ExtResource("3_net")
