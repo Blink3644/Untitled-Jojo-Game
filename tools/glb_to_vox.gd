@@ -7,7 +7,8 @@ extends SceneTree
 ##   --id <name>          save as user://characters/<name>.vox, so CharacterModel picks it up
 ##                        (duelist_a = host, duelist_b = client). Default: the file's own name.
 ##   --out <path>         save somewhere else instead
-##   --height <voxels>    feet-to-crown height, default 64 (about 1.9 m in game)
+##   --height <voxels>    feet-to-crown height, default 64. More = finer detail; the in-game
+##                        height stays about 1.9 m (a <name>.json beside the .vox holds the scale)
 ##   --palette gaslight   snap colours to the art-direction palette (default)
 ##   --palette source     keep the model's own colours, reduced to --colors flat tones
 ##   --colors <n>         flat tones the model's colours are grouped into, default 16
@@ -101,11 +102,22 @@ func _init() -> void:
 		return
 	var stats: Dictionary = model["stats"]
 	var size: Vector3i = model["size"]
+	# Keep the in-game height the same whatever the voxel count: 64 voxels at 0.03 m.
+	var vsize: float = snappedf(0.03 * 64.0 / size.z, 0.0001)
+	var side: String = out_path.get_basename() + ".json"
+	if size.z == 64:
+		if FileAccess.file_exists(side):
+			DirAccess.remove_absolute(side)
+	else:
+		var f: FileAccess = FileAccess.open(side, FileAccess.WRITE)
+		if f != null:
+			f.store_string(JSON.stringify({"voxel_size": vsize}) + "\n")
+			f.close()
 	print("Saved %s" % ProjectSettings.globalize_path(out_path))
 	print("  %d x %d x %d voxels (%d solid, %d on the surface) from %d triangles, %.1f s" % [
 		size.x, size.y, size.z, stats["voxels"], stats["surface_voxels"], stats["triangles"],
 		(Time.get_ticks_msec() - started) / 1000.0])
-	print("  about %.2f m tall in game at 0.03 m per voxel" % (size.z * 0.03))
+	print("  about %.2f m tall in game at %.4f m per voxel%s" % [size.z * vsize, vsize, "" if size.z == 64 else " (saved in %s)" % side.get_file()])
 	if String(opts.get("palette", "gaslight")) == "gaslight":
 		var used: Dictionary = stats["colours_used"]
 		var names := PackedStringArray()

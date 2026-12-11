@@ -123,6 +123,15 @@ func _test_convert() -> void:
 			body_min_z = minf(body_min_z, verts[i].z)
 	check(nose_z < body_min_z + 0.04, "in game the nose faces -Z (forward)")
 
+	var side: String = TMP_VOX.get_basename() + ".json"
+	var cm := preload("res://scripts/art/character_model.gd")
+	check(is_equal_approx(cm.model_voxel_size(TMP_VOX, 0.03), 0.03), "no sidecar keeps the default voxel size")
+	var f: FileAccess = FileAccess.open(side, FileAccess.WRITE)
+	f.store_string("{\"voxel_size\": 0.015}")
+	f.close()
+	check(is_equal_approx(cm.model_voxel_size(TMP_VOX, 0.03), 0.015), "a sidecar .json sets the voxel size")
+	DirAccess.remove_absolute(side)
+
 	check(Voxelizer.convert_file("user://does_not_exist.glb").has("error"), "a missing file reports an error")
 	DirAccess.remove_absolute(TMP_GLB)
 	DirAccess.remove_absolute(TMP_VOX)

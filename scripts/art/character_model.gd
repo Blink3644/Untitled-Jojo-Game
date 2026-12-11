@@ -7,7 +7,8 @@ extends MeshInstance3D
 ##   one, no rebuild needed). On Windows that is
 ##   %APPDATA%/Godot/app_userdata/<project name>/characters/.
 ##
-## Models must face +X in MagicaVoxel and stand on z = 0. If the file is missing or
+## Models must face +X in MagicaVoxel and stand on z = 0. An optional <model_id>.json
+## next to the file can set "voxel_size" for that model (see model_voxel_size). If the file is missing or
 ## broken, a placeholder capsule is shown instead, so a bad file never breaks a match.
 
 const USER_DIR: String = "user://characters/"
@@ -34,7 +35,7 @@ func reload() -> void:
 	loaded_path = resolve_path(model_id)
 	var vox_mesh: ArrayMesh = null
 	if loaded_path != "":
-		vox_mesh = VoxLoader.load_mesh(loaded_path, voxel_size)
+		vox_mesh = VoxLoader.load_mesh(loaded_path, model_voxel_size(loaded_path, voxel_size))
 	if vox_mesh == null:
 		var capsule := CapsuleMesh.new()
 		capsule.height = 1.8
@@ -45,6 +46,21 @@ func reload() -> void:
 		mesh = vox_mesh
 		position.y = 0.0
 	rotation_degrees.y = yaw_offset_degrees
+
+
+## A model can carry its own scale in a sidecar file next to it, <id>.json, holding
+## {"voxel_size": 0.015}. The converter writes one for models that aren't 64 voxels
+## tall, so a finer model still comes out the right height in game.
+static func model_voxel_size(vox_path: String, fallback: float) -> float:
+	var side: String = vox_path.get_basename() + ".json"
+	if not FileAccess.file_exists(side):
+		return fallback
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(side))
+	if data is Dictionary and (data as Dictionary).has("voxel_size"):
+		var size: float = float(data["voxel_size"])
+		if size > 0.001 and size < 1.0:
+			return size
+	return fallback
 
 
 static func resolve_path(id: String) -> String:
