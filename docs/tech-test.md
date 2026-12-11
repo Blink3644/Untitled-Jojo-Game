@@ -1,16 +1,18 @@
 # M1b Voxel Tech Test
 
-Status: **CPU, editing and network numbers done. GPU frame rate on a real PC still to measure.** Decision from Elijah still needed (see the end).
+Status: **all measurements done, including GPU on Elijah's PC.** Decision from Elijah still needed (see the end).
 
 Prototype: `prototypes/voxel_test/` (its own Godot project, separate from the game). Raw results: `prototypes/voxel_test/results/*.json`.
 
 ## Short answer
 
-Fine voxels with destruction work in Godot, but **not with a mesher written in GDScript at the art target of 0.05 m world voxels**. At 0.1 m the GDScript version is playable with small hitches. At 0.05 m it hitches badly (frames up to 130 to 150 ms on every few hits). Voxel Tools' C++ mesher is about 17x faster on the exact same chunks, which removes the main problem.
+Voxels work. On Elijah's PC (Ryzen 5 7600X, RX 7900 XT) the destructible room at the art target of **0.05 m world voxels and 0.03 m characters runs at about 300 FPS with 200 zombies**, using only GDScript. Hits show up in about 10 ms. The worst single frames during heavy destruction were 35 to 45 ms; p99 frames were about 13 ms.
 
-Hordes of 200 are fine if zombies move kinematically and are drawn with MultiMesh. They are not fine as physics bodies. Network cost is small. Rigid-part voxel characters animate cheaply and the pose and barrage read well, but the look needs your eyes.
+The weak spot is meshing speed in GDScript. On a slow 4-thread machine (the cloud test box) 0.05 m hitches badly, with frames up to about 150 ms. Voxel Tools' C++ mesher is about 17x faster on the same chunks, so it is the fix if weaker friend PCs or bigger areas struggle.
 
-**Recommendation:** keep voxels. Allow Voxel Tools as the one exception to "GDScript only" (it is an engine add-on; all gameplay code stays GDScript). Keep 200 kinematic zombies as the horde target for now.
+Hordes of 200 are fine if zombies move kinematically and are drawn with MultiMesh. They are not fine as physics bodies. Network cost is small. Rigid-part voxel characters animate cheaply; the look needs your eyes.
+
+**Recommendation:** keep voxels at 0.05 m (world) and 0.03 m (characters), stay GDScript-only for now, and keep Voxel Tools as the planned fallback. Revisit when the M3 open area exists (bigger worlds load slower: the room takes 1.2 s to build at 0.05 m) or if a friend's PC hitches while hosting. Keep 200 kinematic zombies as the horde target.
 
 ## What was built
 
@@ -22,11 +24,25 @@ Hordes of 200 are fine if zombies move kinematically and are drawn with MultiMes
 - Network: ENet listen server. The host decides every hit and sends "carve at P, radius R" (reliable); every peer applies the same edit locally. Zombies go out in an 8-byte-per-zombie snapshot at 20 Hz. Late joiners get the full hit log (16 bytes per hit) and replay it.
 - Scripted benchmark: two bots circle the room punching a wall every 0.25 s, barrage (14 hits a second) for 2 s every 10 s and pose, while zombies step through 0, 50, 200.
 
-## Test machine and limits
+## Test machines
 
-All numbers below come from a cloud container: 4-thread Intel Xeon at 2.1 GHz, no GPU, Godot 4.8 headless. They measure CPU cost (meshing, collision, simulation, network). They do **not** measure rendering. The headless loop runs at about 144 Hz, so average frame times sit near 7 ms and the useful columns are the p99 and max (hitches). A gaming PC will be faster on CPU, and rendering cost is unknown until the benchmark runs on Elijah's PC.
+1. **Dragon (Elijah's PC):** Ryzen 5 7600X (6 cores / 12 threads), Radeon RX 7900 XT, 32 GB DDR5, Windows 10, Godot 4.8 Forward+ on Vulkan, windowed, VSync off. These are the real numbers.
+2. **Cloud container:** everything else below comes from a cloud container: 4-thread Intel Xeon at 2.1 GHz, no GPU, Godot 4.8 headless. They measure CPU cost (meshing, collision, simulation, network). They do **not** measure rendering. The headless loop runs at about 144 Hz, so average frame times sit near 7 ms and the useful columns are the p99 and max (hitches). It is a good stand-in for a weak host PC.
 
 ## Results
+
+### Real PC (Dragon), GDScript mesher, threaded remesh
+
+| Setup | Zombies | Avg FPS | Frame p99 | Frame max | Hit until visible (avg / max) | Main thread per hit (avg / max) |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0.10 m world, 0.05 m hero | 0 / 50 / 200 | 1370 / 858 / 484 | 1.4 / 1.7 / 3.7 ms | 27 / 25 / 17 ms | 6 to 8 / 37 ms | 1.2 to 1.5 / 3.6 ms |
+| 0.05 m world, 0.03 m hero, 0.05 m zombies | 0 / 50 / 200 | 605 / 428 / 307 | 10 / 13 / 13 ms | 39 / 35 / 45 ms | 10 to 15 / 59 ms | 3.3 to 4.6 / 17 ms |
+| Host, 0.10 m (two windows on one PC) | 0 / 50 / 200 | 788 / 760 / 350 | 8.3 / 1.9 / 8.3 ms | 27 / 17 / 61 ms | 7 to 8 / 40 ms | 1.4 to 2.0 / 19 ms |
+| Client, 0.10 m (same PC) | 50 / 200 / 200 | 826 / 772 / 421 | 8.3 / 2.8 / 8.3 ms | 17 / 17 / 61 ms | 7 to 10 / 46 ms | 1.6 to 2.6 / 18 ms |
+
+- 0.05 m room: 210k triangles, 1.2 s to build at load. 0.10 m room: 53k triangles, 0.26 s.
+- The host and client runs shared one CPU and GPU, so their spikes (61 ms max) are partly from that. The client joined 3 s late, so its stages are shifted (first stage already had 50 zombies).
+- Host and client worlds matched byte for byte at the end of the run.
 
 ### Meshing: GDScript vs Voxel Tools (same chunks, 16^3)
 
@@ -39,7 +55,7 @@ Voxel Tools v1.7 (module build on Godot 4.7.2), `VoxelMesherCubes` with greedy m
 
 ### Destruction while playing (GDScript mesher, threaded remesh)
 
-Per hit, main thread = carve + debris search + queueing. Apply = creating the new mesh and collision on the main thread. Latency = hit until the hole is visible.
+These are the weak-machine numbers (cloud container). Per hit, main thread = carve + debris search + queueing. Apply = creating the new mesh and collision on the main thread. Latency = hit until the hole is visible.
 
 | Setup | Main thread per hit (avg / max) | Apply (avg / max) | Latency (avg / max) | Frame p99 | Frame max |
 | --- | --- | --- | --- | --- | --- |
@@ -77,8 +93,9 @@ Rigid-part animation never remeshes, so a pose or barrage costs the same as any 
 | --- | --- | --- |
 | 0 | 10 kbit/s | 8 to 10 kbit/s |
 | 50 | 77 kbit/s | about 10 kbit/s |
-| 200 | 268 kbit/s | about 10 kbit/s |
+| 200 | 268 to 273 kbit/s | about 10 kbit/s |
 
+- At 200 zombies the snapshot was 1,662 bytes, above ENet's 1,392-byte MTU (Godot warned about packet loss). Fixed: snapshots now split into parts of 150 zombies (1,208 bytes). Same bandwidth, no warning, host and client still match.
 - Destruction itself is almost free on the wire: each hit is one small reliable message. About 8 hits a second plus player state stays near 10 kbit/s.
 - Late join: 16 bytes per hit in the log. Replaying 11 hits took 38 ms. A badly damaged world (1,000 hits) would be 16 KB.
 - **Determinism checked:** after about 230 hits, including debris splitting off, the host and client voxel grids were byte-identical (hash match). Sending hit events instead of voxel data works.
@@ -86,7 +103,8 @@ Rigid-part animation never remeshes, so a pose or barrage costs the same as any 
 
 ## Not tested yet
 
-- **Frame rate with a real GPU** (host and client). Needs a run on Elijah's PC (instructions below).
+- Host and client on two separate PCs over Tailscale (only tested as two windows on one PC).
+- A weaker PC as host. The cloud box suggests 0.05 m would hitch there without Voxel Tools.
 - Simulated latency (100 / 200 ms). Destruction is reliable events, so latency only delays holes, but it should still be checked.
 - Rooms with ceilings and multiple floors (more collapse, bigger debris searches).
 - World repair on rest. Should be cheap: reload the original grid and clear the hit log.
@@ -109,7 +127,6 @@ Benchmark JSON lands in the Godot user folder for "Voxel Tech Test (M1b)" (on Wi
 
 ## Decisions for Elijah
 
-1. Allow Voxel Tools (C++ add-on) as the one exception to "GDScript only"? Without it, the world has to stay at 0.10 m voxels, twice as coarse as the art direction's 0.05 m.
-2. World voxel size: 0.05 m (needs Voxel Tools) or 0.10 m.
-3. Horde target: 200 kinematic zombies looks fine on CPU and network. Confirm after the GPU run.
-4. Character look: play the prototype, press E (pose) and Q (barrage), and say whether rigid voxel parts look good enough.
+1. Go with 0.05 m world voxels and 0.03 m characters, GDScript only, with Voxel Tools as the fallback if a friend's PC or the M3 open area struggles? (Recommended.) The alternative is 0.10 m voxels, which is lighter everywhere but twice as coarse as the art direction.
+2. Horde target: 200 kinematic zombies ran at about 300 FPS on your PC at 0.05 m. Keep 200?
+3. Character look: play the prototype, press E (pose) and Q (barrage), and say whether rigid voxel parts look good enough.

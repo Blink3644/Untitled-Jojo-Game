@@ -5,11 +5,12 @@ extends Node3D
 ## Rendering: one MultiMesh per body part, so 200 zombies cost 6 draw calls, not 1,200.
 ## Simulation (host only): steer toward the nearest player with grid-based separation, or,
 ## with use_physics, one CharacterBody3D each against the voxel collision.
-## Network: the host packs 8 bytes per zombie into a snapshot; clients interpolate.
+## Network: the host packs 8 bytes per zombie into MTU-sized snapshot parts; clients interpolate.
 
-const SNAPSHOT_VERSION: int = 1
+const SNAPSHOT_VERSION: int = 2
 const BYTES_PER_ZOMBIE: int = 8
-const HEADER_BYTES: int = 6
+const HEADER_BYTES: int = 8
+const MAX_PER_PACKET: int = 150   # 150 * 8 + 8 = 1,208 bytes, leaves room for RPC and player states
 const CELL: float = 0.7
 const STOP_DIST: float = 0.9
 const RADIUS: float = 0.3
@@ -159,44 +160,60 @@ func step_physics() -> void:
 		b.move_and_slide()
 
 
-## Host: snapshot of every zombie. 6-byte header + 8 bytes per zombie (cm positions, byte angles).
-func encode_snapshot() -> PackedByteArray:
+## Host: snapshot of every zombie, split so each packet stays under the ENet MTU (1392 bytes).
+## Each part: 8-byte header (version, 0, seq u16, total u16, start u16) + 8 bytes per zombie
+## (centimetre positions, byte angles).
+func encode_snapshot() -> Array[PackedByteArray]:
 	_seq = (_seq + 1) & 0xFFFF
-	var out := PackedByteArray()
-	out.resize(HEADER_BYTES + count * BYTES_PER_ZOMBIE)
-	out.encode_u8(0, SNAPSHOT_VERSION)
-	out.encode_u8(1, 0)
-	out.encode_u16(2, _seq)
-	out.encode_u16(4, count)
-	var o: int = HEADER_BYTES
-	for i: int in count:
-		var p: Vector3 = pos[i]
-		out.encode_s16(o, clampi(roundi(p.x * 100.0), -32768, 32767))
-		out.encode_s16(o + 2, clampi(roundi(p.y * 100.0), -32768, 32767))
-		out.encode_s16(o + 4, clampi(roundi(p.z * 100.0), -32768, 32767))
-		out.encode_u8(o + 6, roundi(fposmod(yaw[i], TAU) / TAU * 255.0) & 0xFF)
-		out.encode_u8(o + 7, roundi(phase[i] / TAU * 255.0) & 0xFF)
-		o += BYTES_PER_ZOMBIE
-	return out
+	var parts: Array[PackedByteArray] = []
+	var start: int = 0
+	while start < count or (count == 0 and parts.is_empty()):
+		var n: int = mini(MAX_PER_PACKET, count - start)
+		var out := PackedByteArray()
+		out.resize(HEADER_BYTES + n * BYTES_PER_ZOMBIE)
+		out.encode_u8(0, SNAPSHOT_VERSION)
+		out.encode_u8(1, 0)
+		out.encode_u16(2, _seq)
+		out.encode_u16(4, count)
+		out.encode_u16(6, start)
+		var o: int = HEADER_BYTES
+		for i: int in range(start, start + n):
+			var p: Vector3 = pos[i]
+			out.encode_s16(o, clampi(roundi(p.x * 100.0), -32768, 32767))
+			out.encode_s16(o + 2, clampi(roundi(p.y * 100.0), -32768, 32767))
+			out.encode_s16(o + 4, clampi(roundi(p.z * 100.0), -32768, 32767))
+			out.encode_u8(o + 6, roundi(fposmod(yaw[i], TAU) / TAU * 255.0) & 0xFF)
+			out.encode_u8(o + 7, roundi(phase[i] / TAU * 255.0) & 0xFF)
+			o += BYTES_PER_ZOMBIE
+		parts.push_back(out)
+		start += maxi(n, 1)
+	return parts
 
 
-## Client: take a snapshot and start interpolating towards it.
+## Client: take one snapshot part. The first part (start 0) starts a new interpolation step.
 func apply_snapshot(data: PackedByteArray, interval: float) -> void:
 	if data.size() < HEADER_BYTES or data.decode_u8(0) != SNAPSHOT_VERSION:
 		return
-	var n: int = data.decode_u16(4)
-	if n != count:
-		set_count(n)
-	_prev_pos = pos.duplicate()
-	_prev_yaw = yaw.duplicate()
+	var total: int = data.decode_u16(4)
+	var start: int = data.decode_u16(6)
+	var n: int = (data.size() - HEADER_BYTES) / BYTES_PER_ZOMBIE
+	if total != count:
+		set_count(total)
+	if start + n > count:
+		return
+	if start == 0:
+		_prev_pos = pos.duplicate()
+		_prev_yaw = yaw.duplicate()
+		_next_pos = pos.duplicate()
+		_next_yaw = yaw.duplicate()
+		_snap_interval = interval
+		_interp_t = 0.0
 	var o: int = HEADER_BYTES
-	for i: int in n:
+	for i: int in range(start, start + n):
 		_next_pos[i] = Vector3(data.decode_s16(o), data.decode_s16(o + 2), data.decode_s16(o + 4)) * 0.01
 		_next_yaw[i] = data.decode_u8(o + 6) / 255.0 * TAU
 		phase[i] = data.decode_u8(o + 7) / 255.0 * TAU
 		o += BYTES_PER_ZOMBIE
-	_snap_interval = interval
-	_interp_t = 0.0
 
 
 func interpolate(delta: float) -> void:

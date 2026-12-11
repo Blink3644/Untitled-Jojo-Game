@@ -13,7 +13,7 @@ extends Node3D
 ##   --out=NAME        benchmark output file name (default bench_<role>.json)
 ## Keys: WASD move, Space jump, LMB punch, Q barrage, E pose, 1-4 zombie count (host), Esc mouse.
 
-const NET_VERSION: int = 1
+const NET_VERSION: int = 2
 
 var settings: VoxelTestSettings
 var world: VoxelWorld
@@ -386,7 +386,9 @@ func _process(delta: float) -> void:
 				var states := PackedByteArray()
 				for p: TestPlayer in players.values():
 					states.append_array(p.encode_state())
-				_snapshot.rpc(NET_VERSION, horde.encode_snapshot(), states)
+				var parts: Array[PackedByteArray] = horde.encode_snapshot()
+				for i: int in parts.size():
+					_snapshot.rpc(NET_VERSION, parts[i], states if i == 0 else PackedByteArray())
 			elif players.has(multiplayer.get_unique_id()):
 				_submit_state.rpc_id(1, NET_VERSION, players[multiplayer.get_unique_id()].encode_state())
 		_net_t += delta
