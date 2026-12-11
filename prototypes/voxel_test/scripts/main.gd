@@ -457,6 +457,12 @@ func _update_hud(delta: float) -> void:
 func _maybe_screenshot() -> void:
 	if not args.has("screenshot") or DisplayServer.get_name() == "headless":
 		return
+	if args.has("anim") and players.has(1):
+		var pl: TestPlayer = players[1]
+		if args["anim"] == "pose":
+			pl._pose_left = 99.0
+		elif args["anim"] == "barrage":
+			pl._barrage_left = 99.0
 	if args.has("closeup") and players.has(1):
 		var cam: Camera3D = get_viewport().get_camera_3d()
 		var p: TestPlayer = players[1]
