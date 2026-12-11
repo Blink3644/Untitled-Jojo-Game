@@ -6,6 +6,8 @@ extends Resource
 @export var interpolation_delay: float = 0.1
 ## How fast a prediction correction fades out of the visual (higher hides it faster but shows more).
 @export var correction_decay: float = 12.0
+## The client only rewinds and replays when its prediction is further than this (meters) from the host.
+@export var reconcile_tolerance: float = 0.02
 ## Corrections larger than this (meters) are teleports, e.g. respawns, and snap instead of blending.
 @export var snap_distance: float = 2.0
 ## Each input packet repeats this many recent inputs so one lost packet costs nothing.

@@ -192,6 +192,7 @@ func _client_predict_tick(delta: float) -> void:
 	var f: NetCodec.InputFrame = _gather_input(delta)
 	if _simulate(f):
 		_jump_buffer = 0.0
+	f.predicted_position = global_position
 	_pending.append(f)
 	if _pending.size() > net.max_pending_inputs:
 		_pending.pop_front()
@@ -212,15 +213,24 @@ func _client_state(ack_seq: int, pos: Vector3, vel: Vector3, grounded: bool, fac
 
 
 func _reconcile(ack_seq: int, pos: Vector3, vel: Vector3, grounded: bool) -> void:
+	_stats_states += 1
+	# Find what we predicted for the input the host just confirmed, and drop confirmed inputs.
+	var acked: NetCodec.InputFrame = null
+	while not _pending.is_empty() and _pending[0].seq <= ack_seq:
+		acked = _pending.pop_front()
+	# If our prediction for that input matches the host, keep predicting untouched. Rewinding and
+	# replaying anyway adds its own small errors, because CharacterBody3D keeps hidden floor state
+	# that a rewind can't restore.
+	if acked != null and acked.seq == ack_seq and acked.predicted_position.distance_to(pos) <= net.reconcile_tolerance:
+		return
 	var predicted: Vector3 = global_position
 	var predicted_facing: float = _facing_yaw
 	global_position = pos
 	velocity = vel
 	_grounded = grounded
-	while not _pending.is_empty() and _pending[0].seq <= ack_seq:
-		_pending.pop_front()
 	for f: NetCodec.InputFrame in _pending:
 		_simulate(f)
+		f.predicted_position = global_position
 	_facing_yaw = predicted_facing
 	var error: Vector3 = predicted - global_position
 	var error_len: float = error.length()
@@ -228,10 +238,13 @@ func _reconcile(ack_seq: int, pos: Vector3, vel: Vector3, grounded: bool) -> voi
 		_visual_offset = Vector3.ZERO
 	else:
 		_visual_offset += error
-	_stats_states += 1
-	if Lobby.net_debug and error_len > 0.1:
-		print("[net-debug] ack %d, %d inputs replayed, error %s, host grounded %s, host vel %s" % [
-			ack_seq, _pending.size(), error, grounded, vel])
+	if Lobby.net_debug and error_len > 0.05:
+		var other_distance: float = -1.0
+		for sibling: Node in get_parent().get_children():
+			if sibling != self and sibling is Node3D:
+				other_distance = global_position.distance_to((sibling as Node3D).global_position)
+		print("[net-debug] ack %d, %d inputs replayed, error %s, host pos %s, host grounded %s, host vel %s, distance to other player %.2f m" % [
+			ack_seq, _pending.size(), error, pos, grounded, vel, other_distance])
 	if error_len > 0.01:
 		_stats_corrections += 1
 		_stats_error_sum += error_len

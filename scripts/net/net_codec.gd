@@ -16,6 +16,8 @@ class InputFrame:
 	var yaw: float = 0.0
 	var jump: bool = false
 	var sprint: bool = false
+	## Client-only, never sent: where the client's prediction put the player after this input.
+	var predicted_position: Vector3 = Vector3.ZERO
 
 
 static func pack_input(f: InputFrame) -> Array:
