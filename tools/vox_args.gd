@@ -22,6 +22,7 @@ static func parse(args: PackedStringArray) -> Dictionary:
 			"--yaw": opts["yaw"] = float(v)
 			"--detail": opts["detail"] = float(v)
 			"--only": opts["only"] = v
+			"--despeckle": opts["despeckle"] = int(v)
 			_:
 				takes_value = false
 				match a:
@@ -29,6 +30,7 @@ static func parse(args: PackedStringArray) -> Dictionary:
 					"--hollow": opts["fill"] = false
 					"--trim": opts["trim"] = true
 					"--no-project": opts["project"] = false
+					"--keep-shading": opts["shades"] = false
 					"--allow-glow": opts["allow_glow"] = true
 					"-h", "--help": r["help"] = true
 					_:

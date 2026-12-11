@@ -17,6 +17,8 @@ extends SceneTree
 ##                        just off the body); 0 keeps the pose as it is
 ##   --flatten <passes>   melt baked texture shading into flat colour, default 4 (0 = off)
 ##   --detail <0..2>      how hard small contrasting details (straps, emblems) are kept, default 1
+##   --keep-shading       keep lit and shaded versions of a colour apart (default folds them into one)
+##   --despeckle <n>      recolour stray patches of n voxels or fewer, default 2 (0 = off)
 ##   --no-project         colour by averaging instead of by what's visible from outside (old way)
 ##   --trim               shave edge voxels the surface only grazes (slimmer, but can eat faces)
 ##   --smooth <passes>    stray-voxel cleanup passes, default 1 (0 = off)

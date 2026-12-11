@@ -30,6 +30,8 @@ const DEFAULTS: Dictionary = {
 	"project": true,  ## colour voxels by what is visible from outside (rays), not by averaging
 	"trim": false,  ## drop edge voxels the surface only grazes (thinner limbs, but can eat faces)
 	"detail": 1.0,  ## how hard small, contrasting details (straps, emblems) are kept; 0 = off
+	"shades": true,  ## fold lit and shaded versions of one colour into one flat colour (the game's toon shader does the shading)
+	"despeckle": 2,  ## recolour patches of this many voxels or fewer that match nothing around them (0 = off)
 }
 
 ## Samples per voxel along a triangle edge. 2 means one sample every half voxel.
@@ -520,6 +522,15 @@ static func voxelize(tris: Dictionary, opts: Dictionary) -> Dictionary:
 		pts.append(lab[cell])
 	var tone_labs: Array[Vector3] = _kmeans(pts, weights, int(opts["colors"]))
 	tone_labs = _drop_blend_tones(tone_labs, pts)
+	# Each voxel's tone, then shading folded away: lit and shaded tones of one material
+	# are drawn with that material's main colour.
+	var tone_of: Dictionary = {}
+	for cell: int in surface:
+		tone_of[cell] = _nearest(lab[cell], tone_labs)
+	if bool(opts["shades"]):
+		var draw_as: PackedInt32Array = _fold_shades(tone_labs, tone_of)
+		for cell: int in surface:
+			tone_of[cell] = draw_as[int(tone_of[cell])]
 	var tone_index := PackedInt32Array()  # tone -> palette colour index (1-based)
 	var palette: PackedColorArray
 	var mode: String = String(opts["palette"])
@@ -552,16 +563,20 @@ static func voxelize(tris: Dictionary, opts: Dictionary) -> Dictionary:
 	var tone_count := PackedInt32Array()
 	tone_count.resize(tone_labs.size())
 	for cell: int in surface:
-		var t: int = _nearest(lab[cell], tone_labs)
+		var t: int = tone_of[cell]
 		tone_count[t] += 1
 		grid[cell] = tone_index[t]
 	var tones: Array = []
 	for t: int in tone_labs.size():
+		if tone_count[t] == 0:
+			continue
 		tones.append({"colour": "#" + _from_oklab(tone_labs[t]).to_html(false), "index": tone_index[t], "voxels": tone_count[t]})
 	var surface_count: int = surface.size()
 	var pal_labs: Array[Vector3] = []
 	for i: int in 256:
 		pal_labs.append(_oklab(palette[i]))
+	if int(opts["despeckle"]) > 0:
+		_despeckle(grid, surface, size, int(opts["despeckle"]))
 	for _pass: int in int(opts["smooth"]):
 		_smooth(grid, size, pal_labs)
 
@@ -1282,3 +1297,96 @@ static func _find(parent: PackedInt32Array, i: int) -> int:
 		parent[i] = parent[parent[i]]
 		i = parent[i]
 	return i
+
+
+## Finds tones that are only shading of another tone (lit and shaded cloth, painted-on
+## muscle shading) and draws them with that tone. Each tone looks for a "base": a tone
+## used by more voxels that it could be a shadow of (darker, no more saturated, hue
+## within SHADOW_HUE degrees; texture shadows often drift warm) or a near twin. The most
+## used base wins, so a cloth shadow goes to the cloth rather than to a skin tone that
+## happens to be close. Bases are followed until a tone has none.
+static func _fold_shades(tones: Array[Vector3], tone_of: Dictionary) -> PackedInt32Array:
+	var n: int = tones.size()
+	var counts := PackedInt32Array()
+	counts.resize(n)
+	for cell: int in tone_of:
+		counts[int(tone_of[cell])] += 1
+	var base := PackedInt32Array()
+	for t: int in n:
+		var pick: int = t
+		for b: int in n:
+			if counts[b] > counts[t] and (pick == t or counts[b] > counts[pick]) and _shade_of(tones[t], tones[b]):
+				pick = b
+		base.append(pick)
+	var out := PackedInt32Array()
+	for t: int in n:
+		var r: int = t
+		while base[r] != r:
+			r = base[r]  # counts rise along the chain, so it ends
+		out.append(r)
+	return out
+
+
+## True if tone t looks like shading of tone b (both in this file's weighted Oklab).
+static func _shade_of(t: Vector3, b: Vector3) -> bool:
+	const GREY: float = 0.035
+	const SHADOW_HUE: float = 22.0
+	const SHADOW_DEPTH: float = 0.25  ## deeper than this is a dark pattern (checks, stripes), not shading
+	var lt: float = t.x / LIGHTNESS_WEIGHT
+	var lb: float = b.x / LIGHTNESS_WEIGHT
+	var ct: float = Vector2(t.y, t.z).length()
+	var cb: float = Vector2(b.y, b.z).length()
+	if ct < GREY and cb < GREY:
+		return absf(lt - lb) < 0.14  # greys: only near greys (black stays apart from white)
+	if ct < GREY or cb < GREY:
+		return false
+	var hue: float = absf(rad_to_deg(angle_difference(atan2(t.z, t.y), atan2(b.z, b.y))))
+	if lt < lb and lb - lt < SHADOW_DEPTH and ct <= cb * 1.1 and hue < SHADOW_HUE:
+		return true  # a shadow: darker (but not so dark it's a printed pattern), no stronger
+	return absf(lt - lb) < 0.12 and hue < 14.0 and maxf(ct, cb) / minf(ct, cb) < 1.5  # a near twin
+
+
+## Patches of one colour that are tiny (max_size voxels or fewer, joined on faces,
+## edges or corners) take the most common colour touching them. These are leftovers
+## of texture noise; real details that survived detail rescue are lines and shapes.
+static func _despeckle(grid: PackedByteArray, surface: PackedInt32Array, size: Vector3i, max_size: int) -> void:
+	var sx: int = size.x
+	var sxy: int = size.x * size.y
+	var seen: Dictionary = {}
+	for start: int in surface:
+		if seen.has(start) or grid[start] == 0:
+			continue
+		var colour: int = grid[start]
+		var patch: Array[int] = [start]
+		seen[start] = true
+		var touching: Dictionary = {}
+		var i: int = 0
+		while i < patch.size() and patch.size() <= max_size:
+			var cell: int = patch[i]
+			i += 1
+			var x: int = cell % sx
+			var y: int = (cell / sx) % size.y
+			var z: int = cell / sxy
+			for dz: int in range(maxi(z - 1, 0), mini(z + 2, size.z)):
+				for dy: int in range(maxi(y - 1, 0), mini(y + 2, size.y)):
+					for dx: int in range(maxi(x - 1, 0), mini(x + 2, sx)):
+						var nb: int = dx + sx * dy + sxy * dz
+						var c: int = grid[nb]
+						if c == 0 or nb == cell:
+							continue
+						if c == colour:
+							if not seen.has(nb):
+								seen[nb] = true
+								patch.append(nb)
+						else:
+							touching[c] = int(touching.get(c, 0)) + 1
+		if patch.size() > max_size or touching.is_empty():
+			continue
+		var top: int = 0
+		var top_n: int = 0
+		for c: int in touching:
+			if int(touching[c]) > top_n:
+				top = c
+				top_n = touching[c]
+		for cell: int in patch:
+			grid[cell] = top
