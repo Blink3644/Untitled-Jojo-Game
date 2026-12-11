@@ -67,7 +67,7 @@ func _test_convert() -> void:
 	check(doc.write_to_filesystem(state, TMP_GLB) == OK, "probe .glb is written")
 	probe.free()
 
-	var model: Dictionary = Voxelizer.convert_file(TMP_GLB, {"height": 64})
+	var model: Dictionary = Voxelizer.convert_file(TMP_GLB, {"height": 64, "palette": "gaslight"})
 	check(not model.has("error"), "probe converts (%s)" % model.get("error", "ok"))
 	if model.has("error"):
 		return
@@ -91,7 +91,7 @@ func _test_convert() -> void:
 	var solid: int = voxels.size() / 4
 	check(solid > int((model["stats"] as Dictionary)["surface_voxels"]), "inside is filled (%d solid voxels)" % solid)
 
-	var hollow: Dictionary = Voxelizer.convert_file(TMP_GLB, {"fill": false})
+	var hollow: Dictionary = Voxelizer.convert_file(TMP_GLB, {"fill": false, "palette": "gaslight"})
 	var shell: PackedByteArray = hollow["voxels"]
 	check(shell.size() < voxels.size(), "--hollow keeps only the shell")
 	nose_x.clear()

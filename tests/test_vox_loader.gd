@@ -19,7 +19,7 @@ func _init() -> void:
 		check(path != "", "%s.vox is found" % id)
 		var model: Dictionary = VoxLoader.read_vox(path)
 		check(not model.is_empty(), "%s parses" % id)
-		var mesh: ArrayMesh = VoxLoader.build_mesh(model, 0.03)
+		var mesh: ArrayMesh = VoxLoader.build_mesh(model, CharacterModel.model_voxel_size(path, 0.03))
 		check(mesh != null and mesh.get_surface_count() == 1, "%s builds a mesh" % id)
 		var aabb: AABB = mesh.get_aabb()
 		check(aabb.position.y > -0.01 and aabb.position.y < 0.05, "%s stands on the floor (min y %.3f)" % [id, aabb.position.y])

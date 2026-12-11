@@ -18,7 +18,7 @@ const VoxWriterScript := preload("res://scripts/art/vox_writer.gd")
 
 const DEFAULTS: Dictionary = {
 	"height": 64,  ## voxels from feet to crown (art direction: about 64)
-	"palette": "gaslight",  ## "gaslight" = art-direction tones, "source" = the model's own colours
+	"palette": "source",  ## "source" = the model's own colours as flat tones, "gaslight" = snap to the art-direction palette
 	"colors": 16,  ## how many flat tones the model's colours are grouped into first
 	"arms_down": -1.0,  ## degrees to swing T-pose arms down; -1 = auto (arms hang 12 deg out), 0 = keep pose
 	"flatten": 4,  ## passes that melt baked texture shading into flat colour (0 = off)
@@ -27,6 +27,9 @@ const DEFAULTS: Dictionary = {
 	"fill": true,  ## fill the inside (solid model) or keep only the shell
 	"allow_glow": false,  ## let colours snap to the reserved glowing materials
 	"alpha_cutoff": 0.5,  ## texture alpha below this is treated as a hole
+	"project": true,  ## colour voxels by what is visible from outside (rays), not by averaging
+	"trim": false,  ## drop edge voxels the surface only grazes (thinner limbs, but can eat faces)
+	"detail": 1.0,  ## how hard small, contrasting details (straps, emblems) are kept; 0 = off
 }
 
 ## Samples per voxel along a triangle edge. 2 means one sample every half voxel.
@@ -37,8 +40,24 @@ const LIGHTNESS_WEIGHT: float = 0.5
 
 ## Returns {"size", "voxels", "palette"} plus "stats", or {"error": message}.
 static func convert_file(path: String, options: Dictionary = {}) -> Dictionary:
+	var opts: Dictionary = with_defaults(options)
+	var tris: Dictionary = load_triangles(path, opts)
+	if tris.has("error"):
+		return tris
+	var result: Dictionary = voxelize(tris, opts)
+	if result.has("stats"):
+		result["stats"]["notes"] = tris["notes"]
+	return result
+
+
+static func with_defaults(options: Dictionary) -> Dictionary:
 	var opts: Dictionary = DEFAULTS.duplicate()
 	opts.merge(options, true)
+	return opts
+
+
+## Loads a glTF file and returns collect_triangles' arrays, or {"error": message}.
+static func load_triangles(path: String, opts: Dictionary) -> Dictionary:
 	if not FileAccess.file_exists(path):
 		return {"error": "file not found: %s" % path}
 	var doc := GLTFDocument.new()
@@ -53,10 +72,95 @@ static func convert_file(path: String, options: Dictionary = {}) -> Dictionary:
 	root.free()
 	if (tris["pos"] as PackedVector3Array).is_empty():
 		return {"error": "%s has no triangles" % path}
-	var result: Dictionary = voxelize(tris, opts)
-	if result.has("stats"):
-		result["stats"]["notes"] = tris["notes"]
-	return result
+	_lower_static_arms(tris, opts)
+	# Still much wider than tall with several parts: probably two characters side by
+	# side (a user and their Stand). Say how to pick one.
+	var parts: PackedStringArray = tris["parts"]
+	if parts.size() > 1 and String(opts.get("only", "")) == "":
+		var lo := Vector3(INF, INF, INF)
+		var hi := -lo
+		for p: Vector3 in tris["pos"]:
+			lo = lo.min(p)
+			hi = hi.max(p)
+		if maxf(hi.x - lo.x, hi.z - lo.z) > (hi.y - lo.y) * 1.1:
+			var notes: PackedStringArray = tris["notes"]
+			notes.append("this looks like more than one character side by side. Mesh parts: %s. Pick with --only <numbers or names>" % ", ".join(parts))
+			tris["notes"] = notes
+	return tris
+
+
+## T-pose arms on a model with no skeleton (common in ripped models): find the arms
+## from the shape and swing them down around the shoulders. The torso's half width is
+## measured at chest height, below the arms; anything further out and above the chest
+## is arm. Vertices near the shoulder turn partly, so the mesh bends instead of tearing.
+static func _lower_static_arms(tris: Dictionary, opts: Dictionary) -> void:
+	var arms: float = float(opts.get("arms_down", -1.0))
+	var notes: PackedStringArray = tris["notes"]
+	if arms == 0.0:
+		return
+	for note: String in notes:
+		if note.begins_with("lowered the"):
+			return  # the skeleton already did it
+	var pos: PackedVector3Array = tris["pos"]
+	var lateral: Vector3 = Basis(Vector3.UP, deg_to_rad(float(opts.get("yaw", 0.0)))) * Vector3.RIGHT
+	var lo_y: float = INF
+	var hi_y: float = -INF
+	var lo_x: float = INF
+	var hi_x: float = -INF
+	for p: Vector3 in pos:
+		lo_y = minf(lo_y, p.y)
+		hi_y = maxf(hi_y, p.y)
+		lo_x = minf(lo_x, p.dot(lateral))
+		hi_x = maxf(hi_x, p.dot(lateral))
+	var h: float = hi_y - lo_y
+	if h <= 0.0 or hi_x - lo_x < 0.75 * h:
+		return  # not wide enough to be a T-pose
+	var mid: float = (lo_x + hi_x) * 0.5
+	var chest := PackedFloat32Array()
+	for p: Vector3 in pos:
+		var t: float = (p.y - lo_y) / h
+		if t > 0.55 and t < 0.68:
+			chest.append(absf(p.dot(lateral) - mid))
+	if chest.size() < 10:
+		return
+	chest.sort()
+	var w: float = chest[int(chest.size() * 0.95)]
+	if (hi_x - mid) < w + 0.25 * h or (mid - lo_x) < w + 0.25 * h:
+		return  # no arm sticking well out on both sides
+	var forward: Vector3 = lateral.cross(Vector3.UP)
+	for side: float in [1.0, -1.0]:
+		# Shoulder height: middle of the arm just outside the torso.
+		var ys := PackedFloat32Array()
+		var tip: Vector3 = Vector3.ZERO
+		var tip_d: float = 0.0
+		for p: Vector3 in pos:
+			var x: float = (p.dot(lateral) - mid) * side
+			if x > w * 1.1 and x < w + 0.12 * h and (p.y - lo_y) / h > 0.6:
+				ys.append(p.y)
+			if x > tip_d and (p.y - lo_y) / h > 0.6:
+				tip_d = x
+				tip = p
+		if ys.size() < 4:
+			continue
+		ys.sort()
+		var shoulder_y: float = ys[ys.size() / 2]
+		var pivot: Vector3 = lateral * (mid + side * w) + Vector3(0, shoulder_y, 0) + forward * forward.dot(tip)
+		var dir: Vector3 = (tip - pivot).normalized()
+		var from_down: float = rad_to_deg(dir.angle_to(Vector3.DOWN))
+		var turn: float = arms if arms > 0.0 else from_down - 12.0
+		if from_down < 30.0 or turn <= 0.0:
+			continue
+		var axis: Vector3 = dir.cross(Vector3.DOWN).normalized()
+		for i: int in pos.size():
+			var p: Vector3 = pos[i]
+			var x: float = (p.dot(lateral) - mid) * side
+			if (p.y - lo_y) / h < 0.55 or x < w * 0.85:
+				continue
+			var k: float = clampf((x - w * 0.85) / (w * 0.3), 0.0, 1.0)
+			pos[i] = pivot + Basis(axis, deg_to_rad(turn * k)) * (p - pivot)
+		notes.append("lowered the %s arm by %d degrees from a T-pose (no skeleton, found from the shape; --arms-down 0 keeps the pose)" % ["left" if side > 0.0 else "right", roundi(turn)])
+	tris["pos"] = pos
+	tris["notes"] = notes
 
 
 ## Gathers every triangle under root into flat arrays, in root space:
@@ -69,15 +173,29 @@ static func collect_triangles(root: Node, opts: Dictionary = DEFAULTS) -> Dictio
 		"poses": {}, "opts": opts,
 	}
 	var image_cache: Dictionary = {}
-	var stack: Array[Node] = [root]
-	while not stack.is_empty():
-		var n: Node = stack.pop_back()
-		for c: Node in n.get_children():
-			stack.append(c)
+	# Mesh parts in file order. --only picks some of them, for files that hold more
+	# than one character (e.g. a user and their Stand side by side).
+	var parts: Array[MeshInstance3D] = []
+	var queue: Array[Node] = [root]
+	while not queue.is_empty():
+		var n: Node = queue.pop_front()
+		queue.append_array(n.get_children())
 		var mi := n as MeshInstance3D
-		if mi == null or mi.mesh == null or not mi.visible:
-			continue
-		_add_mesh_instance(mi, root, out, image_cache)
+		if mi != null and mi.mesh != null and mi.visible:
+			parts.append(mi)
+	var only := PackedStringArray()
+	for item: String in String(opts.get("only", "")).split(",", false):
+		only.append(item.strip_edges().to_lower())
+	var listing := PackedStringArray()
+	for i: int in parts.size():
+		var mi: MeshInstance3D = parts[i]
+		var before: int = (out["pos"] as PackedVector3Array).size() / 3
+		var chosen: bool = only.is_empty() or only.has(str(i + 1)) or only.has(String(mi.name).to_lower())
+		if chosen:
+			_add_mesh_instance(mi, root, out, image_cache)
+		var count: int = (out["pos"] as PackedVector3Array).size() / 3 - before
+		listing.append("%d %s%s" % [i + 1, mi.name, " (%d triangles)" % count if chosen else " (skipped)"])
+	out["parts"] = listing
 	return out
 
 
@@ -289,29 +407,14 @@ static func voxelize(tris: Dictionary, opts: Dictionary) -> Dictionary:
 	var height: int = int(opts["height"])
 	var cutoff: float = float(opts["alpha_cutoff"])
 
-	# Game space faces -Z, glTF faces +Z: turn 180 degrees (plus any extra yaw), then
-	# map to MagicaVoxel axes (inverse of VoxLoader._to_godot).
-	var rot := Basis(Vector3.UP, deg_to_rad(180.0 + float(opts["yaw"])))
-	var mv := PackedVector3Array()
-	mv.resize(pos.size())
-	var lo := Vector3(INF, INF, INF)
-	var hi := Vector3(-INF, -INF, -INF)
-	for i: int in pos.size():
-		var g: Vector3 = rot * pos[i]
-		var p := Vector3(-g.z, -g.x, g.y)
-		mv[i] = p
-		lo = lo.min(p)
-		hi = hi.max(p)
-	var extent: Vector3 = hi - lo
-	if extent.z <= 0.0:
-		return {"error": "model is flat (no height)"}
-	var warnings := PackedStringArray()
-	if extent.z < maxf(extent.x, extent.y) * 0.5:
-		warnings.append("the model is much wider than it is tall: it may be lying down, or be a T-pose with long props")
-	var scale: float = float(height) / extent.z
-	var size := Vector3i(int(extent.x * scale) + 1, int(extent.y * scale) + 1, height)
-	if size.x > VoxWriterScript.MAX_SIDE or size.y > VoxWriterScript.MAX_SIDE or size.z > VoxWriterScript.MAX_SIDE:
-		return {"error": "model would be %s voxels; .vox allows %d per side. Use a smaller --height." % [size, VoxWriterScript.MAX_SIDE]}
+	var frame: Dictionary = _frame(pos, opts)
+	if frame.has("error"):
+		return frame
+	var mv: PackedVector3Array = frame["mv"]
+	var lo: Vector3 = frame["lo"]
+	var scale: float = frame["scale"]
+	var size: Vector3i = frame["size"]
+	var warnings: PackedStringArray = frame["warnings"]
 	var cells: int = size.x * size.y * size.z
 
 	# 1. Sample every triangle and average the colour of each voxel (in Oklab, so the
@@ -353,6 +456,24 @@ static func voxelize(tris: Dictionary, opts: Dictionary) -> Dictionary:
 			lab[cell] = sum[cell] / hits[cell]
 	if surface.is_empty():
 		return {"error": "no visible surface found (all transparent?)"}
+
+	# 1b. Colour each surface voxel by what you would see from outside: rays from each
+	# open face of the voxel into the original model, first opaque hit wins. Hidden
+	# parts (inside of the mouth, the back of hair cards, eyeballs behind lids) no
+	# longer leak into the colour, which is what keeps small details readable.
+	var vt := PackedVector3Array()  # triangle corners in voxel space
+	vt.resize(pos.size())
+	for i: int in pos.size():
+		vt[i] = (mv[i] - lo) * scale
+	if bool(opts["project"]):
+		var buckets: Dictionary = _bucket_triangles(vt, size)
+		var trimmed: int = _project_colours(lab, hits, surface, size, vt, uvs, cols, texs, buckets, cutoff, bool(opts["trim"]), float(opts["detail"]))
+		if trimmed > 0:
+			var kept := PackedInt32Array()
+			for cell: int in surface:
+				if hits[cell] > 0:
+					kept.append(cell)
+			surface = kept
 
 	# 2. Flatten: blend each voxel with neighbours of a similar colour. Baked wrinkles
 	# and shading melt away; edges between different colours stay sharp.
@@ -435,6 +556,356 @@ static func voxelize(tris: Dictionary, opts: Dictionary) -> Dictionary:
 			"tones": tones,
 		},
 	}
+
+
+## Lists the triangles touching each voxel cell (by bounding box, one cell of slack).
+static func _bucket_triangles(vt: PackedVector3Array, size: Vector3i) -> Dictionary:
+	var buckets: Dictionary = {}
+	for t: int in vt.size() / 3:
+		var lo := vt[t * 3].min(vt[t * 3 + 1]).min(vt[t * 3 + 2])
+		var hi := vt[t * 3].max(vt[t * 3 + 1]).max(vt[t * 3 + 2])
+		var a := Vector3i(maxi(int(lo.x), 0), maxi(int(lo.y), 0), maxi(int(lo.z), 0))
+		var b := Vector3i(mini(int(hi.x), size.x - 1), mini(int(hi.y), size.y - 1), mini(int(hi.z), size.z - 1))
+		for z: int in range(a.z, b.z + 1):
+			for y: int in range(a.y, b.y + 1):
+				for x: int in range(a.x, b.x + 1):
+					var cell: int = x + size.x * (y + size.y * z)
+					# Packed arrays are values: append to the stored copy, then store it back.
+					var list: PackedInt32Array = buckets.get(cell, PackedInt32Array())
+					list.append(t)
+					buckets[cell] = list
+	return buckets
+
+
+const RAY_GRID: int = 3  ## rays per open face, per side (3 x 3)
+const DETAIL_MIN_SHARE: float = 0.25  ## a colour must cover this much of a voxel to be rescued
+const FACE_DIRS: Array[Vector3i] = [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vector3i(0, 1, 0), Vector3i(0, -1, 0), Vector3i(0, 0, 1), Vector3i(0, 0, -1)]
+
+
+## Recolours each surface voxel from rays shot inward through its open faces (faces
+## next to outside air). Two phases:
+## 1. Trim (optional): a voxel whose open faces all see the surface only past its
+##    middle, with solid voxels behind those faces, is dropped, so limbs aren't fat.
+## 2. Colour: rays start just outside each open face, or further out when trimmed
+##    voxels sat in front, so a thin overlay that was trimmed away (a badge, a strap,
+##    a heart patch) is painted onto the voxel behind it instead of vanishing. Each
+##    voxel takes the most typical ray colour (medoid), then the detail pass below.
+## Returns how many voxels were dropped; dropped voxels get hits = 0.
+static func _project_colours(lab: PackedVector3Array, hits: PackedInt32Array, surface: PackedInt32Array,
+		size: Vector3i, vt: PackedVector3Array, uvs: PackedVector2Array, cols: PackedColorArray,
+		texs: Array, buckets: Dictionary, cutoff: float, trim: bool, detail: float) -> int:
+	var sx: int = size.x
+	var sxy: int = size.x * size.y
+	var occupied := PackedByteArray()
+	occupied.resize(hits.size())
+	for cell: int in surface:
+		occupied[cell] = 1
+	var outside: PackedByteArray = _outside(occupied, size)
+	var ctx: Dictionary = {"size": size, "vt": vt, "uvs": uvs, "cols": cols, "texs": texs, "buckets": buckets, "cutoff": cutoff}
+
+	# Phase 1: trim.
+	var dropped := PackedByteArray()
+	dropped.resize(hits.size())
+	var drop_count: int = 0
+	if trim:
+		for cell: int in surface:
+			var p := Vector3i(cell % sx, (cell / sx) % size.y, cell / sxy)
+			var open_faces: int = 0
+			var deep_faces: int = 0
+			for d: Vector3i in FACE_DIRS:
+				if not _is_open(p + d, size, outside):
+					continue
+				open_faces += 1
+				var behind: Vector3i = p - d
+				if not _inside_grid(behind, size) or occupied[behind.x + sx * (behind.y + size.y * behind.z)] == 0:
+					break  # nothing behind this face: a thin part, keep it
+				var depths: Array = _face_rays(p, d, 0, ctx)
+				if depths.is_empty():
+					break
+				var mean: float = 0.0
+				for h: Array in depths:
+					mean += float(h[0])
+				if mean / depths.size() - 0.6 <= 0.5:
+					break
+				deep_faces += 1
+			if open_faces > 0 and deep_faces == open_faces:
+				dropped[cell] = 1
+				drop_count += 1
+		if drop_count > 0:
+			for cell: int in surface:
+				if dropped[cell] == 1:
+					hits[cell] = 0
+					occupied[cell] = 0
+			outside = _outside(occupied, size)
+
+	# Phase 2: colour.
+	var all_samples: Dictionary = {}
+	for cell: int in surface:
+		if hits[cell] == 0:
+			continue
+		var p := Vector3i(cell % sx, (cell / sx) % size.y, cell / sxy)
+		var samples: Array[Vector3] = []
+		for d: Vector3i in FACE_DIRS:
+			if not _is_open(p + d, size, outside):
+				continue
+			var ahead: int = 0  # trimmed voxels directly in front of this face
+			while ahead < 3:
+				var q: Vector3i = p + d * (ahead + 1)
+				if not _inside_grid(q, size) or dropped[q.x + sx * (q.y + size.y * q.z)] == 0:
+					break
+				ahead += 1
+			for h: Array in _face_rays(p, d, ahead, ctx):
+				samples.append(_oklab(h[1]))
+		if samples.is_empty():
+			continue
+		all_samples[cell] = samples
+		lab[cell] = _medoid(samples)
+
+	# Detail rescue: a colour that covers only part of a voxel (a thin strap, the edge
+	# of a small emblem) loses the plain vote to the colour around it. If it covers at
+	# least DETAIL_MIN_SHARE of the voxel's rays and stands out from the neighbourhood,
+	# it gets a bonus for standing out, so thin lines and small shapes survive as one
+	# voxel wide instead of vanishing.
+	if detail > 0.0:
+		var picked: Dictionary = {}
+		for cell: int in all_samples:
+			var p := Vector3i(cell % sx, (cell / sx) % size.y, cell / sxy)
+			var around: Array[Vector3] = []
+			for dz: int in range(-1, 2):
+				for dy: int in range(-1, 2):
+					for dx: int in range(-1, 2):
+						var q := p + Vector3i(dx, dy, dz)
+						if (dx == 0 and dy == 0 and dz == 0) or not _inside_grid(q, size):
+							continue
+						var qc: int = q.x + sx * (q.y + size.y * q.z)
+						if all_samples.has(qc):
+							around.append(lab[qc])
+			if around.size() < 3:
+				continue
+			var context: Vector3 = _medoid(around)
+			var samples: Array[Vector3] = all_samples[cell]
+			var best: Vector3 = lab[cell]
+			var best_score: float = -1.0
+			for g: Array in _group_colours(samples):
+				var share: float = float(g[1]) / samples.size()
+				if share < DETAIL_MIN_SHARE:
+					continue
+				var score: float = share + detail * minf(context.distance_to(g[0]) / 0.15, 1.0) * 0.6
+				if score > best_score:
+					best_score = score
+					best = g[0]
+			picked[cell] = best
+		# A rescued colour must connect to the same colour next door (a line or a
+		# shape). On its own it is texture noise, like a wrinkle line, so it reverts.
+		var medoids: Dictionary = {}
+		for cell: int in picked:
+			medoids[cell] = lab[cell]
+		for cell: int in picked:
+			lab[cell] = picked[cell]
+		for cell: int in picked:
+			var c: Vector3 = picked[cell]
+			if c.is_equal_approx(medoids[cell]):
+				continue
+			var p := Vector3i(cell % sx, (cell / sx) % size.y, cell / sxy)
+			var linked: bool = false
+			for dz: int in range(-1, 2):
+				for dy: int in range(-1, 2):
+					for dx: int in range(-1, 2):
+						var q := p + Vector3i(dx, dy, dz)
+						if linked or (dx == 0 and dy == 0 and dz == 0) or not _inside_grid(q, size):
+							continue
+						var qc: int = q.x + sx * (q.y + size.y * q.z)
+						if all_samples.has(qc) and (picked.get(qc, lab[qc]) as Vector3).distance_to(c) < 0.08:
+							linked = true
+			if not linked:
+				lab[cell] = medoids[cell]
+	return drop_count
+
+
+static func _inside_grid(q: Vector3i, size: Vector3i) -> bool:
+	return q.x >= 0 and q.y >= 0 and q.z >= 0 and q.x < size.x and q.y < size.y and q.z < size.z
+
+
+## A face is open when the cell beyond it is outside air (or off the grid).
+static func _is_open(q: Vector3i, size: Vector3i, outside: PackedByteArray) -> bool:
+	return not _inside_grid(q, size) or outside[q.x + size.x * (q.y + size.y * q.z)] == 1
+
+
+## Shoots RAY_GRID x RAY_GRID rays inward through face d of voxel p, starting 0.6
+## voxels in front of the face (plus `ahead` voxels). Returns [[depth, colour], ...]
+## where depth is measured from the ray start.
+static func _face_rays(p: Vector3i, d: Vector3i, ahead: int, ctx: Dictionary) -> Array:
+	var size: Vector3i = ctx["size"]
+	var buckets: Dictionary = ctx["buckets"]
+	var tri_ids := PackedInt32Array()
+	for k: int in range(-ahead, 3):
+		var r: Vector3i = p - d * k
+		if not _inside_grid(r, size):
+			continue
+		var rc: int = r.x + size.x * (r.y + size.y * r.z)
+		if buckets.has(rc):
+			tri_ids.append_array(buckets[rc])
+	var out: Array = []
+	if tri_ids.is_empty():
+		return out
+	var n := Vector3(d)
+	var u_axis := Vector3(0, 1, 0) if d.x != 0 else Vector3(1, 0, 0)
+	var v_axis := Vector3(0, 1, 0) if d.z != 0 else Vector3(0, 0, 1)
+	var start: Vector3 = Vector3(p) + Vector3(0.5, 0.5, 0.5) + n * (0.5 + 0.6 + ahead)
+	for i: int in RAY_GRID:
+		for j: int in RAY_GRID:
+			var off: Vector3 = u_axis * ((i + 0.5) / RAY_GRID - 0.5) * 0.9 + v_axis * ((j + 0.5) / RAY_GRID - 0.5) * 0.9
+			var hit: Array = _first_hit(start + off, -n, tri_ids, ctx["vt"], ctx["uvs"], ctx["cols"], ctx["texs"], ctx["cutoff"], 3.6 + ahead)
+			if not hit.is_empty():
+				out.append(hit)
+	return out
+
+
+## [distance, colour] of the nearest opaque triangle hit along the ray, or [].
+static func _first_hit(from: Vector3, dir: Vector3, tri_ids: PackedInt32Array, vt: PackedVector3Array,
+		uvs: PackedVector2Array, cols: PackedColorArray, texs: Array, cutoff: float, max_dist: float) -> Array:
+	var best_d: float = max_dist
+	var best: Array = []
+	var seen: Dictionary = {}
+	for t: int in tri_ids:
+		if seen.has(t):
+			continue
+		seen[t] = true
+		var a: Vector3 = vt[t * 3]
+		var b: Vector3 = vt[t * 3 + 1]
+		var c: Vector3 = vt[t * 3 + 2]
+		var hit: Variant = Geometry3D.ray_intersects_triangle(from, dir, a, b, c)
+		if hit == null:
+			continue
+		var hp: Vector3 = hit
+		var dist: float = from.distance_to(hp)
+		if dist >= best_d:
+			continue
+		var bc: Vector3 = Geometry3D.get_triangle_barycentric_coords(hp, a, b, c)
+		var colr: Color = cols[t * 3] * bc.x + cols[t * 3 + 1] * bc.y + cols[t * 3 + 2] * bc.z
+		var img: Image = texs[t]
+		if img != null:
+			colr *= _sample(img, uvs[t * 3] * bc.x + uvs[t * 3 + 1] * bc.y + uvs[t * 3 + 2] * bc.z)
+		if colr.a < cutoff:
+			continue
+		best_d = dist
+		best = [dist, colr]
+	return best
+
+
+## Groups similar colours (within 0.1) greedily: [[typical colour, count], ...].
+static func _group_colours(samples: Array[Vector3]) -> Array:
+	var groups: Array = []
+	var members: Array = []
+	for c: Vector3 in samples:
+		var found: int = -1
+		for i: int in groups.size():
+			if (groups[i][0] as Vector3).distance_to(c) < 0.1:
+				found = i
+				break
+		if found < 0:
+			groups.append([c, 0])
+			members.append([] as Array[Vector3])
+			found = groups.size() - 1
+		groups[found][1] = int(groups[found][1]) + 1
+		(members[found] as Array[Vector3]).append(c)
+	for i: int in groups.size():
+		groups[i][0] = _medoid(members[i])
+	return groups
+
+
+## The sample closest to all the others: a typical colour, never an in-between blend.
+static func _medoid(samples: Array[Vector3]) -> Vector3:
+	var best: int = 0
+	var best_sum: float = INF
+	for i: int in samples.size():
+		var sum: float = 0.0
+		for j: int in samples.size():
+			sum += samples[i].distance_to(samples[j])
+		if sum < best_sum:
+			best_sum = sum
+			best = i
+	return samples[best]
+
+
+## Places the model in voxel space: "mv" (each vertex in MagicaVoxel axes), "lo"
+## (minimum corner), "scale" (voxels per model unit), "size" and "warnings".
+static func _frame(pos: PackedVector3Array, opts: Dictionary) -> Dictionary:
+	# Game space faces -Z, glTF faces +Z: turn 180 degrees (plus any extra yaw), then
+	# map to MagicaVoxel axes (inverse of VoxLoader._to_godot).
+	var rot := Basis(Vector3.UP, deg_to_rad(180.0 + float(opts["yaw"])))
+	var mv := PackedVector3Array()
+	mv.resize(pos.size())
+	var lo := Vector3(INF, INF, INF)
+	var hi := Vector3(-INF, -INF, -INF)
+	for i: int in pos.size():
+		var g: Vector3 = rot * pos[i]
+		var p := Vector3(-g.z, -g.x, g.y)
+		mv[i] = p
+		lo = lo.min(p)
+		hi = hi.max(p)
+	var extent: Vector3 = hi - lo
+	if extent.z <= 0.0:
+		return {"error": "model is flat (no height)"}
+	var warnings := PackedStringArray()
+	if extent.z < maxf(extent.x, extent.y) * 0.5:
+		warnings.append("the model is much wider than it is tall: it may be lying down, or be a T-pose with long props")
+	var height: int = int(opts["height"])
+	var scale: float = float(height) / extent.z
+	var size := Vector3i(int(extent.x * scale) + 1, int(extent.y * scale) + 1, height)
+	if size.x > VoxWriterScript.MAX_SIDE or size.y > VoxWriterScript.MAX_SIDE or size.z > VoxWriterScript.MAX_SIDE:
+		return {"error": "model would be %s voxels; .vox allows %d per side. Use a smaller --height." % [size, VoxWriterScript.MAX_SIDE]}
+	return {"mv": mv, "lo": lo, "scale": scale, "size": size, "warnings": warnings}
+
+
+## The original model, posed exactly as it was voxelized and placed where VoxLoader puts
+## the voxel model (same scale, feet at y = 0, facing -Z). Unshaded, for comparisons.
+static func reference_mesh(tris: Dictionary, opts: Dictionary, voxel_size: float) -> ArrayMesh:
+	var pos: PackedVector3Array = tris["pos"]
+	var frame: Dictionary = _frame(pos, opts)
+	if frame.has("error"):
+		return null
+	var mv: PackedVector3Array = frame["mv"]
+	var lo: Vector3 = frame["lo"]
+	var scale: float = frame["scale"]
+	var size: Vector3i = frame["size"]
+	var centre := Vector3(size.x * 0.5, size.y * 0.5, 0.0)
+	var groups: Dictionary = {}  # Image (or null) -> triangle indices
+	var texs: Array = tris["tex"]
+	for t: int in texs.size():
+		var key: Variant = texs[t]
+		if not groups.has(key):
+			groups[key] = PackedInt32Array()
+		var g: PackedInt32Array = groups[key]
+		g.append(t)
+		groups[key] = g
+	var mesh := ArrayMesh.new()
+	for key: Variant in groups:
+		var verts := PackedVector3Array()
+		var uvs := PackedVector2Array()
+		var cols := PackedColorArray()
+		for t: int in groups[key]:
+			for k: int in [0, 2, 1]:  # glTF CCW -> Godot CW front faces
+				var p: Vector3 = (mv[t * 3 + k] - lo) * scale - centre
+				verts.append(Vector3(-p.y, p.z, -p.x) * voxel_size)
+				uvs.append((tris["uv"] as PackedVector2Array)[t * 3 + k])
+				cols.append((tris["col"] as PackedColorArray)[t * 3 + k])
+		var arrays: Array = []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = verts
+		arrays[Mesh.ARRAY_TEX_UV] = uvs
+		arrays[Mesh.ARRAY_COLOR] = cols
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.vertex_color_use_as_albedo = true
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+		mat.alpha_scissor_threshold = float(opts["alpha_cutoff"])
+		if key != null:
+			mat.albedo_texture = ImageTexture.create_from_image(key)
+		mesh.surface_set_material(mesh.get_surface_count() - 1, mat)
+	return mesh
 
 
 static func _cell(size: Vector3i, p: Vector3) -> int:
@@ -635,9 +1106,25 @@ static func _smooth(grid: PackedByteArray, size: Vector3i, labs: Array[Vector3])
 ## Marks empty cells that can't be reached from outside as inside, and colours each
 ## one like the nearest surface voxel (breadth-first from the surface).
 static func _fill_interior(grid: PackedByteArray, size: Vector3i) -> void:
-	var cells: int = grid.size()
+	var outside: PackedByteArray = _outside(grid, size)
+	var queue := PackedInt32Array()
+	for i: int in grid.size():
+		if grid[i] != 0:
+			queue.append(i)
+	var head: int = 0
+	while head < queue.size():
+		var i: int = queue[head]
+		head += 1
+		for nb: int in _neighbours(i, size):
+			if grid[nb] == 0 and outside[nb] == 0:
+				grid[nb] = grid[i]
+				queue.append(nb)
+
+
+## 1 for every empty cell reachable from the edge of the grid (outside the model).
+static func _outside(grid: PackedByteArray, size: Vector3i) -> PackedByteArray:
 	var outside := PackedByteArray()
-	outside.resize(cells)
+	outside.resize(grid.size())
 	var queue := PackedInt32Array()
 	for z: int in size.z:
 		for y: int in size.y:
@@ -655,18 +1142,7 @@ static func _fill_interior(grid: PackedByteArray, size: Vector3i) -> void:
 			if grid[nb] == 0 and outside[nb] == 0:
 				outside[nb] = 1
 				queue.append(nb)
-	queue = PackedInt32Array()
-	for i: int in cells:
-		if grid[i] != 0:
-			queue.append(i)
-	head = 0
-	while head < queue.size():
-		var i: int = queue[head]
-		head += 1
-		for nb: int in _neighbours(i, size):
-			if grid[nb] == 0 and outside[nb] == 0:
-				grid[nb] = grid[i]
-				queue.append(nb)
+	return outside
 
 
 static func _neighbours(i: int, size: Vector3i) -> PackedInt32Array:
