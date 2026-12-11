@@ -23,7 +23,7 @@ Concept art: `docs/art/concepts/`. Character models: `assets/characters/*.vox`; 
 
 ## 3. Scale and proportions
 - **Characters:** about 64 voxels tall (roughly 3 cm voxels for a 1.9 m figure). That is enough for a face with brows, eyes, nose and mouth, and for sculpted hair.
-- **World:** recommend 5 cm voxels for structures and props, so characters stay crisper than the walls they smash. M1b measures whether this runs; if it doesn't, the world goes coarser first, characters last.
+- **World:** 5 cm voxels for structures and props, so characters stay crisper than the walls they smash. M1b (`docs/tech-test.md`) found that 5 cm only runs smoothly with the Voxel Tools add-on's C++ mesher; the GDScript mesher hitches up to about 150 ms during destruction. **So 5 cm depends on Elijah approving Voxel Tools. Without it, the world uses 10 cm voxels**, which the GDScript mesher handles fine. Characters stay at 3 cm either way. They're cheap: about 6k voxels and 1.7k triangles per hero.
 - **Proportions:** 8 to 9 heads tall. Broad shoulders, narrow waist, long legs. Hands and fists slightly oversized so attacks read.
 - **Hair is a sculpted shape,** not strands: crests, sweeps, braids, each one a solid block of colour. Hair colours can be non-natural (ink blue, magenta, teal).
 - **Faces:** minimal. One-voxel eyes, heavy two-voxel brows, a nose bump and a mouth line. Expression lives in the brows and the pose.
@@ -93,7 +93,7 @@ The user's grade chart and the Stand's chart already use different colours (game
 - Canon characters and Stands for later milestones are a separate decision for Elijah; this doc only sets the rules they would be drawn under.
 
 ## 10. Pipeline
-- **Authoring:** MagicaVoxel (free). Characters as separate parts (head, torso, upper/lower arms and legs, hands) so they can be rigged or animated per part.
+- **Authoring:** MagicaVoxel (free). For animation, characters are animated as rigid parts, so each final model needs separate parts: head, torso, upper and lower arms, hands, upper and lower legs, feet. Give each part a small overlapping block at its joint (an extra voxel or two of the same material past the pivot), so no gaps open up when a limb swings far. The current duelist files are single-piece concept poses. They still need splitting into parts before they can be animated.
 - **Into Godot:** decided by M1b. Options: a voxel add-on that loads `.vox`, or meshing to `.glb` (as CLAUDE.md expects). Either way the palette indices stay the same, so the toon ramps map 1:1.
 - **Concept renders:** `docs/art/tools/make_concepts.py` builds models in code and renders them in this style. It is a sketching tool, not a game asset pipeline.
 
