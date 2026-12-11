@@ -62,6 +62,20 @@ Characters are plain MagicaVoxel files, loaded at runtime by `scripts/art/vox_lo
 - **Export note:** exported builds only include `.vox` files from `res://` if the export preset lists `*.vox` under "Filters to export non-resource files". The `user://` folder works either way.
 - **Tests:** `godot --headless --script res://tests/test_vox_loader.gd`.
 
+### Converting a downloaded .glb into a voxel character
+`tools/glb_to_vox.gd` turns any glTF model (.glb or .gltf) into a `.vox` in this style and saves it to `user://characters/`, so it never touches the repo:
+
+```
+godot --headless --path <project folder> --script res://tools/glb_to_vox.gd -- "<full path to model.glb>" --id duelist_b
+```
+
+- Scales the model to 64 voxels tall, faces it the right way, and lowers T-pose arms (found from the skeleton's shape, so bone names don't matter).
+- Colour: baked texture shading is flattened, colours are grouped into a few flat tones, and each tone snaps to a Gaslight material (`scripts/art/art_palette.gd`, same indices as the concept tools). Glowing materials stay reserved. `--palette source` keeps the model's own colours instead.
+- Useful options: `--height`, `--colors`, `--arms-down 0` (keep the pose), `--yaw 180` (if it faces backwards), `--verbose`. Run with `--help` for all of them.
+- See the result without starting a match: `godot --path <project folder> res://tools/model_viewer.tscn`.
+- Tests: `godot --headless --script res://tests/test_glb_to_vox.gd` (builds its own probe model, no files needed).
+- Converted models of other people's characters stay in your own `user://characters/` folder. Don't commit them.
+
 ## 6. The M1 arena: the Foundry Yard
 A gaslit boxing ring in a disused brick foundry yard, 1880s England, at dusk.
 - Raised ring with crimson ropes and iron corner posts. Fights happen on the canvas, but the ropes are low enough to knock someone out of the ring into the yard.
