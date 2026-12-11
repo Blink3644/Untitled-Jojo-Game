@@ -6,7 +6,7 @@ signal players_changed
 signal pings_changed
 signal join_failed(reason: String)
 
-const PROTOCOL_VERSION: int = 1
+const PROTOCOL_VERSION: int = 2
 const DEFAULT_PORT: int = 7000
 ## M1 is a two-player duel: the host plus one client.
 const MAX_CLIENTS: int = 1
@@ -24,6 +24,8 @@ var pings: Dictionary[int, int] = {}
 var sim_latency_ms: int = 0
 ## --bot: the local player walks in circles and jumps on its own, for hands-free network tests.
 var bot_mode: bool = false
+## --net-debug: print details of every prediction correction over 10 cm.
+var net_debug: bool = false
 ## Shown on the main menu after a session ends.
 var last_message: String = ""
 ## Command-line --host / --join only fire once, not every time the menu reopens.
@@ -38,6 +40,7 @@ func _ready() -> void:
 	if args.has("sim-latency"):
 		sim_latency_ms = maxi(0, args["sim-latency"].to_int())
 	bot_mode = args.has("bot")
+	net_debug = args.has("net-debug")
 	if args.has("name"):
 		local_name = NetCodec.sanitize_name(args["name"])
 	if sim_latency_ms > 0:

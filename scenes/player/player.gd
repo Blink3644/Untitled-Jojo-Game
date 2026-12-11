@@ -20,6 +20,9 @@ var display_name: String = ""
 var spawn_position: Vector3 = Vector3.ZERO
 
 var _facing_yaw: float = 0.0
+## Whether the last simulated tick ended on the floor. Tracked by hand and sent with host state,
+## because is_on_floor() keeps the client's predicted value after a rewind and broke jump replays.
+var _grounded: bool = false
 var _jump_buffer: float = 0.0
 
 # Owning client: inputs sent but not yet confirmed by the host.
@@ -89,19 +92,19 @@ func _simulate(f: NetCodec.InputFrame) -> bool:
 	var dt: float = get_physics_process_delta_time()
 	var dir: Vector3 = Basis(Vector3.UP, f.yaw) * Vector3(f.move.x, 0.0, f.move.y)
 	var speed: float = movement.sprint_speed if f.sprint else movement.walk_speed
-	var on_floor: bool = is_on_floor()
-	var accel: float = movement.ground_accel if on_floor else movement.air_accel
+	var accel: float = movement.ground_accel if _grounded else movement.air_accel
 	var horizontal := Vector3(velocity.x, 0.0, velocity.z).move_toward(dir * speed, accel * dt)
 	velocity.x = horizontal.x
 	velocity.z = horizontal.z
 	var jumped: bool = false
-	if on_floor:
+	if _grounded:
 		if f.jump:
 			velocity.y = movement.jump_velocity
 			jumped = true
 	else:
 		velocity.y -= movement.gravity * dt
 	move_and_slide()
+	_grounded = is_on_floor()
 	if dir.length_squared() > 0.01:
 		_facing_yaw = atan2(-dir.x, -dir.z)
 	return jumped
@@ -147,6 +150,7 @@ func _server_tick(delta: float) -> void:
 	if global_position.y < movement.fall_respawn_y:
 		global_position = spawn_position
 		velocity = Vector3.ZERO
+		_grounded = false
 	_broadcast_state()
 
 
@@ -161,7 +165,7 @@ func _broadcast_state() -> void:
 		return
 	for peer: int in arena.ready_peers:
 		if peer != 1:
-			Lobby.send(self, peer, &"_client_state", [_last_processed_seq, global_position, velocity, _facing_yaw])
+			Lobby.send(self, peer, &"_client_state", [_last_processed_seq, global_position, velocity, _grounded, _facing_yaw])
 
 
 @rpc("any_peer", "call_remote", "unreliable_ordered")
@@ -196,20 +200,21 @@ func _client_predict_tick(delta: float) -> void:
 
 
 @rpc("authority", "call_remote", "unreliable_ordered")
-func _client_state(ack_seq: int, pos: Vector3, vel: Vector3, facing: float) -> void:
+func _client_state(ack_seq: int, pos: Vector3, vel: Vector3, grounded: bool, facing: float) -> void:
 	if is_local():
-		_reconcile(ack_seq, pos, vel)
+		_reconcile(ack_seq, pos, vel, grounded)
 	else:
 		_snapshots.append({"t": Time.get_ticks_usec() / 1_000_000.0, "pos": pos, "facing": facing})
 		if _snapshots.size() > MAX_SNAPSHOTS:
 			_snapshots.pop_front()
 
 
-func _reconcile(ack_seq: int, pos: Vector3, vel: Vector3) -> void:
+func _reconcile(ack_seq: int, pos: Vector3, vel: Vector3, grounded: bool) -> void:
 	var predicted: Vector3 = global_position
 	var predicted_facing: float = _facing_yaw
 	global_position = pos
 	velocity = vel
+	_grounded = grounded
 	while not _pending.is_empty() and _pending[0].seq <= ack_seq:
 		_pending.pop_front()
 	for f: NetCodec.InputFrame in _pending:
@@ -222,6 +227,9 @@ func _reconcile(ack_seq: int, pos: Vector3, vel: Vector3) -> void:
 	else:
 		_visual_offset += error
 	_stats_states += 1
+	if Lobby.net_debug and error_len > 0.1:
+		print("[net-debug] ack %d, %d inputs replayed, error %s, host grounded %s, host vel %s" % [
+			ack_seq, _pending.size(), error, grounded, vel])
 	if error_len > 0.01:
 		_stats_corrections += 1
 		_stats_error_sum += error_len
