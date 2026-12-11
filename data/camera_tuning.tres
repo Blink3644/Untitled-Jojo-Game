@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="CameraTuning" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/camera_tuning.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+mouse_sensitivity = 0.0025
+stick_sensitivity = 3.0
+pitch_min_deg = -60.0
+pitch_max_deg = 30.0
+default_pitch_deg = -15.0
+distance = 4.5
+height = 1.6
