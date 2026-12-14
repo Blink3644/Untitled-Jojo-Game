@@ -1,0 +1,418 @@
+[gd_resource type="Resource" script_class="CanonBuildSet" format=3]
+
+[ext_resource type="Script" path="res://scripts/awakening/canon_build_set.gd" id="1_script"]
+
+[resource]
+script = ExtResource("1_script")
+builds = Dictionary[StringName, Dictionary]({
+&"achtung_baby": {
+&"curiosity": 5,
+&"fear": 4,
+&"passion": 1
+},
+&"anubis": {
+&"ambition": 2,
+&"desire": 2,
+&"dominance": 1,
+&"obsession": 1,
+&"passion": 2,
+&"pride": 2
+},
+&"aqua_necklace": {
+&"ambition": 2,
+&"composure": 2,
+&"desire": 3,
+&"detachment": 1,
+&"passion": 2
+},
+&"atom_heart_father": {
+&"compassion": 4,
+&"desire": 2,
+&"fear": 2,
+&"loyalty": 1,
+&"paranoia": 1
+},
+&"atum": {
+&"ambition": 1,
+&"cunning": 2,
+&"curiosity": 3,
+&"desire": 1,
+&"ingenuity": 3
+},
+&"bad_company": {
+&"ambition": 5,
+&"composure": 1,
+&"fear": 2,
+&"pride": 1,
+&"resolve": 1
+},
+&"bastet": {
+&"compassion": 2,
+&"cunning": 4,
+&"fear": 2,
+&"loyalty": 2
+},
+&"boy_ii_man": {
+&"ambition": 2,
+&"artistry": 1,
+&"curiosity": 2,
+&"desire": 2,
+&"greed": 1,
+&"pride": 2
+},
+&"cheap_trick": {
+&"cunning": 4,
+&"desire": 2,
+&"fear": 2,
+&"paranoia": 1,
+&"pride": 1
+},
+&"cinderella": {
+&"artistry": 3,
+&"compassion": 3,
+&"curiosity": 2,
+&"pride": 2
+},
+&"crazy_diamond": {
+&"ambition": 1,
+&"compassion": 5,
+&"cunning": 2,
+&"passion": 2
+},
+&"cream": {
+&"compassion": 2,
+&"desire": 1,
+&"fear": 2,
+&"loyalty": 1,
+&"passion": 3,
+&"pride": 1
+},
+&"d4c": {
+&"ambition": 3,
+&"compassion": 2,
+&"curiosity": 1,
+&"passion": 2,
+&"righteousness": 2
+},
+&"dark_blue_moon": {
+&"composure": 5,
+&"cunning": 2,
+&"deception": 1,
+&"fear": 2
+},
+&"death_13": {
+&"cunning": 2,
+&"desire": 2,
+&"manipulation": 1,
+&"pride": 5
+},
+&"earth_wind_and_fire": {
+&"ambition": 2,
+&"composure": 3,
+&"curiosity": 4,
+&"vision": 1
+},
+&"ebony_devil": {
+&"composure": 1,
+&"cunning": 2,
+&"fury": 3,
+&"passion": 2,
+&"pride": 2
+},
+&"echoes": {
+&"courage": 1,
+&"fear": 5,
+&"resolve": 4
+},
+&"emperor": {
+&"ambition": 3,
+&"cunning": 2,
+&"curiosity": 2,
+&"fear": 3
+},
+&"empress": {
+&"compassion": 1,
+&"cunning": 2,
+&"deception": 3,
+&"desire": 1,
+&"fear": 2,
+&"pride": 1
+},
+&"enigma": {
+&"composure": 2,
+&"curiosity": 2,
+&"desire": 2,
+&"fear": 2,
+&"paranoia": 2
+},
+&"geb": {
+&"compassion": 2,
+&"composure": 3,
+&"fear": 2,
+&"loyalty": 1,
+&"resolve": 2
+},
+&"gold_experience": {
+&"ambition": 2,
+&"compassion": 1,
+&"curiosity": 2,
+&"resolve": 4,
+&"vision": 1
+},
+&"hanged_man": {
+&"ambition": 2,
+&"composure": 2,
+&"cunning": 3,
+&"desire": 1,
+&"detachment": 1,
+&"pride": 1
+},
+&"harvest": {
+&"ambition": 2,
+&"composure": 1,
+&"cunning": 2,
+&"curiosity": 2,
+&"desire": 2,
+&"greed": 1
+},
+&"heavens_door": {
+&"compassion": 1,
+&"curiosity": 5,
+&"pride": 4
+},
+&"hermit_purple": {
+&"cunning": 3,
+&"curiosity": 4,
+&"passion": 2,
+&"recklessness": 1
+},
+&"hierophant_green": {
+&"ambition": 1,
+&"compassion": 2,
+&"composure": 2,
+&"cunning": 3,
+&"patience": 1,
+&"resolve": 1
+},
+&"high_priestess": {
+&"cunning": 3,
+&"curiosity": 2,
+&"deception": 1,
+&"fear": 2,
+&"ingenuity": 2
+},
+&"highway_star": {
+&"ambition": 2,
+&"desire": 2,
+&"fear": 1,
+&"greed": 2,
+&"passion": 3
+},
+&"horus": {
+&"ambition": 2,
+&"compassion": 2,
+&"composure": 2,
+&"fear": 1,
+&"passion": 2,
+&"pride": 1
+},
+&"judgement": {
+&"ambition": 2,
+&"cunning": 2,
+&"deception": 1,
+&"desire": 2,
+&"fear": 2,
+&"greed": 1
+},
+&"justice": {
+&"compassion": 1,
+&"cunning": 2,
+&"fear": 1,
+&"fury": 1,
+&"manipulation": 1,
+&"passion": 2,
+&"pride": 2
+},
+&"khnum": {
+&"compassion": 2,
+&"cunning": 2,
+&"deception": 1,
+&"fear": 4,
+&"loyalty": 1
+},
+&"killer_queen": {
+&"composure": 2,
+&"cunning": 2,
+&"desire": 4,
+&"restraint": 2
+},
+&"king_crimson": {
+&"ambition": 2,
+&"desire": 2,
+&"fear": 2,
+&"paranoia": 1,
+&"passion": 1,
+&"pride": 2
+},
+&"love_deluxe": {
+&"desire": 4,
+&"fear": 2,
+&"obsession": 1,
+&"paranoia": 1,
+&"passion": 2
+},
+&"lovers": {
+&"compassion": 1,
+&"cunning": 1,
+&"fear": 3,
+&"pride": 5
+},
+&"magicians_red": {
+&"compassion": 2,
+&"passion": 5,
+&"resolve": 2,
+&"righteousness": 1
+},
+&"osiris": {
+&"ambition": 2,
+&"composure": 3,
+&"cunning": 2,
+&"desire": 2,
+&"greed": 1
+},
+&"pearl_jam": {
+&"compassion": 2,
+&"composure": 2,
+&"curiosity": 3,
+&"healers_heart": 3
+},
+&"red_hot_chili_pepper": {
+&"ambition": 3,
+&"curiosity": 2,
+&"passion": 2,
+&"pride": 2,
+&"recklessness": 1
+},
+&"sethan": {
+&"ambition": 2,
+&"dominance": 3,
+&"fear": 2,
+&"pride": 2,
+&"resolve": 1
+},
+&"silver_chariot": {
+&"desire": 1,
+&"honor": 4,
+&"passion": 1,
+&"pride": 2,
+&"resolve": 2
+},
+&"star_platinum": {
+&"composure": 3,
+&"resolve": 3,
+&"stoicism": 4
+},
+&"sticky_fingers": {
+&"compassion": 3,
+&"passion": 2,
+&"resolve": 4,
+&"righteousness": 1
+},
+&"stone_free": {
+&"courage": 1,
+&"fear": 2,
+&"fury": 1,
+&"passion": 2,
+&"pride": 2,
+&"resolve": 2
+},
+&"strength": {
+&"ambition": 2,
+&"desire": 5,
+&"dominance": 1,
+&"pride": 2
+},
+&"sun": {
+&"ambition": 2,
+&"composure": 3,
+&"desire": 2,
+&"detachment": 2,
+&"restraint": 1
+},
+&"super_fly": {
+&"ambition": 2,
+&"composure": 2,
+&"desire": 1,
+&"detachment": 1,
+&"fear": 3,
+&"passion": 1
+},
+&"surface": {
+&"artistry": 1,
+&"cunning": 2,
+&"curiosity": 2,
+&"deception": 1,
+&"fear": 2,
+&"pride": 2
+},
+&"the_fool": {
+&"ambition": 3,
+&"courage": 1,
+&"desire": 1,
+&"fear": 2,
+&"pride": 1,
+&"resolve": 2
+},
+&"the_hand": {
+&"compassion": 2,
+&"curiosity": 2,
+&"passion": 3,
+&"recklessness": 3
+},
+&"the_lock": {
+&"ambition": 3,
+&"cunning": 2,
+&"desire": 1,
+&"manipulation": 2,
+&"pride": 2
+},
+&"the_world": {
+&"ambition": 4,
+&"compassion": 1,
+&"cunning": 2,
+&"pride": 2,
+&"resolve": 1
+},
+&"tohth": {
+&"curiosity": 1,
+&"desire": 3,
+&"fear": 5,
+&"paranoia": 1
+},
+&"tower_of_gray": {
+&"cunning": 3,
+&"desire": 2,
+&"obsession": 3,
+&"passion": 2
+},
+&"tusk": {
+&"desire": 2,
+&"obsession": 1,
+&"passion": 2,
+&"resolve": 5
+},
+&"wheel_of_fortune": {
+&"curiosity": 3,
+&"fury": 1,
+&"passion": 2,
+&"pride": 3,
+&"recklessness": 1
+},
+&"yellow_temperance": {
+&"ambition": 2,
+&"cunning": 1,
+&"desire": 2,
+&"fear": 3,
+&"pride": 2
+}
+})

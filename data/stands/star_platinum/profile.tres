@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="StandProfile" format=3]
+
+[ext_resource type="Script" path="res://scripts/awakening/stand_profile.gd" id="1_script"]
+
+[resource]
+script = ExtResource("1_script")
+stand_id = &"star_platinum"
+display_name = "Star Platinum"
+weights = Dictionary[StringName, int]({
+&"composure": 2,
+&"courage": 1,
+&"protector": 2,
+&"resolve": 3,
+&"stoicism": 3
+})
+calibration = 0.8

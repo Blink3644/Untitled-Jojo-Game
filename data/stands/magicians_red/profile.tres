@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="StandProfile" format=3]
+
+[ext_resource type="Script" path="res://scripts/awakening/stand_profile.gd" id="1_script"]
+
+[resource]
+script = ExtResource("1_script")
+stand_id = &"magicians_red"
+display_name = "Magician's Red"
+weights = Dictionary[StringName, int]({
+&"honor": 1,
+&"passion": 3,
+&"righteousness": 3
+})
+calibration = 0.877

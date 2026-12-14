@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="StandProfile" format=3]
+
+[ext_resource type="Script" path="res://scripts/awakening/stand_profile.gd" id="1_script"]
+
+[resource]
+script = ExtResource("1_script")
+stand_id = &"highway_star"
+display_name = "Highway Star"
+era = 4
+weights = Dictionary[StringName, int]({
+&"fear": 1,
+&"greed": 3,
+&"recklessness": 1
+})
+calibration = 1.191

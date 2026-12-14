@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="StandProfile" format=3]
+
+[ext_resource type="Script" path="res://scripts/awakening/stand_profile.gd" id="1_script"]
+
+[resource]
+script = ExtResource("1_script")
+stand_id = &"stone_free"
+display_name = "Stone Free"
+era = 6
+weights = Dictionary[StringName, int]({
+&"courage": 2,
+&"fury": 2,
+&"loyalty": 2,
+&"resolve": 1
+})
+calibration = 1.092

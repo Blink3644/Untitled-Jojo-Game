@@ -1,0 +1,64 @@
+[gd_resource type="Resource" script_class="TraitTree" format=3]
+
+[ext_resource type="Script" path="res://scripts/awakening/trait_tree.gd" id="1_script"]
+
+[resource]
+script = ExtResource("1_script")
+roots = Array[StringName]([&"resolve", &"compassion", &"fear", &"cunning", &"curiosity", &"passion", &"desire", &"ambition", &"pride", &"composure"])
+branches = Array[StringName]([&"protector", &"stoicism", &"courage", &"honor", &"fury", &"righteousness", &"obsession", &"recklessness", &"healers_heart", &"loyalty", &"dominance", &"manipulation", &"artistry", &"deception", &"patience", &"ingenuity", &"detachment", &"greed", &"restraint", &"paranoia", &"vision"])
+branch_roots = Dictionary[StringName, PackedStringArray]({
+&"artistry": PackedStringArray("pride", "curiosity"),
+&"courage": PackedStringArray("resolve", "fear"),
+&"deception": PackedStringArray("cunning", "fear"),
+&"detachment": PackedStringArray("composure", "ambition"),
+&"dominance": PackedStringArray("pride", "ambition"),
+&"fury": PackedStringArray("passion", "pride"),
+&"greed": PackedStringArray("ambition", "desire"),
+&"healers_heart": PackedStringArray("compassion", "composure"),
+&"honor": PackedStringArray("resolve", "pride"),
+&"ingenuity": PackedStringArray("cunning", "curiosity"),
+&"loyalty": PackedStringArray("compassion", "fear"),
+&"manipulation": PackedStringArray("pride", "cunning"),
+&"obsession": PackedStringArray("passion", "desire"),
+&"paranoia": PackedStringArray("desire", "fear"),
+&"patience": PackedStringArray("cunning", "composure"),
+&"protector": PackedStringArray("resolve", "compassion"),
+&"recklessness": PackedStringArray("passion", "curiosity"),
+&"restraint": PackedStringArray("desire", "composure"),
+&"righteousness": PackedStringArray("passion", "compassion"),
+&"stoicism": PackedStringArray("resolve", "composure"),
+&"vision": PackedStringArray("ambition", "curiosity")
+})
+display_names = Dictionary[StringName, String]({
+&"ambition": "Ambition",
+&"artistry": "Artistry",
+&"compassion": "Compassion",
+&"composure": "Composure",
+&"courage": "Courage",
+&"cunning": "Cunning",
+&"curiosity": "Curiosity",
+&"deception": "Deception",
+&"desire": "Desire",
+&"detachment": "Detachment",
+&"dominance": "Dominance",
+&"fear": "Fear",
+&"fury": "Fury",
+&"greed": "Greed",
+&"healers_heart": "Healer's Heart",
+&"honor": "Honor",
+&"ingenuity": "Ingenuity",
+&"loyalty": "Loyalty",
+&"manipulation": "Manipulation",
+&"obsession": "Obsession",
+&"paranoia": "Paranoia",
+&"passion": "Passion",
+&"patience": "Patience",
+&"pride": "Pride",
+&"protector": "Protector",
+&"recklessness": "Recklessness",
+&"resolve": "Resolve",
+&"restraint": "Restraint",
+&"righteousness": "Righteousness",
+&"stoicism": "Stoicism",
+&"vision": "Vision"
+})

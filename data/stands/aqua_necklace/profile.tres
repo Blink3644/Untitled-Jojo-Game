@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="StandProfile" format=3]
+
+[ext_resource type="Script" path="res://scripts/awakening/stand_profile.gd" id="1_script"]
+
+[resource]
+script = ExtResource("1_script")
+stand_id = &"aqua_necklace"
+display_name = "Aqua Necklace"
+era = 4
+weights = Dictionary[StringName, int]({
+&"desire": 2,
+&"detachment": 2,
+&"fury": 1,
+&"obsession": 1
+})
+calibration = 0.967

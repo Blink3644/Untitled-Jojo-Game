@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="StandProfile" format=3]
+
+[ext_resource type="Script" path="res://scripts/awakening/stand_profile.gd" id="1_script"]
+
+[resource]
+script = ExtResource("1_script")
+stand_id = &"atom_heart_father"
+display_name = "Atom Heart Father"
+era = 4
+weights = Dictionary[StringName, int]({
+&"compassion": 1,
+&"loyalty": 3,
+&"paranoia": 2
+})
+calibration = 1.076

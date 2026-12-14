@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="StandProfile" format=3]
+
+[ext_resource type="Script" path="res://scripts/awakening/stand_profile.gd" id="1_script"]
+
+[resource]
+script = ExtResource("1_script")
+stand_id = &"sticky_fingers"
+display_name = "Sticky Fingers"
+era = 5
+weights = Dictionary[StringName, int]({
+&"loyalty": 2,
+&"protector": 1,
+&"resolve": 2,
+&"righteousness": 2
+})
+calibration = 0.921
