@@ -9,3 +9,5 @@ __pycache__/
 build/
 # Local character pack: canon-named models stay on this PC, the build script bundles them
 character_pack/
+# Crash report webhook URL (copied next to the exe by the build script)
+crash_report.cfg

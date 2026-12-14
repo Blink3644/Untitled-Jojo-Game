@@ -33,6 +33,9 @@ func _ready() -> void:
 	_host_button.pressed.connect(_on_host_pressed)
 	_join_button.pressed.connect(_on_join_pressed)
 	Lobby.join_failed.connect(_on_join_failed)
+	CrashReporter.report_sent.connect(_on_crash_report_sent)
+	if CrashReporter.has_pending_report() and not Lobby.auto_start_pending_has_args():
+		_ask_to_send_crash_report.call_deferred()
 	if Lobby.auto_start_pending:
 		Lobby.auto_start_pending = false
 		var args: Dictionary[String, String] = NetCodec.parse_user_args(OS.get_cmdline_user_args())
@@ -108,3 +111,23 @@ func _remember() -> void:
 	_settings.player_name = NetCodec.sanitize_name(_name_edit.text)
 	_settings.last_address = _address_edit.text.strip_edges()
 	_settings.save_to()
+
+
+func _ask_to_send_crash_report() -> void:
+	var dialog := ConfirmationDialog.new()
+	dialog.title = "The game crashed last time"
+	dialog.dialog_text = "Send the crash report so it can be fixed?\nIt includes the game's log file, which can show folder names from this PC."
+	dialog.ok_button_text = "Send"
+	dialog.cancel_button_text = "Don't send"
+	dialog.dialog_autowrap = true
+	dialog.min_size = Vector2i(420, 0)
+	add_child(dialog)
+	dialog.confirmed.connect(func() -> void:
+		_status_label.text = "Sending crash report..."
+		CrashReporter.send_report(NetCodec.sanitize_name(_name_edit.text)))
+	dialog.canceled.connect(CrashReporter.dismiss_report)
+	dialog.popup_centered()
+
+
+func _on_crash_report_sent(_ok: bool, message: String) -> void:
+	_status_label.text = message

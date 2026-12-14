@@ -62,6 +62,12 @@ func _process(delta: float) -> void:
 			_ping_clients()
 
 
+## True when this launch was told to --host or --join on the command line (tests, bots).
+func auto_start_pending_has_args() -> bool:
+	var args: Dictionary[String, String] = NetCodec.parse_user_args(OS.get_cmdline_user_args())
+	return auto_start_pending and (args.has("host") or args.has("join"))
+
+
 func host_game(player_name: String) -> Error:
 	local_name = NetCodec.sanitize_name(player_name)
 	var peer := ENetMultiplayerPeer.new()

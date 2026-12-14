@@ -46,6 +46,8 @@ if [[ "$USE_PACK" == 1 && -n "$PACK" ]]; then
 fi
 
 cp "$ROOT/tools/playtest_readme.txt" "$OUT/HOW TO PLAY.txt"
+cp "$ROOT/tools/safe_mode.bat" "$OUT/Safe Mode.bat"
+if [[ -f "$ROOT/crash_report.cfg" ]]; then cp "$ROOT/crash_report.cfg" "$OUT/crash_report.cfg"; echo "== Crash reports go to the webhook in crash_report.cfg"; fi
 echo "$COMMIT" > "$OUT/version.txt"
 
 rm -f "$ZIP"

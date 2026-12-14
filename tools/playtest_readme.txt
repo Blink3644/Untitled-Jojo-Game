@@ -23,6 +23,9 @@ CONTROLS
 - Esc / View (Back) button: free the mouse
 
 SOMETHING WRONG?
+- Crashes, especially when the arena loads: run "Safe Mode.bat" instead. It uses a
+  simpler graphics mode and shows a log window.
+- After a crash, the next launch offers to send a crash report. Please press Send.
 - "Couldn't reach the host": check the IP, that the host pressed Host first,
   and that both of you show as connected in Tailscale.
 - StandGame.console.exe runs the same game with a log window. Send a screenshot of it.

@@ -18,6 +18,7 @@ func _initialize() -> void:
 	_test_local_addresses()
 	_test_menu_settings_roundtrip()
 	_test_character_pack_paths()
+	_test_crash_reporter()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures > 0 else 0)
 
@@ -101,3 +102,22 @@ func _test_character_pack_paths() -> void:
 	_check(not CharacterPack.is_safe_relative("/etc/passwd"), "pack rejects absolute paths")
 	_check(not CharacterPack.is_safe_relative("C:/x.vox"), "pack rejects drive paths")
 	_check(CharacterPack.root().is_empty() or DirAccess.dir_exists_absolute(CharacterPack.root()), "pack root is empty or exists")
+
+
+func _test_crash_reporter() -> void:
+	var Reporter: GDScript = load("res://autoload/crash_reporter.gd")
+	var dir: String = "user://test_logs"
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(dir))
+	for n: String in ["godot.log", "godot2026-12-13T09.00.00.log", "godot2026-12-14T12.04.10.log", "other.txt"]:
+		var f := FileAccess.open(dir.path_join(n), FileAccess.WRITE)
+		f.store_string("line from " + n)
+		f.close()
+	_check(Reporter.newest_rotated_log(dir) == dir.path_join("godot2026-12-14T12.04.10.log"), "picks the newest rotated log, not godot.log")
+	_check(Reporter.newest_rotated_log("user://no_such_dir") == "", "no log dir gives no log")
+	var tail: String = Reporter.read_log_tail(dir.path_join("godot2026-12-14T12.04.10.log"), 6)
+	_check(tail == "4.10.log".right(6), "reads only the end of a long log")
+	var body: String = Reporter.build_multipart("B", "{}", "crash.log", "hello").get_string_from_utf8()
+	_check(body.begins_with("--B\r\n") and body.contains("filename=\"crash.log\"") and body.contains("hello") and body.ends_with("--B--\r\n"), "multipart body has both parts")
+	for n: String in DirAccess.get_files_at(dir):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(dir.path_join(n)))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(dir))

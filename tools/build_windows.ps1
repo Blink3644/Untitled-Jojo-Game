@@ -161,6 +161,12 @@ if (-not $NoPack -and $Pack) {
 }
 
 Copy-Item -LiteralPath (Join-Path $Root "tools\playtest_readme.txt") -Destination (Join-Path $out "HOW TO PLAY.txt")
+Copy-Item -LiteralPath (Join-Path $Root "tools\safe_mode.bat") -Destination (Join-Path $out "Safe Mode.bat")
+$crashCfg = Join-Path $Root "crash_report.cfg"
+if (Test-Path -LiteralPath $crashCfg) {
+	Copy-Item -LiteralPath $crashCfg -Destination (Join-Path $out "crash_report.cfg")
+	Write-Host "== Crash reports go to the webhook in crash_report.cfg"
+}
 Set-Content -LiteralPath (Join-Path $out "version.txt") -Value $commit
 
 if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force }

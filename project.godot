@@ -8,10 +8,12 @@ config_version=5
 config/name="Untitled JoJo Game"
 run/main_scene="res://scenes/main_menu.tscn"
 config/features=PackedStringArray("4.8", "Forward Plus")
+run/flush_stdout_on_print=true
 
 [autoload]
 
 Lobby="*res://autoload/lobby.gd"
+CrashReporter="*res://autoload/crash_reporter.gd"
 
 [display]
 
