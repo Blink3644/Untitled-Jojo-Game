@@ -16,20 +16,58 @@ extends RefCounted
 ## - head: everything from the head cut up (the converter's fine head, when there is one).
 ## - torso: the rest.
 ##
-## Joints: a rigid limb that swings leaves a hole where it met the torso. Each limb also
-## takes a copy of the model's hidden inside voxels within a ball around its pivot. A ball
+## Joints: a rigid limb that swings leaves a hole where it met its parent. Each part also
+## takes a copy of its parent's hidden inside voxels within a ball around its pivot. A ball
 ## turned about its centre stays where it was, so the joint stays filled. Hidden voxels
 ## are never seen at rest, so the copies don't show.
 
 const VoxWriterScript := preload("res://scripts/art/vox_writer.gd")
 
-const PART_NAMES: PackedStringArray = ["torso", "head", "arm_l", "arm_r", "leg_l", "leg_r"]
+## Part names; a voxel's label is its part's index + 1. "torso" is the chest and
+## "arm_l"/"leg_l" are the upper arm and thigh, so code written for the first six parts
+## keeps working.
+const PART_NAMES: PackedStringArray = [
+	"torso", "head", "arm_l", "arm_r", "leg_l", "leg_r",
+	"hips", "forearm_l", "hand_l", "forearm_r", "hand_r", "shin_l", "foot_l", "shin_r", "foot_r",
+]
 const TORSO: int = 1
 const HEAD: int = 2
 const ARM_L: int = 3
 const ARM_R: int = 4
 const LEG_L: int = 5
 const LEG_R: int = 6
+const HIPS: int = 7
+const FOREARM_L: int = 8
+const HAND_L: int = 9
+const FOREARM_R: int = 10
+const HAND_R: int = 11
+const SHIN_L: int = 12
+const FOOT_L: int = 13
+const SHIN_R: int = 14
+const FOOT_R: int = 15
+## Each part hangs off this one (hips is the root), so turning a parent carries its
+## children, like bones.
+const PARENT: Dictionary = {
+	"hips": "", "torso": "hips", "head": "torso",
+	"arm_l": "torso", "forearm_l": "arm_l", "hand_l": "forearm_l",
+	"arm_r": "torso", "forearm_r": "arm_r", "hand_r": "forearm_r",
+	"leg_l": "hips", "shin_l": "leg_l", "foot_l": "shin_l",
+	"leg_r": "hips", "shin_r": "leg_r", "foot_r": "shin_r",
+}
+
+## Joints along the limbs, from average human proportions (share of the height:
+## shoulder to elbow 0.186, elbow to wrist 0.146, wrist to fingertip 0.108; knee 0.285
+## and ankle 0.039 above the floor, hip 0.53). Arms are measured along the arm from the
+## shoulder joint to the fingertips.
+const ELBOW_AT: float = 0.42
+const WRIST_AT: float = 0.76
+## Knee as a share of the hip joint's height; ankle as a share of the whole height
+## (a little above the bone, so a shoe or boot heel stays whole with the foot).
+const KNEE_AT: float = 0.54
+const ANKLE_AT: float = 0.055
+## The spine bends this share of the height above the hip joints (the waist): below
+## it is the hips part, above it the chest ("torso").
+const WAIST_ABOVE_HIPS: float = 0.08
 
 ## Arms are looked for between these shares of the height (armpit low enough, hand high
 ## enough).
@@ -176,7 +214,41 @@ static func split(model: Dictionary, head_cut: int = -1) -> Dictionary:
 			label[i] = TORSO
 	_adopt_strays(grid, size, label)
 	var hip_z: float = float(legs.get("hip_z", h * (CROTCH_MIN + HIP_ABOVE_CROTCH)))
-	pivots["torso"] = Vector3(mid_x, mid_y, hip_z)
+	pivots["hips"] = Vector3(mid_x, mid_y, hip_z)
+	var radius: Dictionary = {}
+	for part: int in arm_radius:
+		radius[PART_NAMES[part - 1]] = arm_radius[part]
+	if not legs.is_empty():
+		radius["leg_l"] = legs["radius"]
+		radius["leg_r"] = legs["radius"]
+
+	# Finer joints: waist, elbows, wrists, knees, ankles.
+	var waist: int = int(hip_z + h * WAIST_ABOVE_HIPS)
+	var chest: Dictionary = _cut_flat(grid, size, label, TORSO, HIPS, waist, true)
+	pivots["torso"] = chest.get("pivot", Vector3(mid_x, mid_y, waist))
+	radius["torso"] = float(chest.get("radius", 0.0))
+	for arm: Array in [[ARM_L, FOREARM_L, HAND_L], [ARM_R, FOREARM_R, HAND_R]]:
+		var aname: String = PART_NAMES[arm[0] - 1]
+		if not pivots.has(aname):
+			continue
+		var cuts: Dictionary = _cut_arm(grid, size, label, arm[0], arm[1], arm[2], pivots[aname])
+		for k: String in cuts:
+			pivots[k] = cuts[k]["pivot"]
+			radius[k] = cuts[k]["radius"]
+	for leg: Array in [[LEG_L, SHIN_L, FOOT_L], [LEG_R, SHIN_R, FOOT_R]]:
+		var lname: String = PART_NAMES[leg[0] - 1]
+		if not pivots.has(lname):
+			continue
+		var knee: Dictionary = _cut_flat(grid, size, label, leg[0], leg[1], int(hip_z * KNEE_AT), true)
+		if knee.is_empty():
+			continue
+		pivots[PART_NAMES[leg[1] - 1]] = knee["pivot"]
+		radius[PART_NAMES[leg[1] - 1]] = knee["radius"]
+		var ankle: Dictionary = _cut_flat(grid, size, label, leg[1], leg[2], maxi(int(h * ANKLE_AT), 1), true)
+		if not ankle.is_empty():
+			pivots[PART_NAMES[leg[2] - 1]] = ankle["pivot"]
+			radius[PART_NAMES[leg[2] - 1]] = ankle["radius"]
+	_adopt_strays(grid, size, label)  # the finer cuts can leave crumbs too
 
 	var parts: Dictionary = {}
 	for name: String in PART_NAMES:
@@ -191,18 +263,109 @@ static func split(model: Dictionary, head_cut: int = -1) -> Dictionary:
 					list.append_array([x, y, z, grid[i]])
 					parts[key] = list
 
-	# Joint balls: hidden voxels of other parts near each limb's pivot.
-	for part: int in [ARM_L, ARM_R, LEG_L, LEG_R]:
+	# Joint balls: hidden voxels of other parts near each part's pivot.
+	for part: int in range(1, PART_NAMES.size() + 1):
 		var name: String = PART_NAMES[part - 1]
-		if not pivots.has(name):
+		if part == HEAD or part == HIPS or not pivots.has(name):
 			continue
-		var r: float = float(arm_radius.get(part, legs.get("radius", 0.0)))
-		if r <= 0.0:
+		var r: float = float(radius.get(name, 0.0))
+		if r <= 0.0 or (parts[name] as PackedByteArray).is_empty():
 			continue
 		var list: PackedByteArray = parts[name]
-		list.append_array(_ball(grid, size, label, part, pivots[name], r))
+		var parent: int = PART_NAMES.find(String(PARENT[name])) + 1
+		list.append_array(_attached(_ball(grid, size, label, parent, pivots[name], r), label, part, size))
 		parts[name] = list
+	for name: String in PART_NAMES:
+		if (parts[name] as PackedByteArray).is_empty() and name != "head":
+			parts.erase(name)
+			pivots.erase(name)
 	return {"parts": parts, "pivots": pivots, "notes": notes}
+
+
+## Moves the voxels of part `from` below slice z (to_below) or from z up into part
+## `to`. Returns
+## {"pivot": centre of the part's cross-section at z, "radius": its half-width} or {}
+## when the part has no voxels there.
+static func _cut_flat(grid: PackedByteArray, size: Vector3i, label: PackedByteArray, from: int, to: int, z: int, to_below: bool) -> Dictionary:
+	var sxy: int = size.x * size.y
+	z = clampi(z, 1, size.z - 1)
+	var ring: Array[Vector2i] = []
+	for dz: int in [0, -1]:
+		ring.append_array(_cells(grid, size, z + dz, label, from))
+	if ring.size() < 2:
+		return {}
+	var c := Vector2.ZERO
+	for q: Vector2i in ring:
+		c += Vector2(q)
+	c /= ring.size()
+	var r: float = 0.0
+	for q: Vector2i in ring:
+		r = maxf(r, Vector2(q).distance_to(c))
+	for i: int in grid.size():
+		if label[i] != from:
+			continue
+		var below: bool = i / sxy < z
+		if below == to_below:
+			label[i] = to
+	return {"pivot": Vector3(c.x + 0.5, c.y + 0.5, z), "radius": maxf(r * 0.85, 1.5)}
+
+
+## Splits an arm (label `upper`, shoulder pivot) into upper arm, forearm and hand along
+## the line from the shoulder to the fingertips. Returns {name: {"pivot", "radius"}} for
+## the forearm and hand.
+static func _cut_arm(grid: PackedByteArray, size: Vector3i, label: PackedByteArray, upper: int, fore: int, hand: int, shoulder: Vector3) -> Dictionary:
+	var sxy: int = size.x * size.y
+	var cells := PackedInt32Array()
+	var far: float = 0.0
+	for i: int in grid.size():
+		if label[i] == upper:
+			cells.append(i)
+	if cells.size() < 20:
+		return {}
+	# Fingertips: the middle of the voxels farthest from the shoulder.
+	var dists := PackedFloat32Array()
+	for i: int in cells:
+		var d: float = _centre(i, size).distance_to(shoulder)
+		dists.append(d)
+		far = maxf(far, d)
+	var tip := Vector3.ZERO
+	var n: int = 0
+	for k: int in cells.size():
+		if dists[k] >= far - 2.0:
+			tip += _centre(cells[k], size)
+			n += 1
+	tip /= n
+	var axis: Vector3 = tip - shoulder
+	var length: float = axis.length()
+	if length < 6.0:
+		return {}
+	axis /= length
+	var out: Dictionary = {}
+	for cut: Array in [[ELBOW_AT, fore, upper], [WRIST_AT, hand, fore]]:
+		var at: float = float(cut[0]) * length
+		var sum := Vector3.ZERO
+		var m: int = 0
+		var pts: Array[Vector3] = []
+		for i: int in cells:
+			var t: float = (_centre(i, size) - shoulder).dot(axis)
+			if absf(t - at) <= 1.0:
+				pts.append(_centre(i, size))
+				sum += _centre(i, size)
+				m += 1
+			if t >= at and label[i] == int(cut[2]):
+				label[i] = int(cut[1])
+		if m == 0:
+			continue
+		var centre: Vector3 = sum / m
+		var r: float = 0.0
+		for p: Vector3 in pts:
+			r = maxf(r, (p - centre - axis * (p - centre).dot(axis)).length())
+		out[PART_NAMES[int(cut[1]) - 1]] = {"pivot": centre, "radius": maxf(r * 0.85, 1.5)}
+	return out
+
+
+static func _centre(i: int, size: Vector3i) -> Vector3:
+	return Vector3(i % size.x + 0.5, (i / size.x) % size.y + 0.5, i / (size.x * size.y) + 0.5)
 
 
 ## Median Y of the voxels in a band of slices (the body's middle line).
@@ -509,7 +672,9 @@ static func _find_legs(grid: PackedByteArray, size: Vector3i, label: PackedByteA
 static func _adopt_strays(grid: PackedByteArray, size: Vector3i, label: PackedByteArray) -> void:
 	var seen := PackedByteArray()
 	seen.resize(grid.size())
-	for part: int in [TORSO, ARM_L, ARM_R, LEG_L, LEG_R]:
+	for part: int in range(1, PART_NAMES.size() + 1):
+		if part == HEAD:
+			continue
 		var pieces: Array = []
 		for i0: int in grid.size():
 			if label[i0] != part or seen[i0] != 0:
@@ -566,13 +731,44 @@ static func _around(i: int, size: Vector3i) -> PackedInt32Array:
 	return out
 
 
+## Keeps the ball voxels that join up with the part (directly or through other kept
+## ones), so no copy can float loose when the part turns.
+static func _attached(ball: PackedByteArray, label: PackedByteArray, part: int, size: Vector3i) -> PackedByteArray:
+	var sxy: int = size.x * size.y
+	var at: Dictionary = {}
+	for v: int in ball.size() / 4:
+		at[ball[v * 4] + size.x * ball[v * 4 + 1] + sxy * ball[v * 4 + 2]] = v
+	var keep: Dictionary = {}
+	var queue := PackedInt32Array()
+	for i: int in at:
+		for j: int in _around(i, size):
+			if label[j] == part:
+				keep[i] = true
+				queue.append(i)
+				break
+	var head: int = 0
+	while head < queue.size():
+		var i: int = queue[head]
+		head += 1
+		for j: int in _around(i, size):
+			if at.has(j) and not keep.has(j):
+				keep[j] = true
+				queue.append(j)
+	var out := PackedByteArray()
+	for i: int in keep:
+		var v: int = at[i]
+		out.append_array([ball[v * 4], ball[v * 4 + 1], ball[v * 4 + 2], ball[v * 4 + 3]])
+	return out
+
+
 static func _crosses(p: Dictionary, mid_y: float) -> bool:
 	return (p["lo"] as Vector2i).y + 0.5 < mid_y - 0.5 and (p["hi"] as Vector2i).y + 0.5 > mid_y + 0.5
 
 
-## Hidden voxels (model on all six faces) not in `part`, within r of pivot, as x, y, z,
-## colour bytes.
-static func _ball(grid: PackedByteArray, size: Vector3i, label: PackedByteArray, part: int, pivot: Vector3, r: float) -> PackedByteArray:
+## Hidden voxels (model on all six faces) of the parent part within r of the pivot, as
+## x, y, z, colour bytes. Only the parent's: the gap a swinging part opens is in its
+## parent, and anything else nearby (the hip a hand rests on) would swing along.
+static func _ball(grid: PackedByteArray, size: Vector3i, label: PackedByteArray, parent: int, pivot: Vector3, r: float) -> PackedByteArray:
 	var out := PackedByteArray()
 	var sxy: int = size.x * size.y
 	var lo := Vector3i(maxi(int(pivot.x - r), 1), maxi(int(pivot.y - r), 1), maxi(int(pivot.z - r), 1))
@@ -581,7 +777,7 @@ static func _ball(grid: PackedByteArray, size: Vector3i, label: PackedByteArray,
 		for y: int in range(lo.y, hi.y + 1):
 			for x: int in range(lo.x, hi.x + 1):
 				var i: int = x + size.x * y + sxy * z
-				if grid[i] == 0 or label[i] == part or label[i] == HEAD:
+				if grid[i] == 0 or label[i] != parent:
 					continue
 				if Vector3(x + 0.5, y + 0.5, z + 0.5).distance_to(pivot) > r:
 					continue

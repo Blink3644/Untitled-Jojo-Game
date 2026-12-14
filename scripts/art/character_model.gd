@@ -29,10 +29,16 @@ var loaded_path: String = ""
 ## Rigid animation parts (see _load_parts), by node name. Empty when the model has no
 ## parts, or is the placeholder capsule.
 var parts: Dictionary = {}
-## Node names of the parts. Torso carries Head and both arms; legs hang off this node.
-## Each part node sits at its joint, so rotating it swings the part about the joint.
+## Node names of the parts. They nest like bones (VoxelParts.PARENT): Hips carries
+## Torso (the chest) and the legs; Torso carries Head and the arms; each arm carries its
+## forearm and hand, each leg its shin and foot. Each node sits at its joint, so
+## rotating it swings that part, and everything below it, about the joint.
 const PART_NODES: Dictionary = {
-	"torso": "Torso", "head": "Head", "arm_l": "ArmL", "arm_r": "ArmR", "leg_l": "LegL", "leg_r": "LegR",
+	"hips": "Hips", "torso": "Torso", "head": "Head",
+	"arm_l": "ArmL", "forearm_l": "ForearmL", "hand_l": "HandL",
+	"arm_r": "ArmR", "forearm_r": "ForearmR", "hand_r": "HandR",
+	"leg_l": "LegL", "shin_l": "ShinL", "foot_l": "FootL",
+	"leg_r": "LegR", "shin_r": "ShinR", "foot_r": "FootR",
 }
 
 
@@ -68,7 +74,7 @@ func get_part(part: String) -> Node3D:
 
 
 func _clear_parts() -> void:
-	for n: String in ["Head", "Torso", "LegL", "LegR"]:
+	for n: String in ["Head", "Hips", "Torso", "LegL", "LegR"]:
 		var old: Node = get_node_or_null(n)
 		if old != null:
 			remove_child(old)
@@ -80,8 +86,10 @@ func _clear_parts() -> void:
 ## {"parts": {"torso": {"file": "<id>_parts/torso.vox", "pivot": [x, y, z]}, ...}},
 ## pivot in metres from this model's origin, each file in the body's own grid. The
 ## head part may have no file: then it is the fine head (model_head_info). Builds
-## Torso (with Head, ArmL, ArmR under it), LegL and LegR, each at its joint with its
-## mesh moved back by the joint, so at rest the model looks exactly like the whole one.
+## the nested rig described at PART_NODES, each node at its joint with its mesh moved
+## back by the joint, so at rest the model looks exactly like the whole one. A part a
+## model lacks is skipped: its children hang off the nearest part above it (models
+## converted with six parts have no hips, forearms, hands, shins or feet).
 ## Returns false (and builds nothing) unless every part loads.
 func _load_parts(vox_path: String) -> bool:
 	var info: Dictionary = model_parts_info(vox_path)
@@ -117,19 +125,33 @@ func _load_parts(vox_path: String) -> bool:
 		for n: Node3D in nodes.values():
 			n.free()
 		return false
-	var torso: Node3D = nodes["torso"]
-	add_child(torso)
-	for part: String in nodes:
+	# Parents first (PART_NODES lists them in that order), each child placed relative to
+	# its parent's joint.
+	for part: String in PART_NODES:
+		if not nodes.has(part):
+			continue
 		var node: Node3D = nodes[part]
-		if part == "torso":
-			pass
-		elif part in ["head", "arm_l", "arm_r"]:
-			node.position -= torso.position
-			torso.add_child(node)
-		else:
+		var up: String = String(VoxelParts.PARENT.get(part, ""))
+		while up != "" and not nodes.has(up):
+			up = String(VoxelParts.PARENT.get(up, ""))
+		if up == "":
 			add_child(node)
+		else:
+			var parent: Node3D = nodes[up]
+			node.position -= _rest_position(parent)
+			parent.add_child(node)
 		parts[node.name] = node
 	return true
+
+
+## A part node's joint position in this model's space, at rest.
+func _rest_position(node: Node3D) -> Vector3:
+	var p: Vector3 = node.position
+	var up: Node = node.get_parent()
+	while up is Node3D and up != self:
+		p += (up as Node3D).position
+		up = up.get_parent()
+	return p
 
 
 ## {part: {"pivot": Vector3, "path"?: String}} from a model's sidecar, or {} if it has

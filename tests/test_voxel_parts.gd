@@ -33,9 +33,22 @@ func _init() -> void:
 	check(_all(parts["arm_l"], func(x: int, y: int, z: int) -> bool: return y >= 13), "arm_l is on the +Y side")
 	check(_all(parts["arm_r"], func(x: int, y: int, z: int) -> bool: return y < 13), "arm_r is on the -Y side")
 	check(_all(parts["leg_l"], func(x: int, y: int, z: int) -> bool: return z < 66), "legs stay below the hips (plus the hip joint ball)")
-	check(_count_at(parts["arm_l"], Vector3i(5, 23, 50)) == 1, "the hand is part of the arm")
-	check(_count_at(parts["torso"], Vector3i(5, 13, 70)) == 1, "the chest is torso")
-	check(_count_at(parts["leg_r"], Vector3i(5, 8, 2)) == 1, "the right foot is leg_r")
+	check(_count_at(parts["hand_l"], Vector3i(5, 23, 50)) == 1, "the fingertips are hand_l")
+	check(_count_at(parts["forearm_l"], Vector3i(5, 23, 70)) == 1, "mid forearm is forearm_l")
+	check(_count_at(parts["arm_l"], Vector3i(5, 23, 92)) == 1, "the upper arm is arm_l")
+	check(_count_at(parts["torso"], Vector3i(5, 13, 90)) == 1, "the chest is torso")
+	check(_count_at(parts["hips"], Vector3i(5, 13, 60)) == 1, "the pelvis is hips")
+	check(_count_at(parts["foot_r"], Vector3i(5, 8, 2)) == 1, "the right foot is foot_r")
+	check(_count_at(parts["shin_r"], Vector3i(5, 8, 20)) == 1, "the right shin is shin_r")
+	check(_count_at(parts["leg_r"], Vector3i(5, 8, 45)) == 1, "the right thigh is leg_r")
+	# Arm from the shoulder joint (z ~101) to the fingertips (z 50): elbow about 0.42 of
+	# the way down, wrist about 0.76. Knee about halfway up to the hip joint.
+	check(_between(pivots["forearm_l"].z, 74.0, 86.0), "elbow pivot sits partway down the arm (%s)" % pivots["forearm_l"])
+	check(_between(pivots["hand_l"].z, 56.0, 68.0), "wrist pivot sits above the hand (%s)" % pivots["hand_l"])
+	check(_between(pivots["shin_l"].z, 27.0, 37.0), "knee pivot sits halfway up the leg (%s)" % pivots["shin_l"])
+	check(_between(pivots["foot_l"].z, 3.0, 11.0), "ankle pivot sits just above the sole (%s)" % pivots["foot_l"])
+	check(_between(pivots["torso"].z, 62.0, 76.0), "the chest bends at the waist (%s)" % pivots["torso"])
+	check(Parts.PARENT["hand_l"] == "forearm_l" and Parts.PARENT["foot_r"] == "shin_r" and Parts.PARENT["torso"] == "hips", "parts chain like bones")
 	var sp: Vector3 = pivots["arm_l"]
 	check(sp.z > 92.0 and sp.z < 104.0 and sp.y > 21.0 and sp.y < 27.0, "shoulder pivot sits in the top of the arm (%s)" % sp)
 	var hp: Vector3 = pivots["leg_l"]
@@ -52,6 +65,24 @@ func _init() -> void:
 			owner[q] = true
 	check(owner.size() == (model["voxels"] as PackedByteArray).size() / 4, "the parts cover the whole figure")
 	check(copies > 0, "limbs carry joint-ball copies (%d)" % copies)
+	# Joint balls copy only the parent's hidden voxels: the hand's ball is forearm.
+	var fore: Dictionary = {}
+	var fv: PackedByteArray = parts["forearm_l"]
+	for i: int in fv.size() / 4:
+		fore[Vector3i(fv[i * 4], fv[i * 4 + 1], fv[i * 4 + 2])] = true
+	var hv: PackedByteArray = parts["hand_l"]
+	var foreign: int = 0
+	for i: int in hv.size() / 4:
+		var q := Vector3i(hv[i * 4], hv[i * 4 + 1], hv[i * 4 + 2])
+		if q.z >= int(pivots["hand_l"].z) + 1 and not fore.has(q):
+			foreign += 1
+	check(foreign == 0, "the hand's joint ball holds only forearm voxels (%d others)" % foreign)
+	var loose: PackedStringArray = []
+	for name: String in parts:
+		if (parts[name] as PackedByteArray).size() > 0 and _pieces(parts[name]) > 1:
+			loose.append(name)
+	check(loose.is_empty(), "every part is one piece, joint ball included (%s)" % ", ".join(loose))
+	_test_detached_ball()
 	_test_rig(model)
 	_finish()
 
@@ -86,6 +117,46 @@ func _palette() -> PackedColorArray:
 	p.resize(256)
 	p.fill(Color.GRAY)
 	return p
+
+
+## A ball copy that doesn't touch its part is left out (it would float when the part
+## turns).
+func _test_detached_ball() -> void:
+	var size := Vector3i(8, 8, 8)
+	var label := PackedByteArray()
+	label.resize(512)
+	label[1 + 8 * 1 + 64 * 1] = 9  # one hand voxel at (1, 1, 1)
+	var ball := PackedByteArray([2, 2, 2, 5, 3, 3, 3, 5, 6, 6, 6, 5])
+	var kept: PackedByteArray = Parts._attached(ball, label, 9, size)
+	check(kept.size() == 8, "ball copies chained to the part stay, a loose one goes (%d kept)" % (kept.size() / 4))
+
+
+func _pieces(v: PackedByteArray) -> int:
+	var at: Dictionary = {}
+	for i: int in v.size() / 4:
+		at[Vector3i(v[i * 4], v[i * 4 + 1], v[i * 4 + 2])] = true
+	var seen: Dictionary = {}
+	var count: int = 0
+	for start: Vector3i in at:
+		if seen.has(start):
+			continue
+		count += 1
+		var queue: Array[Vector3i] = [start]
+		seen[start] = true
+		while not queue.is_empty():
+			var q: Vector3i = queue.pop_back()
+			for dz: int in range(-1, 2):
+				for dy: int in range(-1, 2):
+					for dx: int in range(-1, 2):
+						var n: Vector3i = q + Vector3i(dx, dy, dz)
+						if at.has(n) and not seen.has(n):
+							seen[n] = true
+							queue.append(n)
+	return count
+
+
+func _between(v: float, lo: float, hi: float) -> bool:
+	return v >= lo and v <= hi
 
 
 func _all(v: PackedByteArray, f: Callable) -> bool:
@@ -131,6 +202,8 @@ func _test_rig(model: Dictionary) -> void:
 		check(cm.get_part(part) != null, "rig has %s" % CharacterModel.PART_NODES[part])
 	var arm: Node3D = cm.get_part("arm_l")
 	check(arm != null and arm.get_parent() == cm.get_part("torso"), "arms hang off the torso")
+	check(cm.get_part("hand_l").get_parent() == cm.get_part("forearm_l"), "hands hang off the forearms")
+	check(cm.get_part("leg_r").get_parent() == cm.get_part("hips") and cm.get_part("torso").get_parent() == cm.get_part("hips"), "legs and chest hang off the hips")
 	# At rest every part mesh sits where the whole model's mesh is: the mesh offset
 	# undoes the joint position.
 	var whole: AABB = VoxLoader.load_mesh(DIR + "fig.vox", vsize).get_aabb()
@@ -147,6 +220,12 @@ func _test_rig(model: Dictionary) -> void:
 	arm.rotation.x = PI * 0.5  # +X turns a hanging arm forward (-Z)
 	var hand_after: Vector3 = _global(arm) * Vector3(0, -0.6, 0)
 	check(hand_after.z < hand_before.z - 0.3, "a raised arm reaches forward (-Z)")
+	# Bending the elbow carries the hand with the forearm.
+	arm.rotation.x = 0.0
+	var hand: Node3D = cm.get_part("hand_l")
+	var wrist_before: Vector3 = _global(hand).origin
+	cm.get_part("forearm_l").rotation.x = PI * 0.5
+	check(_global(hand).origin.z < wrist_before.z - 0.15, "a bent elbow lifts the hand forward")
 	cm.free()
 	for file: String in DirAccess.get_files_at(DIR + "fig_parts"):
 		DirAccess.remove_absolute(DIR + "fig_parts/" + file)
