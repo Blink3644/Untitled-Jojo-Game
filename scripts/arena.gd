@@ -132,27 +132,31 @@ func resolve_hit(attacker: Player, m: MoveData) -> void:
 		return
 	var rewind: float = 0.0
 	if attacker.peer_id != 1:
-		# The attacker saw others half a round trip late, plus the interpolation delay.
-		rewind = minf(Lobby.pings.get(attacker.peer_id, 0) / 2000.0 + NET.interpolation_delay, COMBAT.lag_comp_max)
+		# The attacker's view was half a round trip old and its input took the other half to
+		# get here; on top of that it draws others interpolation_delay in the past.
+		rewind = minf(Lobby.pings.get(attacker.peer_id, 0) / 1000.0, COMBAT.lag_comp_max) + NET.interpolation_delay
 	for target: Player in get_players():
 		if target == attacker:
 			continue
 		var seen_at: Vector3 = target.position_at(rewind)
-		if not FighterSim.in_reach(attacker.global_position, attacker.facing_yaw(), m, seen_at):
+		if not FighterSim.in_reach(attacker.global_position, attacker.facing_yaw(), m, seen_at, COMBAT):
 			if Lobby.net_debug:
 				var to: Vector3 = seen_at - attacker.global_position
 				print("[fight-debug] %s missed %s: %.2f m away, facing off by %.0f deg" % [attacker.display_name, target.display_name,
 					Vector2(to.x, to.z).length(), rad_to_deg(absf(angle_difference(attacker.facing_yaw(), atan2(-to.x, -to.z))))])
 			continue
-		var front: bool = FighterSim.is_in_front(target.global_position, target.facing_yaw(), attacker.global_position, COMBAT.guard_angle_deg)
+		# The whole ruling uses where the attacker saw the target.
+		var front: bool = FighterSim.is_in_front(seen_at, target.facing_yaw(), attacker.global_position, COMBAT.guard_angle_deg)
 		var outcome: Dictionary = FighterSim.apply_hit(target.fight, m, front, COMBAT)
 		var result: FighterSim.HitResult = outcome["result"]
 		if result == FighterSim.HitResult.IGNORED:
 			continue
 		if result != FighterSim.HitResult.DODGED:
-			target.apply_knockback(attacker.global_position, m, result == FighterSim.HitResult.BLOCKED)
-		var from_front: bool = FighterSim.is_in_front(target.global_position, target.facing_yaw(), attacker.global_position, 90.0)
-		var args: Array = [attacker.peer_id, target.peer_id, int(result), int(outcome["damage"]), target.fight.hp, from_front, m.hitstop]
+			target.apply_knockback(attacker.global_position, m, bool(outcome["blocked"]))
+		var from_front: bool = FighterSim.is_in_front(seen_at, target.facing_yaw(), attacker.global_position, 90.0)
+		# The swing's id (serial and frame), so the attacker can match it to the impact it predicted.
+		var swing: int = Player.swing_key(attacker.fight)
+		var args: Array = [attacker.peer_id, target.peer_id, int(result), int(outcome["damage"]), target.fight.hp, from_front, m.hitstop, swing]
 		print("[fight] %s hit %s: %s, %d damage, %d hp left (rewind %d ms)" % [
 			attacker.display_name, target.display_name, FighterSim.HitResult.keys()[result], outcome["damage"], target.fight.hp, roundi(rewind * 1000.0)])
 		_show_hit(args)
@@ -165,7 +169,7 @@ func resolve_hit(attacker: Player, m: MoveData) -> void:
 
 @rpc("authority", "call_remote", "reliable")
 func _hit_event(args: Array) -> void:
-	if args.size() != 7:
+	if args.size() != 8:
 		return
 	_show_hit(args)
 
@@ -181,6 +185,7 @@ func _show_hit(args: Array) -> void:
 		return
 	# Clients learn health from state updates too; this shows it without waiting.
 	target.fight.hp = int(args[4])
+	var predicted: bool = attacker != null and attacker.consume_predicted_hit(int(args[7]))
 	if result == FighterSim.HitResult.DODGED:
 		_pop_label(target.global_position + Vector3(0.0, 2.1, 0.0), "DODGE", Color(0.8, 0.8, 0.8))
 		hit_shown.emit(int(args[0]), int(args[1]), result, 0)
@@ -188,7 +193,6 @@ func _show_hit(args: Array) -> void:
 	var kind: HitFx.Kind = HitFx.Kind.BLOCK if result == FighterSim.HitResult.BLOCKED else \
 		(HitFx.Kind.HEAVY if hitstop >= 0.09 or result != FighterSim.HitResult.HIT else HitFx.Kind.LIGHT)
 	# A local attacker already showed its own impact the moment it swung (Player._predict_impact).
-	var predicted: bool = attacker != null and attacker.consume_predicted_hit()
 	if not predicted:
 		HitFx.impact(self, contact_point(attacker, target), kind)
 		if attacker != null:

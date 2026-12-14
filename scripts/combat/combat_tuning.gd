@@ -18,6 +18,10 @@ extends Resource
 ## Frames before another barrage, counted from when it ends.
 @export var barrage_cooldown: int = 120
 
+## Attack and dash presses are remembered this long (seconds), so a press during the
+## previous move's recovery comes out the moment it can. Longer flows better.
+@export var attack_buffer_time: float = 0.2
+
 @export_group("Stamina")
 @export var max_stamina: float = 100.0
 ## Points per second coming back while not attacking, dashing or sprinting.
@@ -47,20 +51,30 @@ extends Resource
 ## Frames of the dash (from its start) during which hits pass through you.
 @export var dash_iframe_start: int = 1
 @export var dash_iframe_end: int = 8
+## Movement speed in the dash's recovery, as a fraction of walk speed.
+@export var dash_recovery_speed_scale: float = 0.3
+## Whether a dash can cut an attack's recovery short (after its hit frames).
+@export var dash_cancels_recovery: bool = true
 
 @export_group("Spacing")
 ## Fighters can't walk closer than this (metres between centres); they never collide.
 @export var personal_space: float = 0.9
+## The body hits are checked against: a capsule this wide (radius) and tall, in metres.
+@export var body_radius: float = 0.4
+@export var body_height: float = 1.8
 
 @export_group("Reactions")
 ## How fast knockback slides to a stop, in m/s per second.
 @export var knockback_friction: float = 18.0
+## Knockback on a blocked hit, as a fraction of the move's knockback.
+@export var block_knockback_scale: float = 0.4
 ## Seconds between a knockout and the next round.
 @export var round_reset_delay: float = 3.0
 
 @export_group("Netcode")
-## Host hit checks rewind the target by the attacker's one-way latency plus the
-## interpolation delay, capped here (CLAUDE.md: ~150 ms).
+## Host hit checks rewind the target to where the attacker saw it: the attacker's round
+## trip (its view was half a trip old, and its input took the other half to arrive),
+## capped here (CLAUDE.md: ~150 ms), plus the interpolation delay.
 @export var lag_comp_max: float = 0.15
 
 

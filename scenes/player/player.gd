@@ -74,9 +74,9 @@ var _last_draw_pos: Vector3 = Vector3.ZERO
 var _anim_serial: int = -1
 var _anim_action: FighterState.Action = A.NONE
 
-# Owning client: impacts shown before the host confirmed them (see _predict_impact).
-var _predicted_hits: int = 0
-var _predicted_at: float = -10.0
+# Owning client: impacts shown before the host confirmed them (see _predict_impact),
+# swing key -> time shown.
+var _predicted_swings: Dictionary[int, float] = {}
 
 # Prediction stats, printed every few seconds on the owning client.
 var _stats_elapsed: float = 0.0
@@ -236,11 +236,11 @@ func _gather_input(delta: float) -> NetCodec.InputFrame:
 		if Input.is_action_just_pressed(&"jump"):
 			_jump_buffer = movement.input_buffer_time
 		if Input.is_action_just_pressed(&"light_attack"):
-			_light_buffer = movement.input_buffer_time
+			_light_buffer = combat.attack_buffer_time
 		if Input.is_action_just_pressed(&"heavy_attack"):
-			_heavy_buffer = movement.input_buffer_time
+			_heavy_buffer = combat.attack_buffer_time
 		if Input.is_action_just_pressed(&"dash"):
-			_dash_buffer = movement.input_buffer_time
+			_dash_buffer = combat.attack_buffer_time
 	f.yaw = _camera_rig.yaw if _camera_rig != null else 0.0
 	f.jump = _jump_buffer > 0.0
 	f.light = _light_buffer > 0.0
@@ -251,6 +251,8 @@ func _gather_input(delta: float) -> NetCodec.InputFrame:
 	_heavy_buffer = maxf(0.0, _heavy_buffer - delta)
 	_dash_buffer = maxf(0.0, _dash_buffer - delta)
 	# Face the lock-on target, else the way we move, else keep the last facing.
+	if lock_target != null and not is_instance_valid(lock_target):
+		lock_target = null
 	if lock_target != null:
 		var to: Vector3 = lock_target.global_position - global_position
 		if Vector2(to.x, to.z).length_squared() > 0.0001:
@@ -266,7 +268,7 @@ func _gather_input(delta: float) -> NetCodec.InputFrame:
 ## --bot: locks on, closes in and throws a scripted mix of every move, so a headless
 ## host + client run exercises the whole fight loop. Deterministic per input number.
 func _bot_input(f: NetCodec.InputFrame) -> void:
-	if lock_target == null:
+	if lock_target == null or not is_instance_valid(lock_target):
 		lock_target = _find_opponent()
 	var t: int = _seq
 	if lock_target == null:
@@ -389,7 +391,7 @@ func apply_knockback(from: Vector3, m: MoveData, blocked: bool) -> void:
 	var away := Vector3(global_position.x - from.x, 0.0, global_position.z - from.z)
 	if away.length_squared() < 0.0001:
 		away = Basis(Vector3.UP, _facing_yaw) * Vector3.BACK
-	var push: Vector3 = away.normalized() * m.knockback * (0.4 if blocked else 1.0)
+	var push: Vector3 = away.normalized() * m.knockback * (combat.block_knockback_scale if blocked else 1.0)
 	velocity.x = push.x
 	velocity.z = push.z
 	if not blocked and m.knockback_up > 0.0:
@@ -579,7 +581,8 @@ func _animate(delta: float) -> void:
 	if delta > 0.0:
 		var speed: float = Vector2(moved.x, moved.z).length() / delta
 		_remote_speed = lerpf(_remote_speed, minf(speed, 20.0), 1.0 - exp(-12.0 * delta))
-	if s.serial != _anim_serial:
+	# Serial and action together: after a rewind the same serial can name another action.
+	if s.serial != _anim_serial or s.action != _anim_action:
 		_anim_serial = s.serial
 		_start_animation(s)
 	elif s.action != A.BARRAGE and _anim_action == A.BARRAGE:
@@ -634,28 +637,27 @@ func _predict_impact(m: MoveData) -> void:
 	var target: Player = lock_target if lock_target != null and is_instance_valid(lock_target) else _find_opponent()
 	if target == null or target.display_fight.action == A.KO or FighterSim.is_invulnerable(target.display_fight, combat):
 		return
-	if not FighterSim.in_reach(global_position, _facing_yaw, m, target.global_position):
+	if not FighterSim.in_reach(global_position, _facing_yaw, m, target.global_position, combat):
 		return
 	var now: float = Time.get_ticks_msec() / 1000.0
-	if now - _predicted_at > 1.0:
-		_predicted_hits = 0
-	_predicted_hits += 1
-	_predicted_at = now
+	for key: int in _predicted_swings.keys():
+		if now - _predicted_swings[key] > 1.0:
+			_predicted_swings.erase(key)
+	_predicted_swings[swing_key(fight)] = now
 	var guarded: bool = target.display_fight.is_guarding() and not m.guard_break
 	HitFx.impact(_arena(), Arena.contact_point(self, target), HitFx.Kind.BLOCK if guarded else (HitFx.Kind.HEAVY if m.hitstop >= 0.09 else HitFx.Kind.LIGHT))
 	show_landed(m.hitstop)
 	target._animator.freeze(m.hitstop)
 
 
-## Arena: the host confirmed one of our hits. True if we already showed its impact.
-func consume_predicted_hit() -> bool:
-	if not is_local() or multiplayer.is_server() or _predicted_hits <= 0:
-		return false
-	if Time.get_ticks_msec() / 1000.0 - _predicted_at > 1.0:
-		_predicted_hits = 0
-		return false
-	_predicted_hits -= 1
-	return true
+## Arena: the host ruled on our swing `key`. True if we already showed its impact.
+func consume_predicted_hit(key: int) -> bool:
+	return _predicted_swings.erase(key)
+
+
+## Names one hit of one swing: the action's serial and the frame it hit on.
+static func swing_key(s: FighterState) -> int:
+	return s.serial * 1024 + mini(s.frame, 1023)
 
 
 func _flash(color: Color) -> void:

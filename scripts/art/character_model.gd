@@ -303,6 +303,9 @@ static func list_models() -> PackedStringArray:
 			continue
 		for file: String in da.get_files():
 			# <id>_head.vox files are fine heads that belong to <id>, not models of their own.
-			if file.get_extension().to_lower() == "vox" and not file.get_basename().ends_with("_head") and not ids.has(file.get_basename()):
-				ids.append(file.get_basename())
+			# Ids must survive NetCodec.sanitize_model_id, or other players couldn't load them.
+			var id: String = file.get_basename()
+			if file.get_extension().to_lower() == "vox" and not id.ends_with("_head") and not ids.has(id) \
+					and NetCodec.sanitize_model_id(id) == id:
+				ids.append(id)
 	return ids

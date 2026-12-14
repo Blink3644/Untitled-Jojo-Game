@@ -28,6 +28,7 @@ var _banner_count: Label
 var _lock_dot: LockDot
 var _stamina_bar: HealthBar
 var _fight_left: float = 0.0
+var _last_round: int = 1
 
 
 func _ready() -> void:
@@ -149,8 +150,9 @@ func _on_round_changed() -> void:
 			theirs = _arena.scores[peer]
 	_score.text = "%d - %d" % [mine, theirs]
 	_round.text = "ROUND %d" % _arena.round_number
-	if _arena.round_winner == 0 and _arena.round_number > 1:
+	if _arena.round_winner == 0 and _arena.round_number > _last_round:
 		_fight_left = FIGHT_BANNER_S
+	_last_round = _arena.round_number
 	_update_banner()
 
 

@@ -245,6 +245,15 @@ func _test_fight_sim() -> void:
 	r = FighterSim.step(s, sprint, Combat)
 	_check(s.stamina < before and r.can_sprint, "sprinting drains stamina")
 
+	# Flow: a dash cuts an attack's recovery short, but not its startup.
+	s = FighterState.new()
+	FighterSim.step(s, press, Combat)
+	FighterSim.step(s, dash, Combat)
+	_check(s.action == FighterState.Action.JAB, "no dashing out of a jab's startup")
+	_run(s, idle, jab.startup + jab.active)
+	FighterSim.step(s, dash, Combat)
+	_check(s.action == FighterState.Action.DASH, "a dash cancels a jab's recovery")
+
 	# Committed swings: the attacker only turns during the first frames.
 	s = FighterState.new()
 	r = FighterSim.step(s, press, Combat)
@@ -274,6 +283,7 @@ func _test_fight_sim() -> void:
 	FighterSim.step(guarding, guard, Combat)
 	out = FighterSim.apply_hit(guarding, jab, true, Combat)
 	_check(out["result"] == FighterSim.HitResult.BLOCKED and guarding.action == FighterState.Action.BLOCKSTUN, "a guard blocks a jab from the front")
+	_check(bool(out["blocked"]), "and says it was blocked (for the reduced push)")
 	guarding = FighterState.new()
 	FighterSim.step(guarding, guard, Combat)
 	out = FighterSim.apply_hit(guarding, jab, false, Combat)
@@ -331,11 +341,11 @@ func _test_fight_state_packing() -> void:
 func _test_hit_geometry() -> void:
 	var jab: MoveData = Combat.jabs[0]
 	# Yaw 0 faces -Z.
-	_check(FighterSim.in_reach(Vector3.ZERO, 0.0, jab, Vector3(0, 0, -1.5)), "a target 1.5 m in front is in reach")
-	_check(not FighterSim.in_reach(Vector3.ZERO, 0.0, jab, Vector3(0, 0, 2.0)), "a target behind is not")
-	_check(not FighterSim.in_reach(Vector3.ZERO, 0.0, jab, Vector3(0, 0, -3.5)), "a target 3.5 m away is not")
-	_check(not FighterSim.in_reach(Vector3.ZERO, 0.0, jab, Vector3(0, 2.5, -1.0)), "a target high above is not")
-	_check(FighterSim.in_reach(Vector3.ZERO, PI * 0.5, jab, Vector3(-1.5, 0, 0)), "facing yaw turns the reach")
+	_check(FighterSim.in_reach(Vector3.ZERO, 0.0, jab, Vector3(0, 0, -1.5), Combat), "a target 1.5 m in front is in reach")
+	_check(not FighterSim.in_reach(Vector3.ZERO, 0.0, jab, Vector3(0, 0, 2.0), Combat), "a target behind is not")
+	_check(not FighterSim.in_reach(Vector3.ZERO, 0.0, jab, Vector3(0, 0, -3.5), Combat), "a target 3.5 m away is not")
+	_check(not FighterSim.in_reach(Vector3.ZERO, 0.0, jab, Vector3(0, 2.5, -1.0), Combat), "a target high above is not")
+	_check(FighterSim.in_reach(Vector3.ZERO, PI * 0.5, jab, Vector3(-1.5, 0, 0), Combat), "facing yaw turns the reach")
 	_check(FighterSim.is_in_front(Vector3.ZERO, 0.0, Vector3(0, 0, -2), 100.0), "an attacker ahead is in front")
 	_check(not FighterSim.is_in_front(Vector3.ZERO, 0.0, Vector3(0, 0, 2), 100.0), "an attacker behind is not")
 

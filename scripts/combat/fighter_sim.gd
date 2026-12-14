@@ -83,7 +83,7 @@ static func step(s: FighterState, b: FighterSim.Buttons, t: CombatTuning) -> Ste
 	# can always get you out.
 	var free: bool = s.action == A.NONE or s.action == A.GUARD
 	var has_stamina: bool = s.stamina > 0
-	if b.dash and free and has_stamina:
+	if b.dash and (free or _can_dash_cancel(s, t)) and has_stamina:
 		_set_action(s, A.DASH, true)
 		_spend(s, t, t.dash_stamina)
 		if b.move_dir.length_squared() > 0.01:
@@ -125,7 +125,7 @@ static func step(s: FighterState, b: FighterSim.Buttons, t: CombatTuning) -> Ste
 		A.DASH:
 			# Burst, then a short recovery at a crawl.
 			r.dashing = s.frame < t.dash_move_frames
-			r.speed_scale = 0.3
+			r.speed_scale = t.dash_recovery_speed_scale
 			r.dash_velocity = Basis(Vector3.UP, s.dash_yaw) * Vector3(0.0, 0.0, -t.dash_speed)
 			r.can_sprint = false
 			r.can_jump = false
@@ -168,13 +168,14 @@ enum HitResult { IGNORED, HIT, BLOCKED, GUARD_BROKEN, KO, DODGED }
 ## angle. Sets the target's action, stun, stamina and hp; returns what happened and the damage.
 static func apply_hit(target: FighterState, m: MoveData, from_front: bool, t: CombatTuning) -> Dictionary:
 	if target.action == A.KO:
-		return {"result": HitResult.IGNORED, "damage": 0}
+		return {"result": HitResult.IGNORED, "damage": 0, "blocked": false}
 	if is_invulnerable(target, t):
-		return {"result": HitResult.DODGED, "damage": 0}
+		return {"result": HitResult.DODGED, "damage": 0, "blocked": false}
 	if target.action == A.BARRAGE:
 		target.barrage_cd = t.barrage_cooldown
 	var result: HitResult = HitResult.HIT
 	var damage: int = m.damage
+	var blocked: bool = false
 	if target.is_guarding() and from_front:
 		target.stamina = maxi(0, target.stamina - CombatTuning.stamina_units(m.damage * t.guard_stamina_per_damage))
 		target.stamina_delay = t.stamina_regen_delay
@@ -186,6 +187,7 @@ static func apply_hit(target: FighterState, m: MoveData, from_front: bool, t: Co
 				damage = roundi(m.damage * m.chip)
 		else:
 			result = HitResult.BLOCKED
+			blocked = true
 			damage = roundi(m.damage * m.chip)
 			_set_action(target, A.BLOCKSTUN, true)
 			target.stun = m.blockstun
@@ -196,7 +198,7 @@ static func apply_hit(target: FighterState, m: MoveData, from_front: bool, t: Co
 	if target.hp == 0:
 		result = HitResult.KO
 		_set_action(target, A.KO, true)
-	return {"result": result, "damage": damage}
+	return {"result": result, "damage": damage, "blocked": blocked}
 
 
 ## Back to a fresh round.
@@ -208,6 +210,16 @@ static func reset(s: FighterState, t: CombatTuning) -> void:
 	s.barrage_cd = 0
 	s.combo = 0
 	s.stun = 0
+
+
+## Dashing out of an attack once its hits are done (the flow Elijah asked for).
+static func _can_dash_cancel(s: FighterState, t: CombatTuning) -> bool:
+	if not t.dash_cancels_recovery:
+		return false
+	if s.action == A.BARRAGE:
+		return s.frame > t.barrage.startup
+	var m: MoveData = move_of(s, t)
+	return m != null and s.frame >= m.startup + m.active
 
 
 static func _can_chain(s: FighterState, t: CombatTuning) -> bool:
@@ -246,14 +258,14 @@ static func _freeze(r: StepResult) -> void:
 
 ## Whether a hit from an attacker at `attacker_pos` facing `attacker_yaw` reaches a
 ## target standing at `target_pos` (both at the feet). Checks a sphere `reach` metres in
-## front of the attacker against the target's body (a 0.4 m radius, 1.8 m tall capsule).
-static func in_reach(attacker_pos: Vector3, attacker_yaw: float, m: MoveData, target_pos: Vector3) -> bool:
+## front of the attacker against the target's body (CombatTuning.body_radius / body_height).
+static func in_reach(attacker_pos: Vector3, attacker_yaw: float, m: MoveData, target_pos: Vector3, t: CombatTuning) -> bool:
 	var forward: Vector3 = Basis(Vector3.UP, attacker_yaw) * Vector3.FORWARD
 	var point: Vector3 = attacker_pos + forward * m.reach
 	var flat := Vector2(target_pos.x - point.x, target_pos.z - point.z)
-	if flat.length() > m.radius + 0.4:
+	if flat.length() > m.radius + t.body_radius:
 		return false
-	return absf(target_pos.y - attacker_pos.y) < 1.8
+	return absf(target_pos.y - attacker_pos.y) < t.body_height
 
 
 ## Whether an attacker at `attacker_pos` is in front of a target facing `target_yaw`,

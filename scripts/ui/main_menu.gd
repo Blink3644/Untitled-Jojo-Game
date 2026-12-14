@@ -63,6 +63,9 @@ func _fill_characters() -> void:
 	if NetCodec.parse_user_args(OS.get_cmdline_user_args()).has("character"):
 		wanted = Lobby.local_character
 	var ids: PackedStringArray = CharacterModel.list_models()
+	# A pick this PC doesn't have still goes to the host: the other side may have it.
+	if not wanted.is_empty() and not ids.has(wanted):
+		ids.append(wanted)
 	ids.sort()
 	for id: String in ids:
 		_character_pick.add_item(CharacterModel.display_name_of(id))
