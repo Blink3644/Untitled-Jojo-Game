@@ -127,6 +127,11 @@ Benchmark JSON lands in the Godot user folder for "Voxel Tech Test (M1b)" (on Wi
 
 ## Decisions for Elijah
 
+Decided 2026-12-14: stay GDScript only. Voxel Tools stays a fallback for later; no full Voxel Tools port for now.
+
+Still open:
+
+
 1. Go with 0.05 m world voxels and 0.03 m characters, GDScript only, with Voxel Tools as the fallback if a friend's PC or the M3 open area struggles? (Recommended.) The alternative is 0.10 m voxels, which is lighter everywhere but twice as coarse as the art direction.
 2. Horde target: 200 kinematic zombies ran at about 300 FPS on your PC at 0.05 m. Keep 200?
 3. Character look: play the prototype, press E (pose) and Q (barrage), and say whether rigid voxel parts look good enough.
