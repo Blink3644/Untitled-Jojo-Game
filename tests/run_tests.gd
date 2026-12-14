@@ -99,9 +99,11 @@ func _test_menu_settings_roundtrip() -> void:
 	var s := MenuSettings.new()
 	s.player_name = "Tester"
 	s.last_address = "100.64.0.7"
+	s.character = "star_platinum"
 	_check(s.save_to(path) == OK, "menu settings save")
 	var back: MenuSettings = MenuSettings.load_from(path)
 	_check(back.player_name == "Tester" and back.last_address == "100.64.0.7", "menu settings roundtrip")
+	_check(back.character == "star_platinum", "menu remembers the character")
 	var missing: MenuSettings = MenuSettings.load_from("user://does_not_exist.cfg")
 	_check(missing.player_name.is_empty() and missing.last_address.is_empty(), "missing settings give defaults")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
@@ -210,17 +212,45 @@ func _test_fight_sim() -> void:
 	FighterSim.step(s, heavy, Combat)
 	_check(s.action == FighterState.Action.HEAVY, "heavy comes out of guard")
 
-	# Dash: cooldown, and a back-dash with no stick.
+	# Dash: a back-dash with no stick, i-frames, stamina.
 	s = FighterState.new()
 	var dash := _buttons()
 	dash.dash = true
 	dash.face = 0.0
 	r = FighterSim.step(s, dash, Combat)
 	_check(r.dashing and r.dash_velocity.z > 0.0, "a dash with no stick goes backward")
+	_check(s.stamina == CombatTuning.stamina_units(Combat.max_stamina - Combat.dash_stamina), "a dash costs stamina")
+	_run(s, idle, Combat.dash_iframe_start)
+	_check(FighterSim.is_invulnerable(s, Combat), "hits pass through early in a dash")
+	_check(FighterSim.apply_hit(s, jab, true, Combat)["result"] == FighterSim.HitResult.DODGED, "and are dodged")
 	_run(s, idle, Combat.dash_frames)
-	_check(s.action == FighterState.Action.NONE, "the dash ends")
+	_check(s.action == FighterState.Action.NONE and not FighterSim.is_invulnerable(s, Combat), "the dash ends")
+
+	# Stamina: empty means no attacks or dashes; it comes back after a pause.
+	s = FighterState.new()
+	s.stamina = 0
+	s.stamina_delay = Combat.stamina_regen_delay
+	FighterSim.step(s, press, Combat)
+	_check(s.action == FighterState.Action.NONE, "no attacking with no stamina")
 	FighterSim.step(s, dash, Combat)
-	_check(s.action == FighterState.Action.NONE, "no second dash during the cooldown")
+	_check(s.action == FighterState.Action.NONE, "no dashing with no stamina")
+	_run(s, idle, Combat.stamina_regen_delay - 2)
+	_check(s.stamina == 0, "stamina waits out its delay")
+	_run(s, idle, 60)
+	_check(s.stamina > CombatTuning.stamina_units(Combat.stamina_regen * 0.8), "then refills (%d tenths after 1 s)" % s.stamina)
+	var sprint := _buttons()
+	sprint.sprint = true
+	sprint.move_dir = Vector3.FORWARD
+	var before: int = s.stamina
+	r = FighterSim.step(s, sprint, Combat)
+	_check(s.stamina < before and r.can_sprint, "sprinting drains stamina")
+
+	# Committed swings: the attacker only turns during the first frames.
+	s = FighterState.new()
+	r = FighterSim.step(s, press, Combat)
+	_check(r.can_turn, "a jab still tracks on its first frame")
+	_run(s, idle, jab.tracking_frames)
+	_check(not FighterSim.step(s, idle, Combat).can_turn, "then the swing is committed")
 
 	# Barrage: hits every interval, stops when released, then cools down.
 	s = FighterState.new()
@@ -252,6 +282,14 @@ func _test_fight_sim() -> void:
 	FighterSim.step(guarding, guard, Combat)
 	out = FighterSim.apply_hit(guarding, Combat.heavy, true, Combat)
 	_check(out["result"] == FighterSim.HitResult.GUARD_BROKEN and guarding.stun == Combat.guard_broken_frames, "heavy breaks a guard")
+	guarding = FighterState.new()
+	FighterSim.step(guarding, guard, Combat)
+	var blocks: int = 0
+	while guarding.action != FighterState.Action.GUARD_BROKEN and blocks < 50:
+		guarding.action = FighterState.Action.GUARD
+		FighterSim.apply_hit(guarding, jab, true, Combat)
+		blocks += 1
+	_check(blocks > 2 and blocks < 50 and guarding.stamina == 0, "blocking drains stamina until the guard breaks (%d jabs)" % blocks)
 	var low := FighterState.new()
 	low.hp = 3
 	out = FighterSim.apply_hit(low, jab, true, Combat)
@@ -271,7 +309,8 @@ func _test_fight_state_packing() -> void:
 	s.action = FighterState.Action.BARRAGE
 	s.frame = 12
 	s.combo = 1
-	s.dash_cd = 4
+	s.stamina = 4
+	s.stamina_delay = 2
 	s.barrage_cd = 9
 	s.stun = 3
 	s.serial = 77
@@ -280,8 +319,8 @@ func _test_fight_state_packing() -> void:
 	var back: FighterState = FighterState.unpack(s.pack())
 	_check(back != null and back.same_as(s) and back.hp == 42, "fight state survives packing")
 	_check(FighterState.unpack([1, 2, 3]) == null, "fight state rejects the wrong size")
-	_check(FighterState.unpack([99, 0, 0, 0, 0, 0, 0, 0, 0.0]) == null, "fight state rejects an unknown action")
-	_check(FighterState.unpack([0, 0, 0, 0, 0, 0, 0, 0, NAN]) == null, "fight state rejects NaN")
+	_check(FighterState.unpack([99, 0, 0, 0, 0, 0, 0, 0, 0, 0.0]) == null, "fight state rejects an unknown action")
+	_check(FighterState.unpack([0, 0, 0, 0, 0, 0, 0, 0, 0, NAN]) == null, "fight state rejects NaN")
 	var other: FighterState = s.copy()
 	other.hp = 1
 	_check(other.same_as(s), "same_as ignores health (host-only)")

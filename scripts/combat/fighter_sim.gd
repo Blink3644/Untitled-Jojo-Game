@@ -5,8 +5,8 @@ extends RefCounted
 ## can run them without a scene.
 ##
 ## step(): one physics tick of one fighter from its input. Starts and ends actions,
-## counts cooldowns, and says how the body may move this tick and whether a hit is
-## checked. apply_hit(): the host's ruling when a hit lands.
+## spends and refills stamina, and says how the body may move this tick and whether a
+## hit is checked. apply_hit(): the host's ruling when a hit lands.
 
 const A := FighterState.Action
 
@@ -18,6 +18,8 @@ class StepResult:
 	var speed_scale: float = 1.0
 	var can_sprint: bool = true
 	var can_jump: bool = true
+	## Whether the fighter may turn to its wanted facing this tick (attacks commit).
+	var can_turn: bool = true
 	## Set while dashing: the body moves at this horizontal velocity.
 	var dashing: bool = false
 	var dash_velocity: Vector3 = Vector3.ZERO
@@ -31,22 +33,22 @@ class StepResult:
 	var jumped: bool = false
 
 
-## Buttons for one tick. light/heavy/dash are buffered presses; barrage/guard are held.
+## Buttons for one tick. light/heavy/dash are buffered presses; barrage/guard/sprint are held.
 class Buttons:
 	var light: bool = false
 	var heavy: bool = false
 	var dash: bool = false
 	var barrage: bool = false
 	var guard: bool = false
-	## Stick direction in world space (unit or zero), for the dash.
+	var sprint: bool = false
+	## Stick direction in world space (length 0..1), for the dash and sprint.
 	var move_dir: Vector3 = Vector3.ZERO
-	## Where the fighter faces (yaw), for a back-dash when the stick is idle.
+	## Where the fighter wants to face (yaw), for a back-dash when the stick is idle.
 	var face: float = 0.0
 
 
-static func step(s: FighterState, b: Buttons, t: CombatTuning) -> StepResult:
+static func step(s: FighterState, b: FighterSim.Buttons, t: CombatTuning) -> StepResult:
 	var r := StepResult.new()
-	s.dash_cd = maxi(0, s.dash_cd - 1)
 	s.barrage_cd = maxi(0, s.barrage_cd - 1)
 
 	# Advance the current action and end it when it runs out.
@@ -59,6 +61,7 @@ static func step(s: FighterState, b: Buttons, t: CombatTuning) -> StepResult:
 			s.frame += 1
 			if s.frame < s.stun:
 				_freeze(r)
+				_regen(s, t, A.GUARD if s.action == A.BLOCKSTUN else A.NONE)
 				return r
 			_set_action(s, A.NONE, false)
 		A.JAB, A.HEAVY:
@@ -68,7 +71,7 @@ static func step(s: FighterState, b: Buttons, t: CombatTuning) -> StepResult:
 		A.BARRAGE:
 			s.frame += 1
 			var past_startup: bool = s.frame > t.barrage.startup
-			if s.frame >= t.barrage_max_frames or (past_startup and not b.barrage):
+			if s.frame >= t.barrage_max_frames or (past_startup and not b.barrage) or s.stamina <= 0:
 				_set_action(s, A.NONE, false)
 				s.barrage_cd = t.barrage_cooldown
 		A.DASH:
@@ -76,25 +79,29 @@ static func step(s: FighterState, b: Buttons, t: CombatTuning) -> StepResult:
 			if s.frame >= t.dash_frames:
 				_set_action(s, A.NONE, false)
 
-	# Start a new action if allowed. Dash first, so it can always get you out.
+	# Start a new action if allowed: every one needs some stamina left. Dash first, so it
+	# can always get you out.
 	var free: bool = s.action == A.NONE or s.action == A.GUARD
-	if b.dash and free and s.dash_cd == 0:
+	var has_stamina: bool = s.stamina > 0
+	if b.dash and free and has_stamina:
 		_set_action(s, A.DASH, true)
-		s.dash_cd = t.dash_cooldown
+		_spend(s, t, t.dash_stamina)
 		if b.move_dir.length_squared() > 0.01:
 			s.dash_yaw = atan2(-b.move_dir.x, -b.move_dir.z)
 		else:
 			s.dash_yaw = wrapf(b.face + PI, -PI, PI)
 		r.used_dash = true
-	elif b.heavy and free and t.heavy != null:
+	elif b.heavy and free and has_stamina and t.heavy != null:
 		_set_action(s, A.HEAVY, true)
+		_spend(s, t, t.heavy.stamina_cost)
 		r.used_heavy = true
-	elif b.light and t.jabs.size() > 0 and (free or _can_chain(s, t)):
+	elif b.light and has_stamina and t.jabs.size() > 0 and (free or _can_chain(s, t)):
 		var next: int = s.combo + 1 if s.action == A.JAB else 0
 		_set_action(s, A.JAB, true)
 		s.combo = next
+		_spend(s, t, move_of(s, t).stamina_cost)
 		r.used_light = true
-	elif b.barrage and free and s.barrage_cd == 0 and t.barrage != null:
+	elif b.barrage and free and has_stamina and s.barrage_cd == 0 and t.barrage != null:
 		_set_action(s, A.BARRAGE, true)
 	elif b.guard and s.action == A.NONE:
 		_set_action(s, A.GUARD, true)
@@ -102,25 +109,37 @@ static func step(s: FighterState, b: Buttons, t: CombatTuning) -> StepResult:
 		_set_action(s, A.NONE, false)
 
 	# What the body may do.
+	var moving: bool = b.move_dir.length_squared() > 0.01
 	match s.action:
 		A.NONE:
-			pass
+			if b.sprint and moving and s.stamina > 0:
+				_spend(s, t, t.sprint_stamina_per_second / Engine.physics_ticks_per_second)
+			else:
+				_regen(s, t, A.NONE)
+			r.can_sprint = s.stamina > 0
 		A.GUARD:
 			r.speed_scale = t.guard_move_scale
 			r.can_sprint = false
 			r.can_jump = false
+			_regen(s, t, A.GUARD)
 		A.DASH:
-			r.dashing = true
+			# Burst, then a short recovery at a crawl.
+			r.dashing = s.frame < t.dash_move_frames
+			r.speed_scale = 0.3
 			r.dash_velocity = Basis(Vector3.UP, s.dash_yaw) * Vector3(0.0, 0.0, -t.dash_speed)
 			r.can_sprint = false
 			r.can_jump = false
+			r.can_turn = false
 		A.JAB, A.HEAVY, A.BARRAGE:
 			var m: MoveData = move_of(s, t)
 			r.speed_scale = m.move_speed_scale
 			r.can_sprint = false
 			r.can_jump = false
+			r.can_turn = s.frame < m.tracking_frames
 			if m.hits_on_frame(s.frame):
 				r.hit_move = m
+				if s.action == A.BARRAGE:
+					_spend(s, t, m.stamina_cost)
 	return r
 
 
@@ -136,24 +155,35 @@ static func move_of(s: FighterState, t: CombatTuning) -> MoveData:
 	return null
 
 
+## Whether hits pass through the fighter right now (the dash's i-frames).
+static func is_invulnerable(s: FighterState, t: CombatTuning) -> bool:
+	return s.action == A.DASH and s.frame >= t.dash_iframe_start and s.frame < t.dash_iframe_end
+
+
 ## Outcome of apply_hit, for effects.
-enum HitResult { IGNORED, HIT, BLOCKED, GUARD_BROKEN, KO }
+enum HitResult { IGNORED, HIT, BLOCKED, GUARD_BROKEN, KO, DODGED }
 
 
 ## The host's ruling on a hit. `from_front`: the attacker is inside the target's guard
-## angle. Sets the target's action, stun and hp; returns what happened and the damage.
+## angle. Sets the target's action, stun, stamina and hp; returns what happened and the damage.
 static func apply_hit(target: FighterState, m: MoveData, from_front: bool, t: CombatTuning) -> Dictionary:
 	if target.action == A.KO:
 		return {"result": HitResult.IGNORED, "damage": 0}
+	if is_invulnerable(target, t):
+		return {"result": HitResult.DODGED, "damage": 0}
 	if target.action == A.BARRAGE:
 		target.barrage_cd = t.barrage_cooldown
 	var result: HitResult = HitResult.HIT
 	var damage: int = m.damage
 	if target.is_guarding() and from_front:
-		if m.guard_break:
+		target.stamina = maxi(0, target.stamina - CombatTuning.stamina_units(m.damage * t.guard_stamina_per_damage))
+		target.stamina_delay = t.stamina_regen_delay
+		if m.guard_break or target.stamina == 0:
 			result = HitResult.GUARD_BROKEN
 			_set_action(target, A.GUARD_BROKEN, true)
 			target.stun = t.guard_broken_frames
+			if not m.guard_break:
+				damage = roundi(m.damage * m.chip)
 		else:
 			result = HitResult.BLOCKED
 			damage = roundi(m.damage * m.chip)
@@ -173,7 +203,8 @@ static func apply_hit(target: FighterState, m: MoveData, from_front: bool, t: Co
 static func reset(s: FighterState, t: CombatTuning) -> void:
 	_set_action(s, A.NONE, true)
 	s.hp = t.max_hp
-	s.dash_cd = 0
+	s.stamina = CombatTuning.stamina_units(t.max_stamina)
+	s.stamina_delay = 0
 	s.barrage_cd = 0
 	s.combo = 0
 	s.stun = 0
@@ -181,6 +212,20 @@ static func reset(s: FighterState, t: CombatTuning) -> void:
 
 static func _can_chain(s: FighterState, t: CombatTuning) -> bool:
 	return s.action == A.JAB and s.frame >= t.combo_cancel_frame and s.combo < t.jabs.size() - 1
+
+
+static func _spend(s: FighterState, t: CombatTuning, points: float) -> void:
+	s.stamina = maxi(0, s.stamina - CombatTuning.stamina_units(points))
+	s.stamina_delay = t.stamina_regen_delay
+
+
+## Refills stamina after the delay; `as_action` GUARD refills slower.
+static func _regen(s: FighterState, t: CombatTuning, as_action: FighterState.Action) -> void:
+	if s.stamina_delay > 0:
+		s.stamina_delay -= 1
+		return
+	var per_second: float = t.stamina_regen * (t.guard_regen_scale if as_action == A.GUARD else 1.0)
+	s.stamina = mini(CombatTuning.stamina_units(t.max_stamina), s.stamina + CombatTuning.stamina_units(per_second / Engine.physics_ticks_per_second))
 
 
 static func _set_action(s: FighterState, action: FighterState.Action, counts: bool) -> void:
@@ -196,6 +241,7 @@ static func _freeze(r: StepResult) -> void:
 	r.input_moves = false
 	r.can_sprint = false
 	r.can_jump = false
+	r.can_turn = false
 
 
 ## Whether a hit from an attacker at `attacker_pos` facing `attacker_yaw` reaches a

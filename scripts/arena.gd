@@ -149,7 +149,8 @@ func resolve_hit(attacker: Player, m: MoveData) -> void:
 		var result: FighterSim.HitResult = outcome["result"]
 		if result == FighterSim.HitResult.IGNORED:
 			continue
-		target.apply_knockback(attacker.global_position, m, result == FighterSim.HitResult.BLOCKED)
+		if result != FighterSim.HitResult.DODGED:
+			target.apply_knockback(attacker.global_position, m, result == FighterSim.HitResult.BLOCKED)
 		var from_front: bool = FighterSim.is_in_front(target.global_position, target.facing_yaw(), attacker.global_position, 90.0)
 		var args: Array = [attacker.peer_id, target.peer_id, int(result), int(outcome["damage"]), target.fight.hp, from_front, m.hitstop]
 		print("[fight] %s hit %s: %s, %d damage, %d hp left (rewind %d ms)" % [
@@ -180,9 +181,19 @@ func _show_hit(args: Array) -> void:
 		return
 	# Clients learn health from state updates too; this shows it without waiting.
 	target.fight.hp = int(args[4])
+	if result == FighterSim.HitResult.DODGED:
+		_pop_label(target.global_position + Vector3(0.0, 2.1, 0.0), "DODGE", Color(0.8, 0.8, 0.8))
+		hit_shown.emit(int(args[0]), int(args[1]), result, 0)
+		return
+	var kind: HitFx.Kind = HitFx.Kind.BLOCK if result == FighterSim.HitResult.BLOCKED else \
+		(HitFx.Kind.HEAVY if hitstop >= 0.09 or result != FighterSim.HitResult.HIT else HitFx.Kind.LIGHT)
+	# A local attacker already showed its own impact the moment it swung (Player._predict_impact).
+	var predicted: bool = attacker != null and attacker.consume_predicted_hit()
+	if not predicted:
+		HitFx.impact(self, contact_point(attacker, target), kind)
+		if attacker != null:
+			attacker.show_landed(hitstop)
 	target.show_hit(result, bool(args[5]), hitstop)
-	if attacker != null:
-		attacker.show_landed(hitstop)
 	var text: String = str(damage) if damage > 0 else ""
 	var color := Color.WHITE
 	match result:
@@ -190,10 +201,19 @@ func _show_hit(args: Array) -> void:
 			text = "BLOCK" if damage == 0 else "BLOCK %d" % damage
 			color = Color(0.6, 0.8, 1.0)
 		FighterSim.HitResult.GUARD_BROKEN:
-			text = "GUARD BREAK %d" % damage
+			text = "GUARD BREAK" if damage == 0 else "GUARD BREAK %d" % damage
 			color = Color(1.0, 0.83, 0.3)
 	_pop_label(target.global_position + Vector3(randf_range(-0.3, 0.3), 2.1, 0.0), text, color)
 	hit_shown.emit(int(args[0]), int(args[1]), result, damage)
+
+
+## Where a blow from `attacker` lands on `target`: its chest, on the attacker's side.
+static func contact_point(attacker: Player, target: Player) -> Vector3:
+	var chest: Vector3 = target.global_position + Vector3.UP * 1.3
+	if attacker == null:
+		return chest
+	var to := Vector3(attacker.global_position.x - chest.x, 0.0, attacker.global_position.z - chest.z)
+	return chest + (to.normalized() * 0.35 if to.length_squared() > 0.0001 else Vector3.ZERO)
 
 
 func _pop_label(pos: Vector3, text: String, color: Color) -> void:
@@ -203,7 +223,9 @@ func _pop_label(pos: Vector3, text: String, color: Color) -> void:
 	label.text = text
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.no_depth_test = true
-	label.font_size = 64
+	label.fixed_size = true
+	label.pixel_size = 0.0008
+	label.font_size = 60
 	label.outline_size = 14
 	label.modulate = color
 	label.position = pos
@@ -235,6 +257,7 @@ func _physics_process(delta: float) -> void:
 	round_number += 1
 	for p: Player in get_players():
 		p.reset_for_round()
+	_face_local_player()
 	print("[fight] round %d" % round_number)
 	_broadcast_round()
 
@@ -249,7 +272,16 @@ func _broadcast_round() -> void:
 @rpc("authority", "call_remote", "reliable")
 func _round_state(score_list: Dictionary, number: int, winner: int, left: float) -> void:
 	scores.assign(score_list)
+	var new_round: bool = number != round_number
 	round_number = number
 	round_winner = winner
 	reset_left = left
+	if new_round:
+		_face_local_player()
 	round_changed.emit()
+
+
+func _face_local_player() -> void:
+	var me: Player = get_player(multiplayer.get_unique_id())
+	if me != null:
+		me.face_spawn_direction()

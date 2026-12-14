@@ -13,3 +13,4 @@ distance = 4.5
 height = 1.6
 lock_turn_rate = 10.0
 shake_decay = 2.0
+lock_side_offset = 0.7

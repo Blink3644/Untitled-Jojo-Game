@@ -4,10 +4,12 @@
 
 [resource]
 script = ExtResource("1")
-startup = 14
+startup = 18
 active = 4
-recovery = 24
-damage = 15
+recovery = 28
+damage = 18
+stamina_cost = 28.0
+tracking_frames = 10
 chip = 0.0
 hitstun = 32
 blockstun = 14
@@ -16,5 +18,5 @@ knockback = 9.0
 knockback_up = 3.0
 reach = 1.1
 radius = 0.9
-move_speed_scale = 0.1
+move_speed_scale = 0.0
 hitstop = 0.12

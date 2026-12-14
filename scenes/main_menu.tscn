@@ -49,6 +49,15 @@ layout_mode = 2
 max_length = 16
 placeholder_text = "Your name"
 
+[node name="CharacterLabel" type="Label" parent="Center/Box"]
+layout_mode = 2
+text = "Character"
+
+[node name="CharacterPick" type="OptionButton" parent="Center/Box"]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Models in your character pack or user://characters/ show up here."
+
 [node name="AddressLabel" type="Label" parent="Center/Box"]
 layout_mode = 2
 text = "Friend's IP (to join them)"

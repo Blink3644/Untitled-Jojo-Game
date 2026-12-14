@@ -74,6 +74,10 @@ var _last_draw_pos: Vector3 = Vector3.ZERO
 var _anim_serial: int = -1
 var _anim_action: FighterState.Action = A.NONE
 
+# Owning client: impacts shown before the host confirmed them (see _predict_impact).
+var _predicted_hits: int = 0
+var _predicted_at: float = -10.0
+
 # Prediction stats, printed every few seconds on the owning client.
 var _stats_elapsed: float = 0.0
 var _stats_corrections: int = 0
@@ -92,6 +96,7 @@ var _stats_states: int = 0
 func _ready() -> void:
 	_name_label.text = display_name
 	fight.hp = combat.max_hp
+	fight.stamina = CombatTuning.stamina_units(combat.max_stamina)
 	_facing_yaw = spawn_face
 	_input_face = spawn_face
 	_visual.rotation.y = spawn_face
@@ -107,8 +112,11 @@ func _ready() -> void:
 		material.albedo_color = HOST_COLOR if peer_id == 1 else CLIENT_COLOR
 		_model.material_override = material
 	_animator.setup_from_model(_model)
+	# Your own name would only sit in your way.
+	_name_label.visible = not is_local()
 	if is_local():
 		_camera_rig.activate(_visual, self)
+		_camera_rig.yaw = spawn_face
 	else:
 		_camera_rig.queue_free()
 		_camera_rig = null
@@ -161,10 +169,11 @@ func _simulate(f: NetCodec.InputFrame) -> FighterSim.StepResult:
 	b.dash = f.dash
 	b.barrage = f.barrage
 	b.guard = f.guard
+	b.sprint = f.sprint
 	b.move_dir = dir
 	b.face = f.face
 	var r: FighterSim.StepResult = FighterSim.step(fight, b, combat)
-	if r.input_moves:
+	if r.can_turn:
 		_facing_yaw = f.face
 	var horizontal := Vector3(velocity.x, 0.0, velocity.z)
 	if r.dashing:
@@ -176,6 +185,7 @@ func _simulate(f: NetCodec.InputFrame) -> FighterSim.StepResult:
 	else:
 		# Knocked back or knocked out: slide to a stop.
 		horizontal = horizontal.move_toward(Vector3.ZERO, combat.knockback_friction * dt)
+	horizontal = _keep_apart(horizontal)
 	velocity.x = horizontal.x
 	velocity.z = horizontal.z
 	if _grounded and f.jump and r.can_jump:
@@ -189,6 +199,27 @@ func _simulate(f: NetCodec.InputFrame) -> FighterSim.StepResult:
 	move_and_slide()
 	_grounded = is_on_floor()
 	return r
+
+
+## Fighters don't collide (a hard collision made predictions disagree, see
+## docs/progress.md), but walking into someone stops at their body: inside
+## `personal_space` metres, the part of our velocity that heads toward them is removed.
+## Nothing is ever pushed, so a slightly stale view of the other player only costs a
+## small correction.
+func _keep_apart(horizontal: Vector3) -> Vector3:
+	for sibling: Node in get_parent().get_children():
+		var p := sibling as Player
+		if p == null or p == self:
+			continue
+		var away := Vector3(global_position.x - p.global_position.x, 0.0, global_position.z - p.global_position.z)
+		var d: float = away.length()
+		if d >= combat.personal_space or d < 0.0001:
+			continue
+		var n: Vector3 = away / d
+		var into: float = horizontal.dot(n)
+		if into < 0.0:
+			horizontal -= n * into
+	return horizontal
 
 
 func _gather_input(delta: float) -> NetCodec.InputFrame:
@@ -366,6 +397,13 @@ func apply_knockback(from: Vector3, m: MoveData, blocked: bool) -> void:
 		_grounded = false
 
 
+## Every peer, when a new round starts: point the camera back down the arena.
+func face_spawn_direction() -> void:
+	_input_face = spawn_face
+	if _camera_rig != null:
+		_camera_rig.yaw = spawn_face
+
+
 ## Host: back to the spawn for a new round.
 func reset_for_round() -> void:
 	FighterSim.reset(fight, combat)
@@ -414,7 +452,10 @@ func _client_predict_tick(delta: float) -> void:
 		_latest_state = {}
 		_reconcile(state)
 	var f: NetCodec.InputFrame = _gather_input(delta)
-	_use_buffers(_simulate(f))
+	var r: FighterSim.StepResult = _simulate(f)
+	_use_buffers(r)
+	if r.hit_move != null:
+		_predict_impact(r.hit_move)
 	f.predicted_position = global_position
 	f.predicted_fight = fight.copy()
 	_pending.append(f)
@@ -583,7 +624,38 @@ func show_hit(result: FighterSim.HitResult, from_front: bool, hitstop: float) ->
 func show_landed(hitstop: float) -> void:
 	_animator.freeze(hitstop)
 	if _camera_rig != null:
-		_camera_rig.shake(0.1)
+		_camera_rig.shake(0.1 + hitstop)
+
+
+## Owning client: our swing reached the opponent as we see them. Show the impact now
+## (spark, sound, hitstop, shake) so hits connect without waiting a round trip for the
+## host. Damage, the target's recoil and blocks still wait for the host's ruling.
+func _predict_impact(m: MoveData) -> void:
+	var target: Player = lock_target if lock_target != null and is_instance_valid(lock_target) else _find_opponent()
+	if target == null or target.display_fight.action == A.KO or FighterSim.is_invulnerable(target.display_fight, combat):
+		return
+	if not FighterSim.in_reach(global_position, _facing_yaw, m, target.global_position):
+		return
+	var now: float = Time.get_ticks_msec() / 1000.0
+	if now - _predicted_at > 1.0:
+		_predicted_hits = 0
+	_predicted_hits += 1
+	_predicted_at = now
+	var guarded: bool = target.display_fight.is_guarding() and not m.guard_break
+	HitFx.impact(_arena(), Arena.contact_point(self, target), HitFx.Kind.BLOCK if guarded else (HitFx.Kind.HEAVY if m.hitstop >= 0.09 else HitFx.Kind.LIGHT))
+	show_landed(m.hitstop)
+	target._animator.freeze(m.hitstop)
+
+
+## Arena: the host confirmed one of our hits. True if we already showed its impact.
+func consume_predicted_hit() -> bool:
+	if not is_local() or multiplayer.is_server() or _predicted_hits <= 0:
+		return false
+	if Time.get_ticks_msec() / 1000.0 - _predicted_at > 1.0:
+		_predicted_hits = 0
+		return false
+	_predicted_hits -= 1
+	return true
 
 
 func _flash(color: Color) -> void:

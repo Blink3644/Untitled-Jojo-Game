@@ -12,6 +12,7 @@ var pitch: float = 0.0
 var lock_target: Node3D = null
 
 var _shake: float = 0.0
+var _side: float = 0.0
 
 var _target: Node3D
 
@@ -65,7 +66,10 @@ func _process(delta: float) -> void:
 	rotation = Vector3(pitch, yaw, 0.0)
 	# Shake: a quick random nudge that dies away.
 	_shake = maxf(0.0, _shake - delta * tuning.shake_decay)
-	_camera.h_offset = randf_range(-1.0, 1.0) * _shake * 0.25
+	# Locked on, the camera slides right so your own body doesn't hide the opponent.
+	var side_goal: float = tuning.lock_side_offset if lock_target != null else 0.0
+	_side = lerpf(_side, side_goal, 1.0 - exp(-6.0 * delta))
+	_camera.h_offset = _side + randf_range(-1.0, 1.0) * _shake * 0.25
 	_camera.v_offset = randf_range(-1.0, 1.0) * _shake * 0.25
 
 

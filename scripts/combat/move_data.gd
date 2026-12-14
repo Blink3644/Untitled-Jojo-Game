@@ -12,6 +12,11 @@ extends Resource
 ## 0: hits once. Otherwise hits again every this many frames while active (barrage).
 @export var hit_interval: int = 0
 @export var damage: int = 6
+## Stamina the move costs to start (for a barrage: per hit).
+@export var stamina_cost: float = 12.0
+## Frames from the start during which the attacker still turns to face its target.
+## After that the swing is committed.
+@export var tracking_frames: int = 4
 ## Damage taken through a guard, as a fraction of damage.
 @export var chip: float = 0.0
 ## Frames the target can't act after being hit.
@@ -23,8 +28,6 @@ extends Resource
 ## Push on the target, in m/s, away from the attacker.
 @export var knockback: float = 3.0
 @export var knockback_up: float = 0.0
-## Push on the attacker when it starts, along its facing (a small step in).
-@export var lunge: float = 0.0
 ## Where the hit is checked: this far in front of the attacker, in metres.
 @export var reach: float = 1.0
 ## Radius of the hit check around that point, in metres.

@@ -14,3 +14,5 @@ extends Resource
 @export var lock_turn_rate: float = 10.0
 ## How fast camera shake dies away, in strength per second.
 @export var shake_decay: float = 2.0
+## Locked on, the camera shifts this many metres to the side so you don't block the view.
+@export var lock_side_offset: float = 0.7

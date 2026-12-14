@@ -9,6 +9,7 @@ extends Control
 @onready var _status_label: Label = %StatusLabel
 @onready var _host_ip_label: Label = %HostIpLabel
 @onready var _copy_ip_button: Button = %CopyIpButton
+@onready var _character_pick: OptionButton = %CharacterPick
 
 var _settings: MenuSettings
 ## The address friends should type to join this machine, or "" if none was found.
@@ -24,6 +25,7 @@ func _ready() -> void:
 	var named_on_cmdline: bool = NetCodec.parse_user_args(OS.get_cmdline_user_args()).has("name")
 	_name_edit.text = _settings.player_name if not _settings.player_name.is_empty() and not named_on_cmdline else Lobby.local_name
 	_address_edit.text = _settings.last_address
+	_fill_characters()
 	_show_share_ip()
 	_copy_ip_button.pressed.connect(_on_copy_ip_pressed)
 	_address_edit.text_submitted.connect(func(_t: String) -> void:
@@ -49,6 +51,31 @@ func _ready() -> void:
 		elif args.has("join"):
 			_address_edit.text = args["join"] if not args["join"].is_empty() else "127.0.0.1"
 			_on_join_pressed.call_deferred()
+
+
+## Lists every model this PC has, by display name. The first entry keeps the default
+## model for your side. A --character on the command line wins over the remembered pick.
+func _fill_characters() -> void:
+	_character_pick.clear()
+	_character_pick.add_item("Default")
+	_character_pick.set_item_metadata(0, "")
+	var wanted: String = _settings.character
+	if NetCodec.parse_user_args(OS.get_cmdline_user_args()).has("character"):
+		wanted = Lobby.local_character
+	var ids: PackedStringArray = CharacterModel.list_models()
+	ids.sort()
+	for id: String in ids:
+		_character_pick.add_item(CharacterModel.display_name_of(id))
+		var index: int = _character_pick.item_count - 1
+		_character_pick.set_item_metadata(index, id)
+		if id == wanted:
+			_character_pick.select(index)
+	_apply_character()
+	_character_pick.item_selected.connect(func(_i: int) -> void: _apply_character())
+
+
+func _apply_character() -> void:
+	Lobby.local_character = str(_character_pick.get_selected_metadata())
 
 
 func _on_host_pressed() -> void:
@@ -114,6 +141,7 @@ func _remember() -> void:
 		return
 	_settings.player_name = NetCodec.sanitize_name(_name_edit.text)
 	_settings.last_address = _address_edit.text.strip_edges()
+	_settings.character = Lobby.local_character
 	_settings.save_to()
 
 

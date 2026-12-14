@@ -9,7 +9,7 @@ extends Resource
 ## The client only rewinds and replays when its prediction is further than this (meters) from the host.
 @export var reconcile_tolerance: float = 0.02
 ## Corrections larger than this (meters) are teleports, e.g. respawns, and snap instead of blending.
-@export var snap_distance: float = 2.0
+@export var snap_distance: float = 3.0
 ## Each input packet repeats this many recent inputs so one lost packet costs nothing.
 @export var input_redundancy: int = 3
 ## If the host has more than this many queued inputs from a client, it catches up by running extra.

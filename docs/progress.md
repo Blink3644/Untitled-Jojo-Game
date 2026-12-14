@@ -10,10 +10,16 @@
 
 - Playtest builds: `Build Playtest.bat` (Windows) or `tools/build_windows.sh` makes `build/StandGame-<commit>.zip` with a double-click exe. Menu shows your Tailscale IP with Copy and remembers your name and last join IP. Optional local character pack bundled next to the exe. See `docs/playtest-builds.md`.
 
+- Fight loop (branch `claude/fight-test`): 3-hit jab combo (LMB / X), heavy that breaks guard (R or RMB / Y), hold-to-barrage with cooldown (E / RB), hold guard (F / LB, blocks from the front, chip damage on barrage), dash with cooldown (Q / B, back-dash with no stick), lock-on toggle (Tab or middle mouse / R3). 100 HP, hitstun, blockstun, knockback, knockout, next round 3 s later, score per player.
+- Fight netcode: `FighterSim` (scripts/combat/) steps the fight state from inputs, so the client predicts its own moves exactly like movement and rewinds only when the host disagrees (in tests: only when it gets hit, or a new round teleports it). The host checks hits with lag compensation: the target is rewound by the attacker's half round trip plus the 100 ms interpolation delay, capped at `lag_comp_max` (0.15 s). Hits are broadcast to every peer for effects.
+- Players animate with `RigAnimator` driven by fight state (punch timing matches each move's frame data). Hit flash, hitstop on both fighters, camera shake, floating damage numbers.
+- Characters: `Lobby.characters` holds each peer's model id (`--character=ID` on the command line). `CharacterModel` now looks in the character pack next to the exe first, then `user://characters/`, then `res://assets/characters/`. Exports now include `assets/characters/*` (they were left out before, so builds showed capsules).
+- All fight numbers: `data/combat/combat_tuning.tres` and one file per move in `data/combat/`.
+
 ## How to run
 - Friends: unzip a playtest build and run `StandGame.exe` (see `docs/playtest-builds.md`).
 - Editor: open the project in Godot 4.8 and press Play, twice if you want two windows (Debug > Customize Run Instances can launch two).
-- Command line (after `--`): `--host`, `--join=IP`, `--name=NAME`, `--sim-latency=MS` (set on both instances for that much round trip), `--bot` (walks in circles), `--net-debug` (prints large corrections).
+- Command line (after `--`): `--host`, `--join=IP`, `--name=NAME`, `--character=ID`, `--sim-latency=MS` (set on both instances for that much round trip), `--bot` (locks on, closes in and throws every move), `--net-debug` (prints large corrections and missed hits).
 - Tests: `godot --headless --import`, then `godot --headless --script res://tests/run_tests.gd`.
 
 ## Decisions
@@ -21,9 +27,9 @@
 - Players are spawned by RPC from the arena, not MultiplayerSpawner, so a client never receives a spawn before its arena has loaded.
 
 ## Next
-- Wire `CharacterPack.resolve()` into `CharacterModel` once the model loader (PR 6) merges.
-- M1 step 2: dash with cooldown and hard lock-on.
-- Then hand-to-hand moves (light combo, heavy, block, guard break) on a data-driven move system.
+- Playtest the fight test with two machines and tune feel from `data/combat/`.
+- Hamon: breathing meter, Hamon-charged strike, Hamon special (M1's remaining moves).
+- Soft push-apart if fighters overlapping looks wrong.
 
 ## Known bugs
 - None known. Not yet tested on two real machines or with a controller.
