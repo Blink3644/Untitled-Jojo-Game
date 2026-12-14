@@ -8,13 +8,14 @@ UNTITLED JOJO GAME - PLAYTEST BUILD
 PLAYING TOGETHER (Tailscale)
 - Both players install Tailscale (tailscale.com/download) and sign in to the same tailnet,
   or the host shares their machine with you from the Tailscale admin page.
-- HOST: open the game and press Host. Your Tailscale IP is shown on the menu.
-  Press Copy and send it to your friend.
+- HOST: open the game. Your Tailscale IP is shown under the Host button.
+  Press Copy, send it to your friend, then press Host.
+  (It also shows in the top corner while you're hosting.)
   The first time, Windows Firewall asks about StandGame. Tick BOTH Private and Public
   and click Allow (Tailscale often counts as a public network).
 - JOIN: paste your friend's IP into "Friend's IP" and press Join.
   The game remembers the last IP you joined.
-- Both players need the same build. If it says "Version mismatch", grab the newest zip.
+- Both players need the same build: check that version.txt matches.
 
 CONTROLS
 - WASD / left stick: move     Mouse / right stick: camera

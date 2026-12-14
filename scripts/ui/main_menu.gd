@@ -75,6 +75,12 @@ func _set_buttons_enabled(enabled: bool) -> void:
 	_join_button.disabled = not enabled
 
 
+func _notification(what: int) -> void:
+	# Tailscale may be started after the game: re-check when the window regains focus.
+	if what == NOTIFICATION_APPLICATION_FOCUS_IN and is_node_ready():
+		_show_share_ip()
+
+
 func _show_share_ip() -> void:
 	var addresses: PackedStringArray = IP.get_local_addresses()
 	var tailscale: String = LocalAddresses.tailscale_ip(addresses)

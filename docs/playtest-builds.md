@@ -15,13 +15,13 @@ Both scripts use the "Windows Desktop" preset in `export_presets.cfg` (committed
 Canon-named models and names stay on Elijah's PC and are never committed. They ride along in the zip instead:
 
 - Put them in `character_pack/` at the project root (gitignored), or pass `-Pack C:\some\folder` / `--pack DIR`. `-NoPack` / `--no-pack` builds without it.
-- The layout mirrors `user://`: `character_pack/characters/<id>.vox`, `<id>.json`, `<id>_head.vox`, `<id>_parts/`. Add a `.gdignore` file inside `character_pack/` so the editor doesn't scan it (the build script strips it from the zip).
-- The build copies the folder next to the exe. At runtime `CharacterPack.resolve("characters/<id>.vox")` (`scripts/core/character_pack.gd`) returns the file's absolute path, or "" if the pack or file is missing. In the editor it always returns "", so the editor keeps reading `user://characters/`.
+- The layout mirrors `user://`: `character_pack/characters/<id>.vox`, `<id>.json`, `<id>_head.vox`, `<id>_parts/`. The build script adds a `.gdignore` inside it so the editor doesn't import it, and leaves that file out of the zip.
+- The build copies the folder next to the exe. At runtime `CharacterPack.resolve("characters/<id>.vox")` (`scripts/core/character_pack.gd`) returns the file's absolute OS path (read it with FileAccess, or `GLTFDocument.append_from_file` for .glb, not `load()`), or "" if the pack or file is missing. In the editor it always returns "", so the editor keeps reading `user://characters/`.
 - Still to do when the character model loader merges (PR 6): make `CharacterModel` try `CharacterPack.resolve()` before `user://` and `res://`. The log prints `[pack] using local character pack at ...` when a pack is found.
 
 ## Menu
 
-- Shows your Tailscale IP (100.64.0.0/10) with a Copy button, or your LAN IP if Tailscale is off.
+- Shows your Tailscale IP (100.64.0.0/10) with a Copy button, or your LAN IP if Tailscale is off. Re-checked when the window regains focus. The host's HUD also shows it while hosting.
 - Remembers your name and the last IP you joined in `user://menu.cfg` (versioned). Command-line `--host` / `--join` runs don't overwrite it.
 - Enter in the IP box joins.
 
@@ -29,5 +29,6 @@ Canon-named models and names stay on Elijah's PC and are never committed. They r
 
 - Windows SmartScreen warns about the unsigned exe: More info > Run anyway.
 - The host's first Host press triggers a Windows Firewall prompt. Allow both Private and Public, since Tailscale's adapter often counts as public.
-- Both players need the same build: the join handshake rejects a different protocol version.
+- Both players need the same build. The join handshake only rejects a different protocol version, so compare `version.txt` (commit, plus `-dirty` for uncommitted builds).
+- Building inside OneDrive syncs about 140 MB of `build\` output each time. Pause OneDrive or exclude the folder if that's a problem.
 - Release builds don't flush stdout, so headless smoke tests should end with `--quit-after N` rather than `timeout` to see their logs.

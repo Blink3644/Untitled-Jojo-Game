@@ -44,7 +44,7 @@ func _ready() -> void:
 	if args.has("name"):
 		local_name = NetCodec.sanitize_name(args["name"])
 	if CharacterPack.is_present():
-		print("[pack] using local character pack at %s" % CharacterPack.root())
+		print("[pack] using the local character pack next to the game")
 	if sim_latency_ms > 0:
 		print("[lobby] simulated latency: +%d ms per round trip (when set on both instances)" % sim_latency_ms)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)

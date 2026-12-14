@@ -13,6 +13,12 @@ static func tailscale_ip(addresses: PackedStringArray) -> String:
 	return ""
 
 
+## The address to give friends: Tailscale first, then LAN, else "".
+static func share_ip(addresses: PackedStringArray) -> String:
+	var ts: String = tailscale_ip(addresses)
+	return ts if not ts.is_empty() else lan_ip(addresses)
+
+
 ## The first private LAN IPv4 address (192.168/16, 10/8, 172.16/12), or "" if there is none.
 static func lan_ip(addresses: PackedStringArray) -> String:
 	for a: String in addresses:

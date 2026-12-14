@@ -19,8 +19,9 @@ while [[ $# -gt 0 ]]; do
 	esac
 done
 if [[ -z "$PACK" && -d "$ROOT/character_pack" ]]; then PACK="$ROOT/character_pack"; fi
+if [[ -d "$ROOT/character_pack" ]]; then touch "$ROOT/character_pack/.gdignore"; fi  # editor must not import the pack
 
-COMMIT="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo local)"
+COMMIT="$(git -C "$ROOT" describe --always --dirty 2>/dev/null || echo local)"
 OUT="$ROOT/build/StandGame"
 ZIP="$ROOT/build/StandGame-$COMMIT.zip"
 

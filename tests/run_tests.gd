@@ -77,6 +77,8 @@ func _test_local_addresses() -> void:
 	_check(LocalAddresses.tailscale_ip(PackedStringArray(["100.63.0.1", "100.128.0.1"])) == "", "100.x outside 100.64/10 isn't Tailscale")
 	_check(LocalAddresses.lan_ip(PackedStringArray(["172.32.0.1", "8.8.8.8", "1.2.3"])) == "", "ignores public and malformed addresses")
 	_check(LocalAddresses.lan_ip(PackedStringArray(["172.20.1.1"])) == "172.20.1.1", "172.16/12 counts as LAN")
+	_check(LocalAddresses.share_ip(addrs) == "100.101.5.9", "share_ip prefers Tailscale")
+	_check(LocalAddresses.share_ip(PackedStringArray(["10.0.0.4"])) == "10.0.0.4", "share_ip falls back to LAN")
 
 
 func _test_menu_settings_roundtrip() -> void:
