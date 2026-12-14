@@ -26,6 +26,15 @@ const RES_DIR: String = "res://assets/characters/"
 
 var loaded_path: String = ""
 
+## Rigid animation parts (see _load_parts), by node name. Empty when the model has no
+## parts, or is the placeholder capsule.
+var parts: Dictionary = {}
+## Node names of the parts. Torso carries Head and both arms; legs hang off this node.
+## Each part node sits at its joint, so rotating it swings the part about the joint.
+const PART_NODES: Dictionary = {
+	"torso": "Torso", "head": "Head", "arm_l": "ArmL", "arm_r": "ArmR", "leg_l": "LegL", "leg_r": "LegR",
+}
+
 
 func _ready() -> void:
 	reload()
@@ -45,8 +54,118 @@ func reload() -> void:
 	else:
 		mesh = vox_mesh
 		position.y = 0.0
-	_load_head(loaded_path if vox_mesh != null else "")
+	_clear_parts()
+	if vox_mesh != null and _load_parts(loaded_path):
+		mesh = null
+	else:
+		_load_head(loaded_path if vox_mesh != null else "")
 	rotation_degrees.y = yaw_offset_degrees
+
+
+## The node of an animation part ("torso", "head", "arm_l" ...), or null.
+func get_part(part: String) -> Node3D:
+	return parts.get(PART_NODES.get(part, ""), null)
+
+
+func _clear_parts() -> void:
+	for n: String in ["Head", "Torso", "LegL", "LegR"]:
+		var old: Node = get_node_or_null(n)
+		if old != null:
+			remove_child(old)
+			old.queue_free()
+	parts.clear()
+
+
+## A converted model can come split into rigid parts, listed in its sidecar:
+## {"parts": {"torso": {"file": "<id>_parts/torso.vox", "pivot": [x, y, z]}, ...}},
+## pivot in metres from this model's origin, each file in the body's own grid. The
+## head part may have no file: then it is the fine head (model_head_info). Builds
+## Torso (with Head, ArmL, ArmR under it), LegL and LegR, each at its joint with its
+## mesh moved back by the joint, so at rest the model looks exactly like the whole one.
+## Returns false (and builds nothing) unless every part loads.
+func _load_parts(vox_path: String) -> bool:
+	var info: Dictionary = model_parts_info(vox_path)
+	if info.is_empty():
+		return false
+	var size: float = model_voxel_size(vox_path, voxel_size)
+	var head_info: Dictionary = model_head_info(vox_path)
+	var nodes: Dictionary = {}
+	for part: String in PART_NODES:
+		if not info.has(part):
+			continue
+		var entry: Dictionary = info[part]
+		var pivot: Vector3 = entry["pivot"]
+		var m := MeshInstance3D.new()
+		m.name = "Mesh"
+		if entry.has("path"):
+			m.mesh = VoxLoader.load_mesh(entry["path"], size)
+			m.position = -pivot
+		elif part == "head" and not head_info.is_empty():
+			m.mesh = VoxLoader.load_mesh(head_info["path"], head_info["voxel_size"])
+			m.position = (head_info["offset"] as Vector3) - pivot
+		if m.mesh == null:
+			m.free()
+			for n: Node3D in nodes.values():
+				n.free()
+			return false
+		var node := Node3D.new()
+		node.name = PART_NODES[part]
+		node.position = pivot
+		node.add_child(m)
+		nodes[part] = node
+	if not nodes.has("torso"):
+		for n: Node3D in nodes.values():
+			n.free()
+		return false
+	var torso: Node3D = nodes["torso"]
+	add_child(torso)
+	for part: String in nodes:
+		var node: Node3D = nodes[part]
+		if part == "torso":
+			pass
+		elif part in ["head", "arm_l", "arm_r"]:
+			node.position -= torso.position
+			torso.add_child(node)
+		else:
+			add_child(node)
+		parts[node.name] = node
+	return true
+
+
+## {part: {"pivot": Vector3, "path"?: String}} from a model's sidecar, or {} if it has
+## no parts or a listed file is missing.
+static func model_parts_info(vox_path: String) -> Dictionary:
+	if vox_path == "":
+		return {}
+	var side: String = vox_path.get_basename() + ".json"
+	if not FileAccess.file_exists(side):
+		return {}
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(side))
+	if not (data is Dictionary) or not ((data as Dictionary).get("parts") is Dictionary):
+		return {}
+	var out: Dictionary = {}
+	var listed: Dictionary = data["parts"]
+	for part: String in listed:
+		var e: Variant = listed[part]
+		if not (e is Dictionary) or not PART_NODES.has(part):
+			continue
+		var piv: Variant = (e as Dictionary).get("pivot", [])
+		if not (piv is Array) or (piv as Array).size() != 3:
+			return {}
+		var entry: Dictionary = {"pivot": Vector3(float(piv[0]), float(piv[1]), float(piv[2]))}
+		var file: String = String((e as Dictionary).get("file", ""))
+		if file != "":
+			# Only files beside the model: no climbing out of its folder.
+			if file.contains(".."):
+				return {}
+			var path: String = vox_path.get_base_dir().path_join(file)
+			if not FileAccess.file_exists(path):
+				return {}
+			entry["path"] = path
+		elif part != "head":
+			return {}
+		out[part] = entry
+	return out
 
 
 ## A model can come with a finer head in its own file (the converter makes one so faces

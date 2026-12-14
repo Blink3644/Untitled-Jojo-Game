@@ -1,0 +1,591 @@
+class_name VoxelParts
+extends RefCounted
+## Splits a standing voxel character into rigid parts for animation: torso, head, arm_l,
+## arm_r, leg_l, leg_r (the same six the M1b tech test animated), each with a pivot at
+## its joint. Left and right are the character's own (its left is MagicaVoxel +Y, which
+## is game -X once the model faces -Z).
+##
+## It works from the voxels alone, so it needs no skeleton:
+## - arms: going down slice by slice from the chest, an arm is the piece beside the torso
+##   that has come loose from it (the armpit). Above the armpit, the arm keeps what lies
+##   outside its inner edge (the shoulder). Below, it follows its own piece down to the
+##   hand; where it touches the body or a coat it keeps what lies under its outline.
+## - legs: everything below the crotch, split down the middle line. The crotch is where
+##   the legs come apart, within limits (touching thighs and long coats close the gap
+##   too low). A long coat's skirt splits with the legs, like a coat in a stride.
+## - head: everything from the head cut up (the converter's fine head, when there is one).
+## - torso: the rest.
+##
+## Joints: a rigid limb that swings leaves a hole where it met the torso. Each limb also
+## takes a copy of the model's hidden inside voxels within a ball around its pivot. A ball
+## turned about its centre stays where it was, so the joint stays filled. Hidden voxels
+## are never seen at rest, so the copies don't show.
+
+const VoxWriterScript := preload("res://scripts/art/vox_writer.gd")
+
+const PART_NAMES: PackedStringArray = ["torso", "head", "arm_l", "arm_r", "leg_l", "leg_r"]
+const TORSO: int = 1
+const HEAD: int = 2
+const ARM_L: int = 3
+const ARM_R: int = 4
+const LEG_L: int = 5
+const LEG_R: int = 6
+
+## Arms are looked for between these shares of the height (armpit low enough, hand high
+## enough).
+const ARM_TOP: float = 0.84
+const ARM_BOTTOM: float = 0.25
+## Where the head starts when there is no fine head (share of height).
+const HEAD_CUT: float = 0.86
+## The crotch is where the legs come apart, kept within these shares of the height:
+## thighs that touch, or a long coat, close the gap lower down than the real crotch.
+const CROTCH_MIN: float = 0.42
+const CROTCH_MAX: float = 0.52
+## The hip joints sit this share of the height above the crotch.
+const HIP_ABOVE_CROTCH: float = 0.03
+## Longest an arm can be from the top of the shoulder to the fingertips (share of the
+## height). Where the arm touches the body or a coat, it is followed down to here.
+const ARM_LENGTH: float = 0.42
+
+
+## Writes model["parts"] (see GlbVoxelizer.add_parts) beside out_path as
+## <name>_parts/<part>.vox, each in the body's grid so it lines up with the body at
+## rest, after clearing old part files. Returns the sidecar's "parts" entry
+## ({part: {"file"?, "pivot": [x, y, z] metres}}), {} when the model has no parts, or
+## {"error": message}.
+static func write_parts(out_path: String, model: Dictionary, voxel_size: float) -> Dictionary:
+	var dir: String = out_path.get_basename() + "_parts"
+	if DirAccess.dir_exists_absolute(dir):
+		for old: String in DirAccess.get_files_at(dir):
+			if old.get_extension() == "vox":
+				DirAccess.remove_absolute(dir.path_join(old))
+	if not model.has("parts"):
+		if DirAccess.dir_exists_absolute(dir):
+			DirAccess.remove_absolute(dir)
+		return {}
+	DirAccess.make_dir_recursive_absolute(dir)
+	var out: Dictionary = {}
+	var parts: Dictionary = model["parts"]
+	for name: String in parts:
+		var part: Dictionary = parts[name]
+		var piv: Vector3 = (part["pivot"] as Vector3) * voxel_size
+		var entry: Dictionary = {"pivot": [snappedf(piv.x, 0.0001), snappedf(piv.y, 0.0001), snappedf(piv.z, 0.0001)]}
+		if part.has("voxels"):
+			var err: Error = VoxWriterScript.write_vox(dir.path_join(name + ".vox"), {"size": model["size"], "voxels": part["voxels"], "palette": model["palette"]})
+			if err != OK:
+				return {"error": "could not write part %s (error %d)" % [name, err]}
+			entry["file"] = dir.get_file().path_join(name + ".vox")
+		out[name] = entry
+	return out
+
+
+## model: {"size", "voxels"} (the body; voxels at or above head_cut belong to the head).
+## head_cut: first z of the head (-1 = HEAD_CUT of the height).
+## Returns {"parts": {name: PackedByteArray of x, y, z, colour}, "pivots": {name:
+## Vector3 in voxel units, MagicaVoxel axes}, "notes": PackedStringArray}. A part that
+## could not be found (arms held against the body) is left out and lands in the torso.
+static func split(model: Dictionary, head_cut: int = -1) -> Dictionary:
+	var size: Vector3i = model["size"]
+	var voxels: PackedByteArray = model["voxels"]
+	var h: int = size.z
+	if head_cut < 0:
+		head_cut = int(h * HEAD_CUT)
+	var sxy: int = size.x * size.y
+	var grid := PackedByteArray()
+	grid.resize(sxy * size.z)
+	for v: int in voxels.size() / 4:
+		grid[voxels[v * 4] + size.x * voxels[v * 4 + 1] + sxy * voxels[v * 4 + 2]] = voxels[v * 4 + 3]
+	var label := PackedByteArray()
+	label.resize(grid.size())
+	var notes := PackedStringArray()
+	var pivots: Dictionary = {}
+
+	var mid_y: float = _mid_line(grid, size, int(h * 0.6), int(h * 0.72))
+	var mid_x: float = _mid_x(grid, size, int(h * 0.6), int(h * 0.72))
+
+	# Head.
+	for z: int in range(head_cut, size.z):
+		for i: int in range(z * sxy, (z + 1) * sxy):
+			if grid[i] != 0:
+				label[i] = HEAD
+	var neck: PackedVector2Array = []
+	for z: int in range(maxi(head_cut - 3, 0), head_cut):
+		for c: Vector2i in _cells(grid, size, z):
+			neck.append(Vector2(c))
+	if not neck.is_empty():
+		var nc: Vector2 = _mean2(neck)
+		pivots["head"] = Vector3(nc.x + 0.5, nc.y + 0.5, head_cut - h * 0.03)
+
+	# Arms.
+	var arm_radius: Dictionary = {}
+	# Find both armpits first. An arm held against the body on one side comes loose
+	# lower down than the other: bodies are near enough mirror images, so that side
+	# uses the other's armpit height and inner edge.
+	var pits: Dictionary = {}
+	for side: int in [1, -1]:
+		pits[side] = _armpit(grid, size, label, side, mid_y, head_cut)
+	if not (pits[1] as Dictionary).is_empty() and not (pits[-1] as Dictionary).is_empty():
+		var a: Dictionary = pits[1]
+		var b: Dictionary = pits[-1]
+		if absi(int(a["z"]) - int(b["z"])) > int(h * 0.04):
+			var high: int = 1 if int(a["z"]) > int(b["z"]) else -1
+			var low: int = -high
+			var hz: int = int(pits[high]["z"])
+			var inner: float = float(pits[high]["inner"])
+			var cells: Array[Vector2i] = []
+			for c: Vector2i in _cells(grid, size, hz, label, 0):
+				if (c.y + 0.5 - mid_y) * low >= inner:
+					cells.append(c)
+			if cells.size() >= 4:
+				pits[low] = {"z": hz, "cells": cells, "inner": inner, "mirror_of": high}
+				notes.append("the %s arm touches the body below the shoulder: its armpit mirrors the other side's" % ("left" if low > 0 else "right"))
+	# The mirrored side goes second and borrows the other arm's line, mirrored.
+	var order: Array[int] = [1, -1]
+	if (pits[1] as Dictionary).has("mirror_of"):
+		order = [-1, 1]
+	var axes: Dictionary = {}
+	for side: int in order:
+		var part: int = ARM_L if side > 0 else ARM_R
+		var pit: Dictionary = pits[side]
+		if pit.has("mirror_of") and axes.has(-side):
+			var ax: Array = axes[-side]
+			var a0: Vector2 = ax[0]
+			var a1: Vector2 = ax[1]
+			pit["axis"] = [Vector2(a0.x, 2.0 * mid_y - 1.0 - a0.y), Vector2(a1.x, -a1.y)]
+		var found: Dictionary = {} if pit.is_empty() else _find_arm(grid, size, label, side, mid_y, head_cut, part, pit)
+		if found.has("axis"):
+			axes[side] = found["axis"]
+		if found.is_empty():
+			notes.append("no %s arm found apart from the body: it stays with the torso" % ("left" if side > 0 else "right"))
+			continue
+		pivots[PART_NAMES[part - 1]] = found["pivot"]
+		arm_radius[part] = found["radius"]
+
+	# Legs.
+	var legs: Dictionary = _find_legs(grid, size, label, mid_y)
+	if legs.is_empty():
+		notes.append("the legs never come apart: they stay with the torso")
+	else:
+		pivots["leg_l"] = legs["pivot_l"]
+		pivots["leg_r"] = legs["pivot_r"]
+		notes.append("crotch at z %d (legs come apart below z %d)" % [int(legs["crotch"]), int(legs["join"])])
+
+	# Torso: the rest. Its pivot sits between the hips (or at the hip height).
+	for i: int in grid.size():
+		if grid[i] != 0 and label[i] == 0:
+			label[i] = TORSO
+	_adopt_strays(grid, size, label)
+	var hip_z: float = float(legs.get("hip_z", h * (CROTCH_MIN + HIP_ABOVE_CROTCH)))
+	pivots["torso"] = Vector3(mid_x, mid_y, hip_z)
+
+	var parts: Dictionary = {}
+	for name: String in PART_NAMES:
+		parts[name] = PackedByteArray()
+	for z: int in size.z:
+		for y: int in size.y:
+			for x: int in size.x:
+				var i: int = x + size.x * y + sxy * z
+				if grid[i] != 0:
+					var key: String = PART_NAMES[label[i] - 1]
+					var list: PackedByteArray = parts[key]  # packed arrays are values: store back
+					list.append_array([x, y, z, grid[i]])
+					parts[key] = list
+
+	# Joint balls: hidden voxels of other parts near each limb's pivot.
+	for part: int in [ARM_L, ARM_R, LEG_L, LEG_R]:
+		var name: String = PART_NAMES[part - 1]
+		if not pivots.has(name):
+			continue
+		var r: float = float(arm_radius.get(part, legs.get("radius", 0.0)))
+		if r <= 0.0:
+			continue
+		var list: PackedByteArray = parts[name]
+		list.append_array(_ball(grid, size, label, part, pivots[name], r))
+		parts[name] = list
+	return {"parts": parts, "pivots": pivots, "notes": notes}
+
+
+## Median Y of the voxels in a band of slices (the body's middle line).
+static func _mid_line(grid: PackedByteArray, size: Vector3i, z0: int, z1: int) -> float:
+	var lo: int = size.y
+	var hi: int = -1
+	var ys := PackedFloat32Array()
+	for z: int in range(z0, z1):
+		for c: Vector2i in _cells(grid, size, z):
+			ys.append(c.y + 0.5)
+			lo = mini(lo, c.y)
+			hi = maxi(hi, c.y)
+	if ys.is_empty():
+		return size.y * 0.5
+	# Arms hang on both sides, so the middle of the extent is the body's middle.
+	return (lo + hi + 1) * 0.5
+
+
+static func _mid_x(grid: PackedByteArray, size: Vector3i, z0: int, z1: int) -> float:
+	var xs := PackedFloat32Array()
+	for z: int in range(z0, z1):
+		for c: Vector2i in _cells(grid, size, z):
+			xs.append(c.x + 0.5)
+	if xs.is_empty():
+		return size.x * 0.5
+	xs.sort()
+	return xs[xs.size() / 2]
+
+
+## Filled cells of slice z as (x, y).
+static func _cells(grid: PackedByteArray, size: Vector3i, z: int, label: PackedByteArray = PackedByteArray(), only: int = -1) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	var base: int = z * size.x * size.y
+	for y: int in size.y:
+		for x: int in size.x:
+			var i: int = base + x + size.x * y
+			if grid[i] != 0 and (only < 0 or label[i] == only):
+				out.append(Vector2i(x, y))
+	return out
+
+
+## Pieces of slice z (cells touching along an edge or corner), skipping labelled cells.
+## Each piece: {"cells": Array[Vector2i], "lo": Vector2i, "hi": Vector2i, "c": Vector2}.
+static func _slice_pieces(grid: PackedByteArray, size: Vector3i, z: int, label: PackedByteArray) -> Array:
+	var base: int = z * size.x * size.y
+	var seen := PackedByteArray()
+	seen.resize(size.x * size.y)
+	var pieces: Array = []
+	for y0: int in size.y:
+		for x0: int in size.x:
+			var i0: int = x0 + size.x * y0
+			if seen[i0] != 0 or grid[base + i0] == 0 or label[base + i0] != 0:
+				continue
+			seen[i0] = 1
+			var cells: Array[Vector2i] = [Vector2i(x0, y0)]
+			var head: int = 0
+			while head < cells.size():
+				var c: Vector2i = cells[head]
+				head += 1
+				for dy: int in range(-1, 2):
+					for dx: int in range(-1, 2):
+						var n := Vector2i(c.x + dx, c.y + dy)
+						if n.x < 0 or n.y < 0 or n.x >= size.x or n.y >= size.y:
+							continue
+						var j: int = n.x + size.x * n.y
+						if seen[j] == 0 and grid[base + j] != 0 and label[base + j] == 0:
+							seen[j] = 1
+							cells.append(n)
+			var lo := Vector2i(size.x, size.y)
+			var hi := Vector2i(-1, -1)
+			var sum := Vector2.ZERO
+			for c: Vector2i in cells:
+				lo = Vector2i(mini(lo.x, c.x), mini(lo.y, c.y))
+				hi = Vector2i(maxi(hi.x, c.x), maxi(hi.y, c.y))
+				sum += Vector2(c)
+			pieces.append({"cells": cells, "lo": lo, "hi": hi, "c": sum / cells.size()})
+	return pieces
+
+
+static func _mean2(pts: PackedVector2Array) -> Vector2:
+	var s := Vector2.ZERO
+	for p: Vector2 in pts:
+		s += p
+	return s / maxi(pts.size(), 1)
+
+
+## Labels one arm and returns {"pivot", "radius"}, or {} if none comes loose.
+## The armpit: the highest slice where a piece on this side is loose from the piece the
+## middle line runs through, and stays loose for a while below. Returns {"z", "cells",
+## "inner" (the arm's inner edge, as distance from the middle line)} or {}.
+static func _armpit(grid: PackedByteArray, size: Vector3i, label: PackedByteArray, side: int, mid_y: float, head_cut: int) -> Dictionary:
+	var h: int = size.z
+	var top: int = mini(int(h * ARM_TOP), head_cut - 1)
+	var bottom: int = int(h * ARM_BOTTOM)
+	for z: int in range(top, bottom, -1):
+		var arm: Array[Vector2i] = _loose_side_piece(grid, size, z, label, side, mid_y)
+		if arm.size() < 4:
+			continue
+		# Must carry on downwards (not a shoulder pad's edge or a strand of hair).
+		var ok: bool = true
+		for k: int in range(1, int(h * 0.06)):
+			if _loose_side_piece(grid, size, z - k, label, side, mid_y).size() < 4:
+				ok = false
+				break
+		if ok:
+			var inner: float = INF
+			for c: Vector2i in arm:
+				inner = minf(inner, (c.y + 0.5 - mid_y) * side)
+			return {"z": z, "cells": arm, "inner": inner}
+	return {}
+
+
+## Labels one arm from its armpit (see _armpit) and returns {"pivot", "radius"}.
+static func _find_arm(grid: PackedByteArray, size: Vector3i, label: PackedByteArray, side: int, mid_y: float, head_cut: int, part: int, pit: Dictionary) -> Dictionary:
+	var h: int = size.z
+	var sxy: int = size.x * size.y
+	var armpit: int = pit["z"]
+	var prev: Array[Vector2i] = pit["cells"]
+	var inner: float = pit["inner"]
+	var lo_x: int = size.x
+	var hi_x: int = -1
+	for c: Vector2i in prev:
+		lo_x = mini(lo_x, c.x)
+		hi_x = maxi(hi_x, c.x)
+	var width: float = 0.0
+	var lo_y: int = size.y
+	var hi_y: int = -1
+	for c: Vector2i in prev:
+		lo_y = mini(lo_y, c.y)
+		hi_y = maxi(hi_y, c.y)
+	width = maxf(hi_y - lo_y + 1, hi_x - lo_x + 1)
+
+	# 2. Shoulder: above the armpit, whatever lies outside the inner edge.
+	var shoulder_top: int = mini(head_cut - 1, armpit + int(width * 1.5) + 2)
+	var arm_top: int = armpit
+	for z: int in range(armpit + 1, shoulder_top + 1):
+		var any: bool = false
+		for c: Vector2i in _cells(grid, size, z, label, 0):
+			if (c.y + 0.5 - mid_y) * side >= inner:
+				label[c.x + size.x * c.y + sxy * z] = part
+				any = true
+		if any:
+			arm_top = z
+	# 3. Down from the armpit: follow the arm's own piece. Where it meets the body or a
+	#    coat, carry on as a round limb: the cells within the arm's last free radius of a
+	#    line through its last free centres (it hangs at a slant), so the arm can't spread
+	#    into what it touches.
+	var z2: int = armpit
+	var last: Array[Vector2i] = prev
+	var centres: PackedVector2Array = []
+	var centre_z := PackedFloat32Array()
+	var radius: float = 0.0
+	var axis: Array = []  # [centre at z = 0, change per slice], once merged
+	var template: Array[Vector2i] = []
+	while z2 >= 0 and not last.is_empty():
+		var now: Array[Vector2i] = []
+		var near: Dictionary = {}
+		for c: Vector2i in last:
+			for dy: int in range(-1, 2):
+				for dx: int in range(-1, 2):
+					near[c + Vector2i(dx, dy)] = true
+		var merged: bool = not template.is_empty()
+		var touching: Array = []
+		if not merged:
+			for p: Dictionary in _slice_pieces(grid, size, z2, label):
+				var cells: Array[Vector2i] = p["cells"]
+				for c: Vector2i in cells:
+					if near.has(c):
+						touching.append(p)
+						break
+			for p: Dictionary in touching:
+				var crosses: bool = (p["lo"] as Vector2i).y <= mid_y and (p["hi"] as Vector2i).y >= mid_y
+				if crosses or (p["cells"] as Array).size() > last.size() * 3 + 12:
+					merged = true
+		if merged:
+			if template.is_empty():
+				template = last
+				axis = _fit_line(centres, centre_z, 10)
+				if centres.size() < 2 and pit.has("axis"):
+					axis = pit["axis"]
+				if axis.is_empty():
+					break
+				var c0: Vector2 = (axis[0] as Vector2) + (axis[1] as Vector2) * (z2 + 1)
+				for c: Vector2i in last:
+					radius = maxf(radius, Vector2(c).distance_to(c0))
+				radius += 1.0
+			if z2 < arm_top - h * ARM_LENGTH or axis.is_empty():
+				break
+			var at: Vector2 = (axis[0] as Vector2) + (axis[1] as Vector2) * z2
+			for c: Vector2i in _cells(grid, size, z2, label, 0):
+				if Vector2(c).distance_to(at) <= radius:
+					now.append(c)
+		else:
+			for p: Dictionary in touching:
+				now.append_array(p["cells"] as Array[Vector2i])
+			var sum := Vector2.ZERO
+			for c: Vector2i in now:
+				sum += Vector2(c)
+			if not now.is_empty():
+				centres.append(sum / now.size())
+				centre_z.append(z2)
+		for c: Vector2i in now:
+			label[c.x + size.x * c.y + sxy * z2] = part
+		last = now
+		z2 -= 1
+
+	# Pivot: the middle of the arm, one half-width below its top.
+	var pz: float = arm_top + 1.0 - width * 0.5
+	var band: PackedVector2Array = []
+	for z: int in range(maxi(int(pz) - 1, 0), mini(int(pz) + 2, size.z)):
+		for c: Vector2i in _cells(grid, size, z, label, part):
+			band.append(Vector2(c))
+	var m: Vector2 = _mean2(band) if not band.is_empty() else Vector2((lo_x + hi_x) * 0.5, mid_y + side * (inner + width * 0.5))
+	return {"pivot": Vector3(m.x + 0.5, m.y + 0.5, pz), "radius": width * 0.55, "axis": _fit_line(centres, centre_z, 12)}
+
+
+## Least-squares line through the last n points: [value at z = 0, change per unit z],
+## or [] with fewer than two points.
+static func _fit_line(pts: PackedVector2Array, zs: PackedFloat32Array, n: int) -> Array:
+	var k: int = mini(n, pts.size())
+	if k < 2:
+		return [] if k == 0 else [pts[pts.size() - 1], Vector2.ZERO]
+	var mz: float = 0.0
+	var mp := Vector2.ZERO
+	for i: int in range(pts.size() - k, pts.size()):
+		mz += zs[i]
+		mp += pts[i]
+	mz /= k
+	mp /= k
+	var szz: float = 0.0
+	var szp := Vector2.ZERO
+	for i: int in range(pts.size() - k, pts.size()):
+		szz += (zs[i] - mz) * (zs[i] - mz)
+		szp += (pts[i] - mp) * (zs[i] - mz)
+	var slope: Vector2 = szp / szz if szz > 0.0 else Vector2.ZERO
+	return [mp - slope * mz, slope]
+
+
+## The biggest piece of slice z that lies wholly on one side of the middle line and is
+## not the piece the middle line runs through.
+static func _loose_side_piece(grid: PackedByteArray, size: Vector3i, z: int, label: PackedByteArray, side: int, mid_y: float) -> Array[Vector2i]:
+	var best: Array[Vector2i] = []
+	for p: Dictionary in _slice_pieces(grid, size, z, label):
+		var lo: Vector2i = p["lo"]
+		var hi: Vector2i = p["hi"]
+		var on_side: bool = (lo.y + 0.5 - mid_y) * side > 0.0 and (hi.y + 0.5 - mid_y) * side > 0.0
+		var cells: Array[Vector2i] = p["cells"]
+		if on_side and cells.size() > best.size():
+			best = cells
+	return best
+
+
+## Labels both legs. Returns {"pivot_l", "pivot_r", "hip_z", "radius", "join", "crotch"} or {}.
+static func _find_legs(grid: PackedByteArray, size: Vector3i, label: PackedByteArray, mid_y: float) -> Dictionary:
+	var h: int = size.z
+	var sxy: int = size.x * size.y
+	# Going down from the waist: the first slice with nothing across the middle line is
+	# the gap between the legs; the join is just above it. (Feet that touch lower down
+	# don't count.)
+	var join: int = -1
+	for z: int in range(int(h * 0.65), 0, -1):
+		var crossed: bool = false
+		for p: Dictionary in _slice_pieces(grid, size, z, label):
+			if _crosses(p, mid_y):
+				crossed = true
+				break
+		if not crossed:
+			join = z + 1
+			break
+	if join < 0:
+		join = int(h * CROTCH_MIN)
+	var crotch: int = clampi(join, int(h * CROTCH_MIN), int(h * CROTCH_MAX))
+	var hip_z: float = crotch + h * HIP_ABOVE_CROTCH
+	var sums: Dictionary = {LEG_L: Vector2.ZERO, LEG_R: Vector2.ZERO}
+	var counts: Dictionary = {LEG_L: 0, LEG_R: 0}
+	var widest: float = 0.0
+	for z: int in range(0, crotch):
+		for p: Dictionary in _slice_pieces(grid, size, z, label):
+			var by_cell: bool = _crosses(p, mid_y)
+			var leg: int = LEG_L if (p["c"] as Vector2).y + 0.5 > mid_y else LEG_R
+			var cells: Array[Vector2i] = p["cells"]
+			for c: Vector2i in cells:
+				if by_cell:
+					leg = LEG_L if c.y + 0.5 > mid_y else LEG_R
+				label[c.x + size.x * c.y + sxy * z] = leg
+				if z >= crotch - 3:
+					sums[leg] += Vector2(c)
+					counts[leg] += 1
+	if int(counts[LEG_L]) == 0 or int(counts[LEG_R]) == 0:
+		return {}
+	var ml: Vector2 = sums[LEG_L] / float(counts[LEG_L])
+	var mr: Vector2 = sums[LEG_R] / float(counts[LEG_R])
+	# Hip pivots sit over the middle of each thigh top; the joint ball spans the thigh.
+	widest = maxf(absf(ml.y - mr.y), 2.0)
+	return {
+		"pivot_l": Vector3(ml.x + 0.5, ml.y + 0.5, hip_z), "pivot_r": Vector3(mr.x + 0.5, mr.y + 0.5, hip_z),
+		"hip_z": hip_z, "radius": widest * 0.5, "join": join, "crotch": crotch,
+	}
+
+
+## A part must be one piece, or bits of it are left hanging in the air when the limb
+## next to it swings (a cuff edge labelled torso, a strip of coat labelled arm). Every
+## piece of a part except its biggest goes to the part it touches most.
+static func _adopt_strays(grid: PackedByteArray, size: Vector3i, label: PackedByteArray) -> void:
+	var seen := PackedByteArray()
+	seen.resize(grid.size())
+	for part: int in [TORSO, ARM_L, ARM_R, LEG_L, LEG_R]:
+		var pieces: Array = []
+		for i0: int in grid.size():
+			if label[i0] != part or seen[i0] != 0:
+				continue
+			seen[i0] = 1
+			var piece := PackedInt32Array([i0])
+			var head: int = 0
+			while head < piece.size():
+				var i: int = piece[head]
+				head += 1
+				for j: int in _around(i, size):
+					if label[j] == part and seen[j] == 0:
+						seen[j] = 1
+						piece.append(j)
+			pieces.append(piece)
+		if pieces.size() < 2:
+			continue
+		pieces.sort_custom(func(a: PackedInt32Array, b: PackedInt32Array) -> bool: return a.size() > b.size())
+		for k: int in range(1, pieces.size()):
+			var piece: PackedInt32Array = pieces[k]
+			var votes: Dictionary = {}
+			for i: int in piece:
+				for j: int in _around(i, size):
+					var l: int = label[j]
+					if l != 0 and l != part and l != HEAD:
+						votes[l] = int(votes.get(l, 0)) + 1
+			var best: int = 0
+			for l: int in votes:
+				if best == 0 or int(votes[l]) > int(votes[best]):
+					best = l
+			if best != 0:
+				for i: int in piece:
+					label[i] = best
+					seen[i] = 0
+
+
+## The up to 26 cells around cell i.
+static func _around(i: int, size: Vector3i) -> PackedInt32Array:
+	var sxy: int = size.x * size.y
+	var x: int = i % size.x
+	var y: int = (i / size.x) % size.y
+	var z: int = i / sxy
+	var out := PackedInt32Array()
+	for dz: int in range(-1, 2):
+		if z + dz < 0 or z + dz >= size.z:
+			continue
+		for dy: int in range(-1, 2):
+			if y + dy < 0 or y + dy >= size.y:
+				continue
+			for dx: int in range(-1, 2):
+				if (dx == 0 and dy == 0 and dz == 0) or x + dx < 0 or x + dx >= size.x:
+					continue
+				out.append(i + dx + size.x * dy + sxy * dz)
+	return out
+
+
+static func _crosses(p: Dictionary, mid_y: float) -> bool:
+	return (p["lo"] as Vector2i).y + 0.5 < mid_y - 0.5 and (p["hi"] as Vector2i).y + 0.5 > mid_y + 0.5
+
+
+## Hidden voxels (model on all six faces) not in `part`, within r of pivot, as x, y, z,
+## colour bytes.
+static func _ball(grid: PackedByteArray, size: Vector3i, label: PackedByteArray, part: int, pivot: Vector3, r: float) -> PackedByteArray:
+	var out := PackedByteArray()
+	var sxy: int = size.x * size.y
+	var lo := Vector3i(maxi(int(pivot.x - r), 1), maxi(int(pivot.y - r), 1), maxi(int(pivot.z - r), 1))
+	var hi := Vector3i(mini(int(pivot.x + r), size.x - 2), mini(int(pivot.y + r), size.y - 2), mini(int(pivot.z + r), size.z - 2))
+	for z: int in range(lo.z, hi.z + 1):
+		for y: int in range(lo.y, hi.y + 1):
+			for x: int in range(lo.x, hi.x + 1):
+				var i: int = x + size.x * y + sxy * z
+				if grid[i] == 0 or label[i] == part or label[i] == HEAD:
+					continue
+				if Vector3(x + 0.5, y + 0.5, z + 0.5).distance_to(pivot) > r:
+					continue
+				if grid[i - 1] == 0 or grid[i + 1] == 0 or grid[i - size.x] == 0 or grid[i + size.x] == 0 or grid[i - sxy] == 0 or grid[i + sxy] == 0:
+					continue
+				out.append_array([x, y, z, grid[i]])
+	return out

@@ -15,6 +15,7 @@ extends RefCounted
 
 const ArtPaletteScript := preload("res://scripts/art/art_palette.gd")
 const VoxWriterScript := preload("res://scripts/art/vox_writer.gd")
+const VoxelPartsScript := preload("res://scripts/art/voxel_parts.gd")
 
 const DEFAULTS: Dictionary = {
 	"height": 128,  ## voxels from feet to crown. 128 keeps detail (Elijah's pick); 64 matches the original art direction
@@ -33,6 +34,7 @@ const DEFAULTS: Dictionary = {
 	"shades": true,  ## fold lit and shaded versions of one colour into one flat colour (the game's toon shader does the shading)
 	"despeckle": 2,  ## recolour patches of this many voxels or fewer that match nothing around them (0 = off)
 	"fine_head": true,  ## also make the head at twice the detail, as a separate file (see split_head)
+	"parts": true,  ## also split the body into rigid limb parts for animation (VoxelParts)
 	"prop": false,  ## an object, not a character: real-world size, no arm lowering, no head or face steps
 	"metres": 0.0,  ## props only: size of the longest side in metres (0 = trust the file's own units)
 }
@@ -70,7 +72,35 @@ static func convert_file(path: String, options: Dictionary = {}) -> Dictionary:
 	add_fine_head(result, tris, opts)
 	if result.has("head"):
 		result["stats"]["specks"] += _drop_specks(result["head"], SPECK_MAX)
+	if bool(opts["parts"]) and not bool(opts["prop"]):
+		add_parts(result)
 	return result
+
+
+## Splits the body into rigid parts for animation (VoxelParts) and stores them in
+## model["parts"]: {name: {"voxels", "pivot"}}, pivot in body voxels and game axes,
+## from the model's mesh origin (multiply by the voxel size). With a fine head, "head"
+## has no voxels of its own: model["head"] is it, and only its pivot is stored.
+static func add_parts(model: Dictionary) -> void:
+	var size: Vector3i = model["size"]
+	var cut: int = int(size.z * HEAD_CUT) if model.has("head") else -1
+	var split: Dictionary = VoxelPartsScript.split(model, cut)
+	var parts: Dictionary = {}
+	var centre := Vector3(size.x * 0.5, size.y * 0.5, 0.0)
+	for name: String in VoxelPartsScript.PART_NAMES:
+		var pivots: Dictionary = split["pivots"]
+		if not pivots.has(name):
+			continue
+		var p: Vector3 = (pivots[name] as Vector3) - centre
+		var entry: Dictionary = {"pivot": Vector3(-p.y, p.z, -p.x)}
+		if not (name == "head" and model.has("head")):
+			entry["voxels"] = split["parts"][name]
+		parts[name] = entry
+	model["parts"] = parts
+	var notes: PackedStringArray = model["stats"].get("notes", PackedStringArray())
+	for n: String in split["notes"]:
+		notes.append("parts: " + n)
+	model["stats"]["notes"] = notes
 
 
 ## Voxelizes again at twice the height and moves the head into model["head"] (split_head),
@@ -195,6 +225,7 @@ static func with_defaults(options: Dictionary) -> Dictionary:
 		# pieces from the floor (on a prop they are part of it).
 		opts["arms_down"] = 0.0
 		opts["fine_head"] = false
+		opts["parts"] = false
 	opts["_head_start"] = 2.0 if bool(opts["prop"]) else HEAD_START
 	return opts
 

@@ -30,6 +30,7 @@ extends SceneTree
 ##   --prop               an object, not a character (weapon, furniture, scenery): keeps its
 ##                        real size at the same voxel size as a 128-tall character, skips arm
 ##                        posing, the fine head and face marks, and saves to user://props/
+##   --no-parts           don't split the body into limb parts for animation (<name>_parts/)
 ##   --metres <m>         props: the real length of the longest side, when the file's units
 ##                        are off (some files are in centimetres or have no real scale)
 ##   --verbose            list each flat tone found and the palette colour it became,
@@ -41,6 +42,7 @@ extends SceneTree
 const Voxelizer := preload("res://scripts/art/glb_voxelizer.gd")
 const Writer := preload("res://scripts/art/vox_writer.gd")
 const Args := preload("res://tools/vox_args.gd")
+const PartsScript := preload("res://scripts/art/voxel_parts.gd")
 
 
 func _init() -> void:
@@ -98,6 +100,15 @@ func _init() -> void:
 		meta["head"] = {"file": head_path.get_file(), "voxel_size": snappedf(vsize * 0.5, 0.00001), "offset": [snappedf(off.x, 0.0001), snappedf(off.y, 0.0001), snappedf(off.z, 0.0001)]}
 	elif FileAccess.file_exists(head_path):
 		DirAccess.remove_absolute(head_path)
+	# Animation parts: <name>_parts/<part>.vox plus each part's pivot in the sidecar.
+	var pmeta: Dictionary = PartsScript.write_parts(out_path, model, vsize)
+	if pmeta.has("error"):
+		printerr(pmeta["error"])
+		quit(1)
+		return
+	if not pmeta.is_empty():
+		meta["parts"] = pmeta
+	var parts_dir: String = out_path.get_basename() + "_parts"
 	var credits: Dictionary = Voxelizer.read_credits(input)
 	if not credits.is_empty():
 		meta["credits"] = credits
@@ -117,6 +128,8 @@ func _init() -> void:
 	if model.has("head"):
 		var hs: Vector3i = model["head"]["size"]
 		print("  fine head: %s (%d x %d x %d voxels at %.4f m)" % [head_path.get_file(), hs.x, hs.y, hs.z, vsize * 0.5])
+	if model.has("parts"):
+		print("  animation parts: %s in %s/" % [", ".join(PackedStringArray((model["parts"] as Dictionary).keys())), parts_dir.get_file()])
 	if not credits.is_empty():
 		print("  credits (kept in %s): \"%s\" by %s, %s, %s" % [side.get_file(), credits.get("title", "?"), credits.get("author", "?"), credits.get("license", "?"), credits.get("source", "?")])
 	else:

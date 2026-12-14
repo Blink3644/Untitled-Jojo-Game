@@ -34,6 +34,7 @@ static func parse(args: PackedStringArray) -> Dictionary:
 					"--keep-shading": opts["shades"] = false
 					"--no-fine-head": opts["fine_head"] = false
 					"--prop": opts["prop"] = true
+					"--no-parts": opts["parts"] = false
 					"--allow-glow": opts["allow_glow"] = true
 					"-h", "--help": r["help"] = true
 					_:
