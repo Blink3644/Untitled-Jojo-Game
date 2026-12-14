@@ -43,6 +43,8 @@ func _ready() -> void:
 	net_debug = args.has("net-debug")
 	if args.has("name"):
 		local_name = NetCodec.sanitize_name(args["name"])
+	if CharacterPack.is_present():
+		print("[pack] using local character pack at %s" % CharacterPack.root())
 	if sim_latency_ms > 0:
 		print("[lobby] simulated latency: +%d ms per round trip (when set on both instances)" % sim_latency_ms)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
@@ -200,7 +202,7 @@ func _on_peer_disconnected(id: int) -> void:
 
 func _on_connection_failed() -> void:
 	leave()
-	join_failed.emit("Couldn't reach the host. Check the IP, and that the host is running.")
+	join_failed.emit("Couldn't reach the host. Check the IP, that they pressed Host, and that you're both signed in to Tailscale.")
 
 
 func _on_server_disconnected() -> void:

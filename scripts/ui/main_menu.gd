@@ -7,11 +7,28 @@ extends Control
 @onready var _host_button: Button = %HostButton
 @onready var _join_button: Button = %JoinButton
 @onready var _status_label: Label = %StatusLabel
+@onready var _host_ip_label: Label = %HostIpLabel
+@onready var _copy_ip_button: Button = %CopyIpButton
+
+var _settings: MenuSettings
+## The address friends should type to join this machine, or "" if none was found.
+var _share_ip: String = ""
+## Command-line --host/--join runs (tests, bots) don't overwrite the remembered name and address.
+var _auto_started: bool = false
 
 
 func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	_name_edit.text = Lobby.local_name
+	_settings = MenuSettings.load_from()
+	# A --name on the command line wins over the remembered name.
+	var named_on_cmdline: bool = NetCodec.parse_user_args(OS.get_cmdline_user_args()).has("name")
+	_name_edit.text = _settings.player_name if not _settings.player_name.is_empty() and not named_on_cmdline else Lobby.local_name
+	_address_edit.text = _settings.last_address
+	_show_share_ip()
+	_copy_ip_button.pressed.connect(_on_copy_ip_pressed)
+	_address_edit.text_submitted.connect(func(_t: String) -> void:
+		if not _join_button.disabled:
+			_on_join_pressed())
 	_status_label.text = Lobby.last_message
 	_host_button.pressed.connect(_on_host_pressed)
 	_join_button.pressed.connect(_on_join_pressed)
@@ -19,6 +36,7 @@ func _ready() -> void:
 	if Lobby.auto_start_pending:
 		Lobby.auto_start_pending = false
 		var args: Dictionary[String, String] = NetCodec.parse_user_args(OS.get_cmdline_user_args())
+		_auto_started = args.has("host") or args.has("join")
 		if args.has("host"):
 			_on_host_pressed.call_deferred()
 		elif args.has("join"):
@@ -27,6 +45,7 @@ func _ready() -> void:
 
 
 func _on_host_pressed() -> void:
+	_remember()
 	var err: Error = Lobby.host_game(_name_edit.text)
 	if err != OK:
 		_status_label.text = "Couldn't host on port %d (%s). Is another copy already hosting?" % [Lobby.DEFAULT_PORT, error_string(err)]
@@ -35,8 +54,9 @@ func _on_host_pressed() -> void:
 func _on_join_pressed() -> void:
 	var address: String = _address_edit.text.strip_edges()
 	if address.is_empty():
-		_status_label.text = "Enter the host's IP address."
+		_status_label.text = "Enter your friend's IP address (they see it on their menu)."
 		return
+	_remember()
 	var err: Error = Lobby.join_game(_name_edit.text, address)
 	if err != OK:
 		_status_label.text = "Couldn't start joining (%s)." % error_string(err)
@@ -53,3 +73,32 @@ func _on_join_failed(reason: String) -> void:
 func _set_buttons_enabled(enabled: bool) -> void:
 	_host_button.disabled = not enabled
 	_join_button.disabled = not enabled
+
+
+func _show_share_ip() -> void:
+	var addresses: PackedStringArray = IP.get_local_addresses()
+	var tailscale: String = LocalAddresses.tailscale_ip(addresses)
+	var lan: String = LocalAddresses.lan_ip(addresses)
+	if not tailscale.is_empty():
+		_share_ip = tailscale
+		_host_ip_label.text = "Hosting? Friends join you at: %s" % tailscale
+	elif not lan.is_empty():
+		_share_ip = lan
+		_host_ip_label.text = "Tailscale isn't running. Friends on your Wi-Fi can join at: %s" % lan
+	else:
+		_share_ip = ""
+		_host_ip_label.text = "Tailscale isn't running, so friends can't reach you yet."
+	_copy_ip_button.visible = not _share_ip.is_empty()
+
+
+func _on_copy_ip_pressed() -> void:
+	DisplayServer.clipboard_set(_share_ip)
+	_status_label.text = "Copied %s. Send it to your friend, then press Host." % _share_ip
+
+
+func _remember() -> void:
+	if _auto_started:
+		return
+	_settings.player_name = NetCodec.sanitize_name(_name_edit.text)
+	_settings.last_address = _address_edit.text.strip_edges()
+	_settings.save_to()

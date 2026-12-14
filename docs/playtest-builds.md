@@ -1,0 +1,33 @@
+# Playtest builds
+
+A playtest build is a zip with `StandGame.exe` (the game, one file), `StandGame.console.exe` (same game with a log window), `HOW TO PLAY.txt` and `version.txt`. Friends unzip it and double-click the exe. No Godot, no git.
+
+## Make one
+
+**On Windows (Elijah's PC):** double-click `Build Playtest.bat` in the project folder. It finds Godot 4.8 (winget install, `godot` on PATH, or `$env:GODOT`), downloads the 4.8 export templates the first time (about 1.3 GB), runs the tests, exports, and opens `build\` with `StandGame-<commit>.zip` in it.
+
+**On Linux / in the cloud:** `tools/build_windows.sh --godot /path/to/Godot_v4.8-stable_linux.x86_64`. Install the templates first: unzip the `windows_*_x86_64*.exe` files and `version.txt` from the 4.8 `.tpz` into `~/.local/share/godot/export_templates/4.8.stable/`.
+
+Both scripts use the "Windows Desktop" preset in `export_presets.cfg` (committed; it holds no secrets). The pck is embedded in the exe. `docs/`, `tests/`, `tools/`, `build/` and `character_pack/` never go into the game.
+
+## Local character pack
+
+Canon-named models and names stay on Elijah's PC and are never committed. They ride along in the zip instead:
+
+- Put them in `character_pack/` at the project root (gitignored), or pass `-Pack C:\some\folder` / `--pack DIR`. `-NoPack` / `--no-pack` builds without it.
+- The layout mirrors `user://`: `character_pack/characters/<id>.vox`, `<id>.json`, `<id>_head.vox`, `<id>_parts/`. Add a `.gdignore` file inside `character_pack/` so the editor doesn't scan it (the build script strips it from the zip).
+- The build copies the folder next to the exe. At runtime `CharacterPack.resolve("characters/<id>.vox")` (`scripts/core/character_pack.gd`) returns the file's absolute path, or "" if the pack or file is missing. In the editor it always returns "", so the editor keeps reading `user://characters/`.
+- Still to do when the character model loader merges (PR 6): make `CharacterModel` try `CharacterPack.resolve()` before `user://` and `res://`. The log prints `[pack] using local character pack at ...` when a pack is found.
+
+## Menu
+
+- Shows your Tailscale IP (100.64.0.0/10) with a Copy button, or your LAN IP if Tailscale is off.
+- Remembers your name and the last IP you joined in `user://menu.cfg` (versioned). Command-line `--host` / `--join` runs don't overwrite it.
+- Enter in the IP box joins.
+
+## Gotchas
+
+- Windows SmartScreen warns about the unsigned exe: More info > Run anyway.
+- The host's first Host press triggers a Windows Firewall prompt. Allow both Private and Public, since Tailscale's adapter often counts as public.
+- Both players need the same build: the join handshake rejects a different protocol version.
+- Release builds don't flush stdout, so headless smoke tests should end with `--quit-after N` rather than `timeout` to see their logs.

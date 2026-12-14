@@ -15,6 +15,9 @@ func _initialize() -> void:
 	_test_sanitize_name()
 	_test_parse_user_args()
 	_test_tuning_resources_load()
+	_test_local_addresses()
+	_test_menu_settings_roundtrip()
+	_test_character_pack_paths()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures > 0 else 0)
 
@@ -65,3 +68,34 @@ func _test_tuning_resources_load() -> void:
 		_check(res != null, "loads " + path)
 	var movement: Resource = load("res://data/movement_tuning.tres")
 	_check(movement.get("sprint_speed") > movement.get("walk_speed"), "sprint is faster than walk")
+
+
+func _test_local_addresses() -> void:
+	var addrs := PackedStringArray(["127.0.0.1", "fe80::1", "192.168.1.20", "100.101.5.9"])
+	_check(LocalAddresses.tailscale_ip(addrs) == "100.101.5.9", "finds the Tailscale IP")
+	_check(LocalAddresses.lan_ip(addrs) == "192.168.1.20", "finds the LAN IP")
+	_check(LocalAddresses.tailscale_ip(PackedStringArray(["100.63.0.1", "100.128.0.1"])) == "", "100.x outside 100.64/10 isn't Tailscale")
+	_check(LocalAddresses.lan_ip(PackedStringArray(["172.32.0.1", "8.8.8.8", "1.2.3"])) == "", "ignores public and malformed addresses")
+	_check(LocalAddresses.lan_ip(PackedStringArray(["172.20.1.1"])) == "172.20.1.1", "172.16/12 counts as LAN")
+
+
+func _test_menu_settings_roundtrip() -> void:
+	var path: String = "user://test_menu.cfg"
+	var s := MenuSettings.new()
+	s.player_name = "Tester"
+	s.last_address = "100.64.0.7"
+	_check(s.save_to(path) == OK, "menu settings save")
+	var back: MenuSettings = MenuSettings.load_from(path)
+	_check(back.player_name == "Tester" and back.last_address == "100.64.0.7", "menu settings roundtrip")
+	var missing: MenuSettings = MenuSettings.load_from("user://does_not_exist.cfg")
+	_check(missing.player_name.is_empty() and missing.last_address.is_empty(), "missing settings give defaults")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+
+func _test_character_pack_paths() -> void:
+	_check(CharacterPack.is_safe_relative("characters/duelist_a.vox"), "pack accepts a plain relative path")
+	_check(not CharacterPack.is_safe_relative("../secrets.txt"), "pack rejects ..")
+	_check(not CharacterPack.is_safe_relative("characters\\..\\..\\x"), "pack rejects backslash ..")
+	_check(not CharacterPack.is_safe_relative("/etc/passwd"), "pack rejects absolute paths")
+	_check(not CharacterPack.is_safe_relative("C:/x.vox"), "pack rejects drive paths")
+	_check(CharacterPack.root().is_empty() or DirAccess.dir_exists_absolute(CharacterPack.root()), "pack root is empty or exists")
