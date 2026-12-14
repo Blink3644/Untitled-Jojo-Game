@@ -5,7 +5,7 @@ extends Node
 ## its zip, unpack it into <exe dir>/_update/, rename the running exe(s) to *.old.exe
 ## (Windows allows renaming a running exe, not overwriting it), copy the new files over,
 ## start the new exe and quit. The next launch deletes the *.old.exe files.
-## Only runs in exported builds that have a clean version.txt. Needs the repo to be public;
+## Only runs in builds that came from a release: their version.txt holds the release tag. Needs the repo to be public;
 ## for a private repo, put a GitHub token in user://update.cfg ([github] token="...").
 
 signal status_changed(text: String)
@@ -18,6 +18,7 @@ const UPDATE_DIR_NAME: String = "_update"
 const ZIP_PATH: String = "user://update_download.zip"
 const TOKEN_CONFIG: String = "user://update.cfg"
 const OLD_SUFFIX: String = ".old.exe"
+const STATE_PATH: String = "user://update_state.cfg"
 
 var busy: bool = false
 var _done: bool = false
@@ -28,12 +29,12 @@ func _ready() -> void:
 		_remove_old_exes()
 
 
-## True in an exported build with a real version (not the editor, not headless tests, not "-dirty").
+## True only in a build published as a release (version.txt = "playtest-..."), so local
+## and dev builds never get replaced by an older release.
 func can_update() -> bool:
 	if OS.has_feature("editor") or DisplayServer.get_name() == "headless":
 		return false
-	var v: String = CrashReporter.build_version()
-	return v != "dev" and not v.ends_with("-dirty")
+	return CrashReporter.build_version().begins_with(TAG_PREFIX)
 
 
 func is_done() -> bool:
@@ -59,8 +60,14 @@ func check_and_update() -> void:
 		_finish("")
 		return
 	var tag: String = release.get("tag_name", "")
-	if tag == TAG_PREFIX + CrashReporter.build_version():
+	if tag == CrashReporter.build_version():
 		_finish("")
+		return
+	# Loop guard: never install the same release twice in a row.
+	var state := ConfigFile.new()
+	state.load(STATE_PATH)
+	if str(state.get_value("update", "last_installed", "")) == tag:
+		_finish("Update %s didn't take (still running %s). Playing this version." % [tag, CrashReporter.build_version()])
 		return
 	var asset: Dictionary = pick_zip_asset(release)
 	if asset.is_empty():
@@ -78,8 +85,13 @@ func check_and_update() -> void:
 	if not err.is_empty():
 		_finish("Couldn't install the update (%s). Playing this version." % err)
 		return
+	state.set_value("update", "last_installed", tag)
+	state.save(STATE_PATH)
 	status_changed.emit("Restarting into %s..." % tag)
-	OS.create_process(OS.get_executable_path(), OS.get_cmdline_args())
+	var pid: int = OS.create_process(OS.get_executable_path(), OS.get_cmdline_args())
+	if pid <= 0:
+		_finish("Update installed, but the game couldn't restart itself. Close it and open StandGame.exe again.")
+		return
 	get_tree().quit()
 
 
@@ -136,18 +148,30 @@ func _install(zip_path: String, game_dir: String) -> String:
 		_remove_tree(staging)
 		return "the zip has no StandGame.exe"
 	# Running exes can be renamed but not overwritten.
+	var renamed: PackedStringArray = []
 	for exe: String in ["StandGame.exe", "StandGame.console.exe"]:
 		var live: String = game_dir.path_join(exe)
 		if FileAccess.file_exists(live):
 			var old: String = live.get_basename() + OLD_SUFFIX
 			DirAccess.remove_absolute(old)
 			if DirAccess.rename_absolute(live, old) != OK:
+				_restore_exes(renamed)
 				_remove_tree(staging)
 				return "can't replace %s" % exe
+			renamed.append(live)
 	var copy_err: String = _copy_tree(staging, game_dir)
 	_remove_tree(staging)
+	if not copy_err.is_empty():
+		_restore_exes(renamed)
 	print("[update] installed %d files" % wrote)
 	return copy_err
+
+
+## Puts the renamed *.old.exe files back after a failed install.
+func _restore_exes(live_paths: PackedStringArray) -> void:
+	for live: String in live_paths:
+		DirAccess.remove_absolute(live)
+		DirAccess.rename_absolute(live.get_basename() + OLD_SUFFIX, live)
 
 
 ## "StandGame/character_pack/x.vox" -> "character_pack/x.vox"; "StandGame/" -> "".
@@ -196,7 +220,7 @@ func _remove_old_exes() -> void:
 func _http_get(url: String, api: bool, download_path: String = "") -> Dictionary:
 	var http := HTTPRequest.new()
 	http.max_redirects = 8
-	http.timeout = 0.0 if not download_path.is_empty() else 20.0
+	http.timeout = 600.0 if not download_path.is_empty() else 20.0
 	if not download_path.is_empty():
 		http.download_file = download_path
 	add_child(http)

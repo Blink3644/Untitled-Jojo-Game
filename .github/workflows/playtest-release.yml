@@ -42,13 +42,17 @@ jobs:
           unzip -ojq templates.tpz templates/version.txt 'templates/windows_*_x86_64*.exe' -d "$HOME/.local/share/godot/export_templates/$TEMPLATE_DIR"
           rm templates.tpz
 
+      - name: Pick the release tag
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then echo "TAG=$GITHUB_REF_NAME" >> "$GITHUB_ENV"; else echo "TAG=playtest-${GITHUB_SHA::7}" >> "$GITHUB_ENV"; fi
+
       - name: Build
-        run: tools/build_windows.sh --godot ~/godot/Godot_v${GODOT_VERSION}_linux.x86_64 --no-pack
+        run: tools/build_windows.sh --godot ~/godot/Godot_v${GODOT_VERSION}_linux.x86_64 --no-pack --version "$TAG"
 
       - name: Publish prerelease
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           ZIP=$(ls build/StandGame-*.zip)
-          gh release create "$GITHUB_REF_NAME" "$ZIP" --prerelease --title "Playtest $GITHUB_REF_NAME" \
+          gh release create "$TAG" "$ZIP" --target "$GITHUB_SHA" --prerelease --title "Playtest $TAG" \
             --notes "Download the zip, right-click > Extract All, run StandGame.exe. HOW TO PLAY.txt inside covers Tailscale and the firewall prompt. Both players need the same build (compare version.txt)."

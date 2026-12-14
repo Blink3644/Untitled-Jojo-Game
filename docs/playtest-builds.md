@@ -19,15 +19,16 @@ The repo is private, so friends need to be added as collaborators (repo Settings
 
 ## Auto-update
 
-On launch an exported build asks GitHub for the newest `playtest-*` release (`autoload/updater.gd`). If its tag isn't `playtest-<this build's version.txt>`, it downloads the zip, unpacks it into `_update/` next to the exe, renames the running `StandGame.exe` / `StandGame.console.exe` to `*.old.exe` (Windows lets you rename a running exe but not overwrite it), copies the new files over, starts the new exe and quits. The next launch deletes the `.old.exe` files. Files the zip doesn't contain, like a pack the friend already had, are left alone.
+On launch an exported build asks GitHub for the newest `playtest-*` release (`autoload/updater.gd`). If its tag differs from this build's `version.txt`, it downloads the zip, unpacks it into `_update/` next to the exe, renames the running `StandGame.exe` / `StandGame.console.exe` to `*.old.exe` (Windows lets you rename a running exe but not overwrite it), copies the new files over, starts the new exe and quits. The next launch deletes the `.old.exe` files. Files the zip doesn't contain, like a pack the friend already had, are left alone.
 
 - Works without login only while the repo is public. A private repo needs a GitHub token in `user://update.cfg` (`[github]` then `token="..."`).
-- Skipped in the editor, in headless runs, for `-dirty` builds, and for `--host`/`--join` command-line runs.
+- Only builds made for a release update themselves: `-Release` and the Action write the release tag into `version.txt`. Local builds write the commit and never update, so they can't be replaced by an older release. Skipped in the editor, headless and `--host`/`--join` runs.
+- The same tag is never installed twice in a row (`user://update_state.cfg`). On a failed copy the old exes are restored.
 - If the last run crashed, the crash-report question comes first, because updating restarts the game.
 
 ## Crash reports
 
-`autoload/crash_reporter.gd` writes `user://running.lock` at startup and deletes it on a clean exit. If the lock is still there on the next launch, the menu asks whether to send the previous run's log (Godot's newest rotated `user://logs/godot*.log`). Reports go to a Discord webhook when `crash_report.cfg` (`[report]` then `webhook_url="https://discord.com/api/webhooks/..."`) sits next to the exe. The build script copies it from the gitignored `crash_report.cfg` in the project folder. Without a webhook, Send opens a prefilled GitHub issue and copies the full log to the clipboard. `project.godot` sets `flush_stdout_on_print` so the log survives a hard crash.
+`autoload/crash_reporter.gd` writes `user://running.lock` at startup and deletes it on a clean exit. If the lock is still there on the next launch, the menu asks whether to send the previous run's log (Godot's newest rotated `user://logs/godot*.log`). Reports go to a Discord webhook when `crash_report.cfg` (`[report]` then `webhook_url="https://discord.com/api/webhooks/..."`) sits next to the exe. The build script copies it from the gitignored `crash_report.cfg` in the project folder. The webhook URL ends up in public release zips, so anyone could post to that channel. If it gets abused, delete the webhook in Discord and make a new one. Without a webhook, Send opens a prefilled GitHub issue and copies the full log to the clipboard. `project.godot` sets `flush_stdout_on_print` so the log survives a hard crash.
 
 ## Local character pack
 

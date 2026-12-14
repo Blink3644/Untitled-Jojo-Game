@@ -170,7 +170,10 @@ if (Test-Path -LiteralPath $crashCfg) {
 	Copy-Item -LiteralPath $crashCfg -Destination (Join-Path $out "crash_report.cfg")
 	Write-Host "== Crash reports go to the webhook in crash_report.cfg"
 }
-Set-Content -LiteralPath (Join-Path $out "version.txt") -Value $commit
+# Release builds carry their tag, which turns on auto-update; local builds carry the commit.
+$versionText = $commit
+if ($Release) { $versionText = "playtest-$commit" }
+Set-Content -LiteralPath (Join-Path $out "version.txt") -Value $versionText
 
 if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
 Compress-Archive -LiteralPath $out -DestinationPath $zipPath

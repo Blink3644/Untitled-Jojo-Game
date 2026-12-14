@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds a Windows playtest zip: build/StandGame-<commit>.zip
-# Usage: tools/build_windows.sh [--godot PATH] [--pack DIR] [--no-pack]
+# Usage: tools/build_windows.sh [--godot PATH] [--pack DIR] [--no-pack] [--version TAG]
+#   --version  release tag to write to version.txt (only for published releases; enables auto-update)
 #   --godot  Godot 4.8 binary (default: $GODOT, then "godot" on PATH)
 #   --pack   local character pack folder to bundle (default: ./character_pack if it exists)
 # Needs the 4.8 export templates installed (Editor > Manage Export Templates, or see docs/playtest-builds.md).
@@ -10,11 +11,13 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 GODOT="${GODOT:-godot}"
 PACK=""
 USE_PACK=1
+VERSION=""
 while [[ $# -gt 0 ]]; do
 	case "$1" in
 		--godot) GODOT="$2"; shift 2 ;;
 		--pack) PACK="$2"; shift 2 ;;
 		--no-pack) USE_PACK=0; shift ;;
+		--version) VERSION="$2"; shift 2 ;;
 		*) echo "Unknown option: $1" >&2; exit 2 ;;
 	esac
 done
@@ -49,7 +52,7 @@ fi
 cp "$ROOT/tools/playtest_readme.txt" "$OUT/HOW TO PLAY.txt"
 cp "$ROOT/tools/safe_mode.bat" "$OUT/Safe Mode.bat"
 if [[ -f "$ROOT/crash_report.cfg" ]]; then cp "$ROOT/crash_report.cfg" "$OUT/crash_report.cfg"; echo "== Crash reports go to the webhook in crash_report.cfg"; fi
-echo "$COMMIT" > "$OUT/version.txt"
+echo "${VERSION:-$COMMIT}" > "$OUT/version.txt"
 
 rm -f "$ZIP"
 ( cd "$ROOT/build" && if command -v zip >/dev/null; then zip -qr "$ZIP" StandGame; else python3 -c "import shutil,sys; shutil.make_archive(sys.argv[1][:-4], 'zip', '.', 'StandGame')" "$ZIP"; fi )
