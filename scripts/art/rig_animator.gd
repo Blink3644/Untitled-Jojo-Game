@@ -12,7 +12,7 @@ extends Node
 ## Use: add as a child, call setup_from_model(character_model) (or setup(rig) with
 ## your own nodes), then set_move_speed / set_guard / play_punch / ... All numbers come
 ## from `tuning` (res://data/animation/rig_animation_default.tres).
-## Art-side only for now: the player does not use it until M1 wants it.
+## The player drives it from its fight state (Player._animate).
 
 const DEFAULT_TUNING: String = "res://data/animation/rig_animation_default.tres"
 const FPS: float = 60.0
@@ -41,6 +41,10 @@ var _rig_root: Node3D = null
 var _punch_side: String = ""
 var _punch_heavy: bool = false
 var _punch_t: float = 0.0
+## Frame data of the punch in progress (from tuning, or given to play_move).
+var _p_startup: int = 0
+var _p_active: int = 0
+var _p_recovery: int = 0
 var _barrage: bool = false
 var _barrage_t: float = 0.0
 var _barrage_index: int = -1
@@ -97,10 +101,36 @@ func set_guard(on: bool) -> void:
 func play_punch(side: String, heavy: bool) -> bool:
 	if is_busy() or (side != "l" and side != "r"):
 		return false
+	var t: RigAnimationTuning = tuning
+	if heavy:
+		_start_punch(side, true, t.heavy_startup, t.heavy_active, t.heavy_recovery)
+	else:
+		_start_punch(side, false, t.jab_startup, t.jab_active, t.jab_recovery)
+	return true
+
+
+## Starts a punch with the given frame data at once, cutting off any punch or barrage
+## in progress (the fight code drives this, so the arm matches the move's real timing).
+func play_move(side: String, heavy: bool, startup: int, active: int, recovery: int) -> void:
+	if side != "l" and side != "r":
+		return
+	_barrage = false
+	_start_punch(side, heavy, maxi(startup, 1), maxi(active, 1), maxi(recovery, 1))
+
+
+## Drops any punch or barrage (for when the fighter is hit out of a move).
+func cancel_moves() -> void:
+	_punch_side = ""
+	_barrage = false
+
+
+func _start_punch(side: String, heavy: bool, startup: int, active: int, recovery: int) -> void:
 	_punch_side = side
 	_punch_heavy = heavy
 	_punch_t = 0.0
-	return true
+	_p_startup = startup
+	_p_active = active
+	_p_recovery = recovery
 
 
 func start_barrage() -> void:
@@ -284,19 +314,19 @@ func _base_pose() -> Dictionary:
 ## Lays the punch over the pose. Returns true when the pose should snap.
 func _apply_punch(pose: Dictionary) -> bool:
 	var t: RigAnimationTuning = tuning
-	var startup: int = t.heavy_startup if _punch_heavy else t.jab_startup
-	var active: int = t.heavy_active if _punch_heavy else t.jab_active
+	var startup: int = _p_startup
+	var active: int = _p_active
 	var out: Dictionary = _side(t.heavy_pose if _punch_heavy else t.jab_pose, _punch_side)
 	var chamber: Dictionary = _side(t.chamber_pose, _punch_side)
 	var f: float = _punch_t
-	var snap_start: float = float(startup - t.snap_frames)
+	var snap_start: float = float(maxi(startup - t.snap_frames, 0))
 	if f < snap_start:
 		# Anticipation: wind back into the chamber (smoothed, so it reads as a load-up).
 		_lay(pose, chamber, 1.0)
 		return false
 	if f < startup:
 		# The snap: chamber -> extension, ease-in (slow out of the chamber, fast to the hit).
-		var k: float = (f - snap_start) / float(t.snap_frames)
+		var k: float = (f - snap_start) / maxf(float(startup) - snap_start, 1.0)
 		_lay(pose, chamber, 1.0)
 		_lay(pose, out, k * k)
 		return true
@@ -351,10 +381,7 @@ func _apply_hit(pose: Dictionary) -> void:
 
 
 func _frames_total() -> int:
-	var t: RigAnimationTuning = tuning
-	if _punch_heavy:
-		return t.heavy_startup + t.heavy_active + t.heavy_recovery
-	return t.jab_startup + t.jab_active + t.jab_recovery
+	return _p_startup + _p_active + _p_recovery
 
 
 ## Blends `over` into `pose` by weight k (parts `over` leaves out are untouched).

@@ -7,6 +7,11 @@ extends Node3D
 
 var yaw: float = 0.0
 var pitch: float = 0.0
+## While set, the camera swings to look past the player at this target, and the mouse
+## only tilts it.
+var lock_target: Node3D = null
+
+var _shake: float = 0.0
 
 var _target: Node3D
 
@@ -34,7 +39,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var motion := event as InputEventMouseMotion
-		yaw -= motion.relative.x * tuning.mouse_sensitivity
+		if lock_target == null:
+			yaw -= motion.relative.x * tuning.mouse_sensitivity
 		pitch -= motion.relative.y * tuning.mouse_sensitivity
 	elif event.is_action_pressed(&"release_mouse"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -46,9 +52,23 @@ func _process(delta: float) -> void:
 	if _target == null:
 		return
 	var stick: Vector2 = Input.get_vector(&"look_left", &"look_right", &"look_up", &"look_down")
-	yaw -= stick.x * tuning.stick_sensitivity * delta
+	if lock_target != null and is_instance_valid(lock_target):
+		var to: Vector3 = lock_target.global_position - _target.global_position
+		if Vector2(to.x, to.z).length_squared() > 0.01:
+			yaw = lerp_angle(yaw, atan2(-to.x, -to.z), 1.0 - exp(-tuning.lock_turn_rate * delta))
+	else:
+		yaw -= stick.x * tuning.stick_sensitivity * delta
 	pitch -= stick.y * tuning.stick_sensitivity * delta
 	yaw = wrapf(yaw, -PI, PI)
 	pitch = clampf(pitch, deg_to_rad(tuning.pitch_min_deg), deg_to_rad(tuning.pitch_max_deg))
 	global_position = _target.global_position + Vector3.UP * tuning.height
 	rotation = Vector3(pitch, yaw, 0.0)
+	# Shake: a quick random nudge that dies away.
+	_shake = maxf(0.0, _shake - delta * tuning.shake_decay)
+	_camera.h_offset = randf_range(-1.0, 1.0) * _shake * 0.25
+	_camera.v_offset = randf_range(-1.0, 1.0) * _shake * 0.25
+
+
+## Shakes the camera (strength about 0.1 for a light hit, 0.3 for a heavy one).
+func shake(strength: float) -> void:
+	_shake = maxf(_shake, strength)

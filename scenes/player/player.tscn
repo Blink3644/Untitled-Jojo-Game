@@ -1,4 +1,4 @@
-[gd_scene load_steps=8 format=3]
+[gd_scene load_steps=10 format=3]
 
 [ext_resource type="Script" path="res://scenes/player/player.gd" id="1_player"]
 [ext_resource type="Resource" path="res://data/movement_tuning.tres" id="2_movement"]
@@ -6,6 +6,8 @@
 [ext_resource type="Script" path="res://scripts/camera/camera_rig.gd" id="4_rig"]
 [ext_resource type="Resource" path="res://data/camera_tuning.tres" id="5_camera"]
 [ext_resource type="Script" path="res://scripts/art/character_model.gd" id="6_model"]
+[ext_resource type="Resource" path="res://data/combat/combat_tuning.tres" id="7_combat"]
+[ext_resource type="Script" path="res://scripts/art/rig_animator.gd" id="8_anim"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_body"]
 radius = 0.4
@@ -20,6 +22,7 @@ collision_mask = 1
 script = ExtResource("1_player")
 movement = ExtResource("2_movement")
 net = ExtResource("3_net")
+combat = ExtResource("7_combat")
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.9, 0)
@@ -29,10 +32,14 @@ shape = SubResource("CapsuleShape3D_body")
 
 [node name="Body" type="MeshInstance3D" parent="Visual"]
 script = ExtResource("6_model")
+model_id = ""
 
 [node name="Nose" type="MeshInstance3D" parent="Visual"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.45, -0.4)
 mesh = SubResource("BoxMesh_nose")
+
+[node name="RigAnimator" type="Node" parent="Visual"]
+script = ExtResource("8_anim")
 
 [node name="NameLabel" type="Label3D" parent="Visual"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.2, 0)

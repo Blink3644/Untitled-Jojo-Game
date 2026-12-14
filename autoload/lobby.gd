@@ -6,7 +6,7 @@ signal players_changed
 signal pings_changed
 signal join_failed(reason: String)
 
-const PROTOCOL_VERSION: int = 2
+const PROTOCOL_VERSION: int = 3
 const DEFAULT_PORT: int = 7000
 ## M1 is a two-player duel: the host plus one client.
 const MAX_CLIENTS: int = 1
@@ -16,8 +16,12 @@ const MENU_SCENE: String = "res://scenes/main_menu.tscn"
 const ARENA_SCENE: String = "res://scenes/arena.tscn"
 
 var local_name: String = NetCodec.DEFAULT_NAME
+## Character model id this player picked on the menu ("" = the side's default).
+var local_character: String = ""
 ## peer id -> display name. Owned by the host and copied to clients.
 var players: Dictionary[int, String] = {}
+## peer id -> character model id. Owned by the host and copied to clients.
+var characters: Dictionary[int, String] = {}
 ## peer id -> round-trip time in ms, measured by the host.
 var pings: Dictionary[int, int] = {}
 ## Added delay on every outgoing message, in ms. Set it on both instances to get that much round trip.
@@ -43,6 +47,8 @@ func _ready() -> void:
 	net_debug = args.has("net-debug")
 	if args.has("name"):
 		local_name = NetCodec.sanitize_name(args["name"])
+	if args.has("character"):
+		local_character = NetCodec.sanitize_model_id(args["character"])
 	if CharacterPack.is_present():
 		print("[pack] using the local character pack next to the game")
 	if sim_latency_ms > 0:
@@ -76,6 +82,7 @@ func host_game(player_name: String) -> Error:
 		return err
 	multiplayer.multiplayer_peer = peer
 	players = {1: local_name}
+	characters = {1: local_character}
 	pings = {1: 0}
 	print("[lobby] hosting on port %d as %s" % [DEFAULT_PORT, local_name])
 	get_tree().change_scene_to_file(ARENA_SCENE)
@@ -98,6 +105,7 @@ func leave() -> void:
 		multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = null
 	players.clear()
+	characters.clear()
 	pings.clear()
 	_outbox.clear()
 
@@ -141,11 +149,11 @@ func _deliver(target: Variant, peer: int, method: StringName, args: Array) -> vo
 # --- Joining handshake -------------------------------------------------------
 
 func _on_connected_to_server() -> void:
-	send(self, 1, &"_register", [PROTOCOL_VERSION, local_name])
+	send(self, 1, &"_register", [PROTOCOL_VERSION, local_name, local_character])
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func _register(version: int, player_name: String) -> void:
+func _register(version: int, player_name: String, character: String = "") -> void:
 	if not multiplayer.is_server():
 		return
 	var sender: int = multiplayer.get_remote_sender_id()
@@ -156,15 +164,17 @@ func _register(version: int, player_name: String) -> void:
 	if players.has(sender):
 		return
 	players[sender] = NetCodec.sanitize_name(player_name)
+	characters[sender] = NetCodec.sanitize_model_id(character)
 	pings[sender] = 0
 	print("[lobby] %s joined (peer %d)" % [players[sender], sender])
-	send(self, sender, &"_accepted", [players])
+	send(self, sender, &"_accepted", [players, characters])
 	_broadcast_players()
 
 
 @rpc("authority", "call_remote", "reliable")
-func _accepted(player_list: Dictionary) -> void:
+func _accepted(player_list: Dictionary, character_list: Dictionary) -> void:
 	players.assign(player_list)
+	characters.assign(character_list)
 	players_changed.emit()
 	print("[lobby] joined as peer %d" % multiplayer.get_unique_id())
 	get_tree().change_scene_to_file(ARENA_SCENE)
@@ -176,15 +186,16 @@ func _rejected(reason: String) -> void:
 
 
 @rpc("authority", "call_remote", "reliable")
-func _sync_players(player_list: Dictionary) -> void:
+func _sync_players(player_list: Dictionary, character_list: Dictionary) -> void:
 	players.assign(player_list)
+	characters.assign(character_list)
 	players_changed.emit()
 
 
 func _broadcast_players() -> void:
 	for peer: int in players:
 		if peer != 1:
-			send(self, peer, &"_sync_players", [players])
+			send(self, peer, &"_sync_players", [players, characters])
 	players_changed.emit()
 
 
@@ -201,6 +212,7 @@ func _on_peer_disconnected(id: int) -> void:
 	if players.has(id):
 		print("[lobby] %s left (peer %d)" % [players[id], id])
 	players.erase(id)
+	characters.erase(id)
 	pings.erase(id)
 	_broadcast_players()
 	pings_changed.emit()

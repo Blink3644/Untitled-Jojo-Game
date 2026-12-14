@@ -11,3 +11,5 @@ pitch_max_deg = 30.0
 default_pitch_deg = -15.0
 distance = 4.5
 height = 1.6
+lock_turn_rate = 10.0
+shake_decay = 2.0

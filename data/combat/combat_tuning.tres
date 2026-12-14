@@ -1,0 +1,28 @@
+[gd_resource type="Resource" script_class="CombatTuning" load_steps=8 format=3]
+
+[ext_resource type="Script" path="res://scripts/combat/combat_tuning.gd" id="1"]
+[ext_resource type="Resource" path="res://data/combat/jab_1.tres" id="2"]
+[ext_resource type="Resource" path="res://data/combat/jab_2.tres" id="3"]
+[ext_resource type="Resource" path="res://data/combat/jab_3.tres" id="4"]
+[ext_resource type="Resource" path="res://data/combat/heavy.tres" id="5"]
+[ext_resource type="Resource" path="res://data/combat/barrage.tres" id="6"]
+[ext_resource type="Script" path="res://scripts/combat/move_data.gd" id="7"]
+
+[resource]
+script = ExtResource("1")
+max_hp = 100
+jabs = Array[ExtResource("7")]([ExtResource("2"), ExtResource("3"), ExtResource("4")])
+combo_cancel_frame = 8
+heavy = ExtResource("5")
+barrage = ExtResource("6")
+barrage_max_frames = 90
+barrage_cooldown = 120
+guard_move_scale = 0.4
+guard_angle_deg = 100.0
+guard_broken_frames = 45
+dash_speed = 14.0
+dash_frames = 12
+dash_cooldown = 60
+knockback_friction = 18.0
+round_reset_delay = 3.0
+lag_comp_max = 0.15

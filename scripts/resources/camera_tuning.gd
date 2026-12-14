@@ -10,3 +10,7 @@ extends Resource
 @export var default_pitch_deg: float = -15.0
 @export var distance: float = 4.5
 @export var height: float = 1.6
+## How fast the camera swings round to a lock-on target (higher is snappier).
+@export var lock_turn_rate: float = 10.0
+## How fast camera shake dies away, in strength per second.
+@export var shake_decay: float = 2.0

@@ -4,7 +4,9 @@ extends MeshInstance3D
 ##
 ## - Replace res://assets/characters/<model_id>.vox (ships with the game), or
 ## - drop <model_id>.vox into user://characters/ on any PC (wins over the built-in
-##   one, no rebuild needed). On Windows that is
+##   one, no rebuild needed), or
+## - put it in the character pack next to the game's .exe (wins over both; the build
+##   script bundles Elijah's pack for friends, see CharacterPack). On Windows that is
 ##   %APPDATA%/Godot/app_userdata/<project name>/characters/.
 ##
 ## Models must face +X in MagicaVoxel and stand on z = 0. An optional <model_id>.json
@@ -259,7 +261,14 @@ static func model_voxel_size(vox_path: String, fallback: float) -> float:
 	return fallback
 
 
+## Where a model's .vox is: the character pack next to the game first (see
+## CharacterPack), then user://characters/, then the built-in ones. "" if none.
 static func resolve_path(id: String) -> String:
+	if id.is_empty():
+		return ""
+	var packed: String = CharacterPack.resolve("characters/" + id + ".vox")
+	if not packed.is_empty():
+		return packed
 	for dir: String in [USER_DIR, RES_DIR]:
 		var p: String = dir + id + ".vox"
 		if FileAccess.file_exists(p):
@@ -267,10 +276,28 @@ static func resolve_path(id: String) -> String:
 	return ""
 
 
-## Every model id available right now, built-in and user-supplied.
+## The name to show for a model: "display_name" in its sidecar, else the id in words
+## ("star_platinum" -> "Star Platinum").
+static func display_name_of(id: String) -> String:
+	var path: String = resolve_path(id)
+	if not path.is_empty():
+		var side: String = path.get_basename() + ".json"
+		if FileAccess.file_exists(side):
+			var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(side))
+			if data is Dictionary:
+				var named: String = str((data as Dictionary).get("display_name", "")).strip_edges()
+				if not named.is_empty():
+					return named
+	return id.replace("_", " ").capitalize()
+
+
+## Every model id available right now: built-in, user-supplied and from the character pack.
 static func list_models() -> PackedStringArray:
 	var ids := PackedStringArray()
-	for dir: String in [RES_DIR, USER_DIR]:
+	var dirs: Array[String] = [RES_DIR, USER_DIR]
+	if CharacterPack.is_present():
+		dirs.append(CharacterPack.root().path_join("characters") + "/")
+	for dir: String in dirs:
 		var da: DirAccess = DirAccess.open(dir)
 		if da == null:
 			continue

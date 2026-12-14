@@ -20,6 +20,10 @@ func _initialize() -> void:
 	_test_character_pack_paths()
 	_test_crash_reporter()
 	_test_updater_helpers()
+	_test_fight_sim()
+	_test_fight_state_packing()
+	_test_hit_geometry()
+	_test_model_ids()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures > 0 else 0)
 
@@ -38,17 +42,24 @@ func _test_input_roundtrip() -> void:
 	f.yaw = 1.25
 	f.jump = true
 	f.sprint = false
+	f.heavy = true
+	f.guard = true
+	f.face = -2.0
 	var back: Codec.InputFrame = Codec.unpack_input(Codec.pack_input(f))
 	_check(back != null, "roundtrip returns a frame")
 	_check(back.seq == 42 and back.jump and not back.sprint, "roundtrip keeps seq and flags")
 	_check(back.move.is_equal_approx(f.move) and is_equal_approx(back.yaw, 1.25), "roundtrip keeps move and yaw")
+	_check(back.heavy and back.guard and not back.light and not back.dash and not back.barrage, "roundtrip keeps fight buttons")
+	_check(is_equal_approx(back.face, -2.0), "roundtrip keeps facing")
 
 
 func _test_input_rejects_bad_data() -> void:
 	_check(Codec.unpack_input("hello") == null, "rejects non-array")
 	_check(Codec.unpack_input([1, 2, 3]) == null, "rejects wrong size")
-	_check(Codec.unpack_input([1, Vector2.ZERO, NAN, 0]) == null, "rejects NaN yaw")
-	var fast: Codec.InputFrame = Codec.unpack_input([1, Vector2(10, 0), 0.0, 0])
+	_check(Codec.unpack_input([1, Vector2.ZERO, NAN, 0, 0.0]) == null, "rejects NaN yaw")
+	_check(Codec.unpack_input([1, Vector2.ZERO, 0.0, 0, INF]) == null, "rejects infinite facing")
+	_check(Codec.unpack_input([1, Vector2.ZERO, 0.0, 0]) == null, "rejects the old 4-field layout")
+	var fast: Codec.InputFrame = Codec.unpack_input([1, Vector2(10, 0), 0.0, 0, 0.0])
 	_check(fast != null and is_equal_approx(fast.move.length(), 1.0), "clamps oversized move to length 1")
 
 
@@ -138,3 +149,161 @@ func _test_updater_helpers() -> void:
 	_check(U.pick_latest_playtest("junk").is_empty(), "ignores a bad API answer")
 	_check(U.strip_top_folder("StandGame/character_pack/a.vox") == "character_pack/a.vox", "strips the zip's top folder")
 	_check(U.strip_top_folder("StandGame/") == "", "top folder itself maps to nothing")
+
+
+# --- Fight ---------------------------------------------------------------------
+
+const Combat: CombatTuning = preload("res://data/combat/combat_tuning.tres")
+
+
+func _buttons() -> FighterSim.Buttons:
+	return FighterSim.Buttons.new()
+
+
+## Steps a fighter n ticks with the same buttons; returns how many ticks checked a hit.
+func _run(s: FighterState, b: FighterSim.Buttons, n: int) -> int:
+	var hits: int = 0
+	for i: int in n:
+		if FighterSim.step(s, b, Combat).hit_move != null:
+			hits += 1
+	return hits
+
+
+func _test_fight_sim() -> void:
+	var jab: MoveData = Combat.jabs[0]
+	var s := FighterState.new()
+	var press := _buttons()
+	press.light = true
+	var r: FighterSim.StepResult = FighterSim.step(s, press, Combat)
+	_check(s.action == FighterState.Action.JAB and s.combo == 0 and r.used_light, "a light press starts the first jab at once")
+	_check(not r.can_jump and not r.can_sprint, "no jumping or sprinting mid-jab")
+	var idle := _buttons()
+	var hits: int = _run(s, idle, jab.total_frames() - 1)
+	_check(hits == 1, "a jab checks its hit exactly once (got %d)" % hits)
+	_check(s.action == FighterState.Action.JAB, "the jab lasts startup + active + recovery frames")
+	FighterSim.step(s, idle, Combat)
+	_check(s.action == FighterState.Action.NONE, "the jab ends after its frames")
+
+	# Chain: a press inside the cancel window starts the next jab.
+	s = FighterState.new()
+	FighterSim.step(s, press, Combat)
+	_run(s, idle, Combat.combo_cancel_frame)
+	FighterSim.step(s, press, Combat)
+	_check(s.action == FighterState.Action.JAB and s.combo == 1, "a press in the cancel window chains jab 2")
+	_run(s, idle, Combat.combo_cancel_frame)
+	FighterSim.step(s, press, Combat)
+	_check(s.combo == 2, "and jab 3")
+	var serial: int = s.serial
+	_run(s, idle, Combat.combo_cancel_frame)
+	FighterSim.step(s, press, Combat)
+	_check(s.serial == serial, "the combo stops after the last jab")
+
+	# Guard, and heavy out of guard.
+	s = FighterState.new()
+	var guard := _buttons()
+	guard.guard = true
+	r = FighterSim.step(s, guard, Combat)
+	_check(s.action == FighterState.Action.GUARD and is_equal_approx(r.speed_scale, Combat.guard_move_scale), "holding guard guards and slows you")
+	var heavy := _buttons()
+	heavy.heavy = true
+	heavy.guard = true
+	FighterSim.step(s, heavy, Combat)
+	_check(s.action == FighterState.Action.HEAVY, "heavy comes out of guard")
+
+	# Dash: cooldown, and a back-dash with no stick.
+	s = FighterState.new()
+	var dash := _buttons()
+	dash.dash = true
+	dash.face = 0.0
+	r = FighterSim.step(s, dash, Combat)
+	_check(r.dashing and r.dash_velocity.z > 0.0, "a dash with no stick goes backward")
+	_run(s, idle, Combat.dash_frames)
+	_check(s.action == FighterState.Action.NONE, "the dash ends")
+	FighterSim.step(s, dash, Combat)
+	_check(s.action == FighterState.Action.NONE, "no second dash during the cooldown")
+
+	# Barrage: hits every interval, stops when released, then cools down.
+	s = FighterState.new()
+	var hold := _buttons()
+	hold.barrage = true
+	hits = _run(s, hold, 40)
+	_check(s.action == FighterState.Action.BARRAGE and hits > 3, "holding barrage keeps hitting (%d hits)" % hits)
+	FighterSim.step(s, idle, Combat)
+	_check(s.action == FighterState.Action.NONE and s.barrage_cd > 0, "releasing ends the barrage and starts its cooldown")
+	s = FighterState.new()
+	_run(s, hold, Combat.barrage_max_frames + 1)
+	_check(s.action != FighterState.Action.BARRAGE, "a barrage stops at its maximum length")
+
+	# Host rulings.
+	var target := FighterState.new()
+	var out: Dictionary = FighterSim.apply_hit(target, jab, true, Combat)
+	_check(out["result"] == FighterSim.HitResult.HIT and target.hp == Combat.max_hp - jab.damage, "a jab hit deals its damage")
+	_check(target.action == FighterState.Action.HITSTUN and target.stun == jab.hitstun, "and stuns")
+	_check(_run(target, press, jab.hitstun - 1) == 0 and target.action == FighterState.Action.HITSTUN, "no attacking out of hitstun")
+	var guarding := FighterState.new()
+	FighterSim.step(guarding, guard, Combat)
+	out = FighterSim.apply_hit(guarding, jab, true, Combat)
+	_check(out["result"] == FighterSim.HitResult.BLOCKED and guarding.action == FighterState.Action.BLOCKSTUN, "a guard blocks a jab from the front")
+	guarding = FighterState.new()
+	FighterSim.step(guarding, guard, Combat)
+	out = FighterSim.apply_hit(guarding, jab, false, Combat)
+	_check(out["result"] == FighterSim.HitResult.HIT, "but not from behind")
+	guarding = FighterState.new()
+	FighterSim.step(guarding, guard, Combat)
+	out = FighterSim.apply_hit(guarding, Combat.heavy, true, Combat)
+	_check(out["result"] == FighterSim.HitResult.GUARD_BROKEN and guarding.stun == Combat.guard_broken_frames, "heavy breaks a guard")
+	var low := FighterState.new()
+	low.hp = 3
+	out = FighterSim.apply_hit(low, jab, true, Combat)
+	_check(out["result"] == FighterSim.HitResult.KO and low.hp == 0 and low.action == FighterState.Action.KO, "a hit at low health knocks out")
+	_check(FighterSim.apply_hit(low, jab, true, Combat)["result"] == FighterSim.HitResult.IGNORED, "a knocked-out fighter takes no more hits")
+	FighterSim.reset(low, Combat)
+	_check(low.hp == Combat.max_hp and low.action == FighterState.Action.NONE, "a new round restores health")
+
+	# Data sanity: the jab combo connects (jab 2 lands while jab 1's hitstun lasts).
+	var j2: MoveData = Combat.jabs[1]
+	_check(Combat.combo_cancel_frame + j2.startup < jab.startup + jab.hitstun, "jab 2 lands inside jab 1's hitstun")
+	_check(Combat.heavy.guard_break and not jab.guard_break, "only heavy breaks guard")
+
+
+func _test_fight_state_packing() -> void:
+	var s := FighterState.new()
+	s.action = FighterState.Action.BARRAGE
+	s.frame = 12
+	s.combo = 1
+	s.dash_cd = 4
+	s.barrage_cd = 9
+	s.stun = 3
+	s.serial = 77
+	s.hp = 42
+	s.dash_yaw = 1.5
+	var back: FighterState = FighterState.unpack(s.pack())
+	_check(back != null and back.same_as(s) and back.hp == 42, "fight state survives packing")
+	_check(FighterState.unpack([1, 2, 3]) == null, "fight state rejects the wrong size")
+	_check(FighterState.unpack([99, 0, 0, 0, 0, 0, 0, 0, 0.0]) == null, "fight state rejects an unknown action")
+	_check(FighterState.unpack([0, 0, 0, 0, 0, 0, 0, 0, NAN]) == null, "fight state rejects NaN")
+	var other: FighterState = s.copy()
+	other.hp = 1
+	_check(other.same_as(s), "same_as ignores health (host-only)")
+	other.frame += 1
+	_check(not other.same_as(s), "same_as sees a different frame")
+
+
+func _test_hit_geometry() -> void:
+	var jab: MoveData = Combat.jabs[0]
+	# Yaw 0 faces -Z.
+	_check(FighterSim.in_reach(Vector3.ZERO, 0.0, jab, Vector3(0, 0, -1.5)), "a target 1.5 m in front is in reach")
+	_check(not FighterSim.in_reach(Vector3.ZERO, 0.0, jab, Vector3(0, 0, 2.0)), "a target behind is not")
+	_check(not FighterSim.in_reach(Vector3.ZERO, 0.0, jab, Vector3(0, 0, -3.5)), "a target 3.5 m away is not")
+	_check(not FighterSim.in_reach(Vector3.ZERO, 0.0, jab, Vector3(0, 2.5, -1.0)), "a target high above is not")
+	_check(FighterSim.in_reach(Vector3.ZERO, PI * 0.5, jab, Vector3(-1.5, 0, 0)), "facing yaw turns the reach")
+	_check(FighterSim.is_in_front(Vector3.ZERO, 0.0, Vector3(0, 0, -2), 100.0), "an attacker ahead is in front")
+	_check(not FighterSim.is_in_front(Vector3.ZERO, 0.0, Vector3(0, 0, 2), 100.0), "an attacker behind is not")
+
+
+func _test_model_ids() -> void:
+	_check(Codec.sanitize_model_id("star_platinum") == "star_platinum", "model ids keep letters and _")
+	_check(Codec.sanitize_model_id("duelist-a2") == "duelist-a2", "and - and digits")
+	_check(Codec.sanitize_model_id("../secret") == "", "model ids can't climb folders")
+	_check(Codec.sanitize_model_id("a b") == "", "or hold spaces")
+	_check(CharacterModel.display_name_of("no_such_model") == "No Such Model", "a model with no sidecar shows its id in words")

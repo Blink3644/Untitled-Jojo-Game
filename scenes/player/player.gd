@@ -1,32 +1,53 @@
 class_name Player
 extends CharacterBody3D
-## A duel player (placeholder capsule).
+## A duel player: movement plus the fight moves (FighterSim).
 ##
-## The host simulates every player from its owner's inputs and broadcasts the result.
-## The owning client predicts its own movement right away, then, when host state arrives,
-## rewinds to it and replays the inputs the host hasn't processed yet. Any leftover error
-## is faded out of the visual instead of snapping. Other players are interpolated.
+## The host simulates every player from its owner's inputs and broadcasts the result,
+## fight state included. The owning client predicts its own movement and moves right
+## away, then, when host state arrives, rewinds to it and replays the inputs the host
+## hasn't processed yet. Any leftover error is faded out of the visual instead of
+## snapping. Other players are interpolated. Hits are only ever decided by the host
+## (Arena.resolve_hit), with lag compensation.
 
 const HOST_COLOR: Color = Color(0.25, 0.45, 0.95)
 const CLIENT_COLOR: Color = Color(0.9, 0.3, 0.3)
-## Voxel model per side. Drop <id>.vox into user://characters/ to swap one (see CharacterModel).
+## Voxel model per side when nobody picked one. Drop <id>.vox into user://characters/ to swap one (see CharacterModel).
 const HOST_MODEL_ID: String = "duelist_a"
 const CLIENT_MODEL_ID: String = "duelist_b"
 const MAX_SNAPSHOTS: int = 30
 const STATS_INTERVAL_S: float = 5.0
+## Host: positions kept for lag compensation, one per physics tick (0.5 s).
+const HISTORY_SIZE: int = 30
+const A := FighterState.Action
 
 @export var movement: MovementTuning
 @export var net: NetTuning
+@export var combat: CombatTuning
 
 var peer_id: int = 1
 var display_name: String = ""
+var model_id: String = ""
 var spawn_position: Vector3 = Vector3.ZERO
+## Where to face at spawn (world yaw).
+var spawn_face: float = 0.0
+## Fight state: predicted on the owning client, authoritative on the host, and the
+## newest received copy on other clients (see display_fight for what is drawn).
+var fight := FighterState.new()
+## The fight state being drawn: the interpolated one for remote players on a client.
+var display_fight: FighterState = fight
+## Local player: the player we're locked on to, or null.
+var lock_target: Player = null
 
 var _facing_yaw: float = 0.0
 ## Whether the last simulated tick ended on the floor. Tracked by hand and sent with host state,
 ## because is_on_floor() keeps the client's predicted value after a rewind and broke jump replays.
 var _grounded: bool = false
 var _jump_buffer: float = 0.0
+var _light_buffer: float = 0.0
+var _heavy_buffer: float = 0.0
+var _dash_buffer: float = 0.0
+## Where the local player last chose to face (kept while the stick is idle).
+var _input_face: float = 0.0
 
 # Owning client: inputs sent but not yet confirmed by the host.
 var _seq: int = 0
@@ -41,9 +62,17 @@ var _latest_state: Dictionary = {}
 var _server_queue: Array[NetCodec.InputFrame] = []
 var _last_received_seq: int = 0
 var _last_processed_seq: int = 0
+## Host: [physics frame, position] for the last HISTORY_SIZE ticks, oldest first.
+var _history: Array = []
 
 # Other clients: recent host states, for interpolation.
 var _snapshots: Array[Dictionary] = []
+var _remote_speed: float = 0.0
+var _last_draw_pos: Vector3 = Vector3.ZERO
+
+# Animation: the fight serial last shown, so each move starts its animation once.
+var _anim_serial: int = -1
+var _anim_action: FighterState.Action = A.NONE
 
 # Prediction stats, printed every few seconds on the owning client.
 var _stats_elapsed: float = 0.0
@@ -57,11 +86,18 @@ var _stats_states: int = 0
 @onready var _nose: MeshInstance3D = $Visual/Nose
 @onready var _name_label: Label3D = $Visual/NameLabel
 @onready var _camera_rig: CameraRig = $CameraRig
+@onready var _animator: RigAnimator = $Visual/RigAnimator
 
 
 func _ready() -> void:
 	_name_label.text = display_name
-	_model.model_id = HOST_MODEL_ID if peer_id == 1 else CLIENT_MODEL_ID
+	fight.hp = combat.max_hp
+	_facing_yaw = spawn_face
+	_input_face = spawn_face
+	_visual.rotation.y = spawn_face
+	if model_id.is_empty():
+		model_id = HOST_MODEL_ID if peer_id == 1 else CLIENT_MODEL_ID
+	_model.model_id = model_id
 	var is_placeholder: bool = _model.loaded_path.is_empty()
 	# The nose and team colour only matter on the placeholder capsule; voxel models carry their own.
 	_nose.visible = is_placeholder
@@ -70,15 +106,25 @@ func _ready() -> void:
 		var material := StandardMaterial3D.new()
 		material.albedo_color = HOST_COLOR if peer_id == 1 else CLIENT_COLOR
 		_model.material_override = material
+	_animator.setup_from_model(_model)
 	if is_local():
 		_camera_rig.activate(_visual, self)
 	else:
 		_camera_rig.queue_free()
 		_camera_rig = null
+	_last_draw_pos = global_position
 
 
 func is_local() -> bool:
 	return peer_id == multiplayer.get_unique_id()
+
+
+func facing_yaw() -> float:
+	return _facing_yaw
+
+
+func camera_rig() -> CameraRig:
+	return _camera_rig
 
 
 func _physics_process(delta: float) -> void:
@@ -91,9 +137,14 @@ func _physics_process(delta: float) -> void:
 func _process(delta: float) -> void:
 	if not multiplayer.is_server() and not is_local():
 		_interpolate_remote()
+	else:
+		display_fight = fight
+	if is_local():
+		_update_lock_on()
 	_visual_offset *= exp(-net.correction_decay * delta)
 	_visual.position = _visual_offset
 	_visual.rotation.y = lerp_angle(_visual.rotation.y, _facing_yaw, 1.0 - exp(-movement.turn_speed * delta))
+	_animate(delta)
 	if is_local() and not multiplayer.is_server():
 		_update_stats(delta)
 
@@ -101,19 +152,35 @@ func _process(delta: float) -> void:
 # --- Shared simulation -------------------------------------------------------
 
 ## Advances this player by one physics tick. Must give the same result on host and client.
-## Returns true if the player jumped.
-func _simulate(f: NetCodec.InputFrame) -> bool:
+func _simulate(f: NetCodec.InputFrame) -> FighterSim.StepResult:
 	var dt: float = get_physics_process_delta_time()
 	var dir: Vector3 = Basis(Vector3.UP, f.yaw) * Vector3(f.move.x, 0.0, f.move.y)
-	var speed: float = movement.sprint_speed if f.sprint else movement.walk_speed
-	var accel: float = movement.ground_accel if _grounded else movement.air_accel
-	var horizontal := Vector3(velocity.x, 0.0, velocity.z).move_toward(dir * speed, accel * dt)
+	var b := FighterSim.Buttons.new()
+	b.light = f.light
+	b.heavy = f.heavy
+	b.dash = f.dash
+	b.barrage = f.barrage
+	b.guard = f.guard
+	b.move_dir = dir
+	b.face = f.face
+	var r: FighterSim.StepResult = FighterSim.step(fight, b, combat)
+	if r.input_moves:
+		_facing_yaw = f.face
+	var horizontal := Vector3(velocity.x, 0.0, velocity.z)
+	if r.dashing:
+		horizontal = r.dash_velocity
+	elif r.input_moves:
+		var speed: float = (movement.sprint_speed if f.sprint and r.can_sprint else movement.walk_speed) * r.speed_scale
+		var accel: float = movement.ground_accel if _grounded else movement.air_accel
+		horizontal = horizontal.move_toward(dir * speed, accel * dt)
+	else:
+		# Knocked back or knocked out: slide to a stop.
+		horizontal = horizontal.move_toward(Vector3.ZERO, combat.knockback_friction * dt)
 	velocity.x = horizontal.x
 	velocity.z = horizontal.z
-	var jumped: bool = false
-	if _grounded and f.jump:
+	if _grounded and f.jump and r.can_jump:
 		velocity.y = movement.jump_velocity
-		jumped = true
+		r.jumped = true
 	else:
 		# Gravity applies on the ground too, so every tick pushes into the floor and move_and_slide
 		# finds it. Otherwise floor detection would lean on CharacterBody3D's internal "was on floor"
@@ -121,9 +188,7 @@ func _simulate(f: NetCodec.InputFrame) -> bool:
 		velocity.y -= movement.gravity * dt
 	move_and_slide()
 	_grounded = is_on_floor()
-	if dir.length_squared() > 0.01:
-		_facing_yaw = atan2(-dir.x, -dir.z)
-	return jumped
+	return r
 
 
 func _gather_input(delta: float) -> NetCodec.InputFrame:
@@ -131,20 +196,109 @@ func _gather_input(delta: float) -> NetCodec.InputFrame:
 	var f := NetCodec.InputFrame.new()
 	f.seq = _seq
 	if Lobby.bot_mode:
-		var t: float = _seq / 60.0
-		f.move = Vector2(sin(t * 0.8), cos(t * 0.8))
-		f.sprint = fmod(t, 6.0) > 3.0
-		if _seq % 150 == 0:
-			_jump_buffer = movement.input_buffer_time
+		_bot_input(f)
 	else:
 		f.move = Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back")
 		f.sprint = Input.is_action_pressed(&"sprint")
+		f.barrage = Input.is_action_pressed(&"barrage")
+		f.guard = Input.is_action_pressed(&"guard")
 		if Input.is_action_just_pressed(&"jump"):
 			_jump_buffer = movement.input_buffer_time
+		if Input.is_action_just_pressed(&"light_attack"):
+			_light_buffer = movement.input_buffer_time
+		if Input.is_action_just_pressed(&"heavy_attack"):
+			_heavy_buffer = movement.input_buffer_time
+		if Input.is_action_just_pressed(&"dash"):
+			_dash_buffer = movement.input_buffer_time
 	f.yaw = _camera_rig.yaw if _camera_rig != null else 0.0
 	f.jump = _jump_buffer > 0.0
+	f.light = _light_buffer > 0.0
+	f.heavy = _heavy_buffer > 0.0
+	f.dash = _dash_buffer > 0.0
 	_jump_buffer = maxf(0.0, _jump_buffer - delta)
+	_light_buffer = maxf(0.0, _light_buffer - delta)
+	_heavy_buffer = maxf(0.0, _heavy_buffer - delta)
+	_dash_buffer = maxf(0.0, _dash_buffer - delta)
+	# Face the lock-on target, else the way we move, else keep the last facing.
+	if lock_target != null:
+		var to: Vector3 = lock_target.global_position - global_position
+		if Vector2(to.x, to.z).length_squared() > 0.0001:
+			_input_face = atan2(-to.x, -to.z)
+	else:
+		var dir: Vector3 = Basis(Vector3.UP, f.yaw) * Vector3(f.move.x, 0.0, f.move.y)
+		if dir.length_squared() > 0.01:
+			_input_face = atan2(-dir.x, -dir.z)
+	f.face = _input_face
 	return f
+
+
+## --bot: locks on, closes in and throws a scripted mix of every move, so a headless
+## host + client run exercises the whole fight loop. Deterministic per input number.
+func _bot_input(f: NetCodec.InputFrame) -> void:
+	if lock_target == null:
+		lock_target = _find_opponent()
+	var t: int = _seq
+	if lock_target == null:
+		f.move = Vector2(sin(t / 48.0), cos(t / 48.0))
+		return
+	var to: Vector3 = lock_target.global_position - global_position
+	var cam_yaw: float = _camera_rig.yaw if _camera_rig != null else 0.0
+	# Move toward the target when far, circle it when close (in camera space).
+	var local: Vector3 = Basis(Vector3.UP, -cam_yaw) * Vector3(to.x, 0.0, to.z)
+	var toward := Vector2(local.x, local.z).normalized()
+	if Vector2(to.x, to.z).length() > 1.8:
+		f.move = toward
+		f.sprint = Vector2(to.x, to.z).length() > 5.0
+	else:
+		f.move = Vector2(-toward.y, toward.x) * (0.3 if (t / 120) % 2 == 0 else -0.3)
+	var beat: int = (t + peer_id * 37) % 240
+	if beat == 10 or beat == 22 or beat == 34:
+		_light_buffer = movement.input_buffer_time
+	elif beat == 80:
+		_heavy_buffer = movement.input_buffer_time
+	elif beat == 200:
+		_dash_buffer = movement.input_buffer_time
+	f.guard = beat >= 120 and beat < 150
+	f.barrage = beat >= 160 and beat < 190 and (t / 240) % 2 == 1
+	if t % 150 == 0:
+		_jump_buffer = movement.input_buffer_time
+
+
+func _use_buffers(r: FighterSim.StepResult) -> void:
+	if r.jumped:
+		_jump_buffer = 0.0
+	if r.used_light:
+		_light_buffer = 0.0
+	if r.used_heavy:
+		_heavy_buffer = 0.0
+	if r.used_dash:
+		_dash_buffer = 0.0
+
+
+# --- Lock-on ---------------------------------------------------------------------
+
+func _update_lock_on() -> void:
+	if lock_target != null and not is_instance_valid(lock_target):
+		lock_target = null
+	if not Lobby.bot_mode and Input.is_action_just_pressed(&"lock_on"):
+		lock_target = null if lock_target != null else _find_opponent()
+	if _camera_rig != null:
+		_camera_rig.lock_target = lock_target
+
+
+## The nearest other player, or null.
+func _find_opponent() -> Player:
+	var best: Player = null
+	var best_d: float = INF
+	for sibling: Node in get_parent().get_children():
+		var p := sibling as Player
+		if p == null or p == self or p.is_queued_for_deletion():
+			continue
+		var d: float = p.global_position.distance_squared_to(global_position)
+		if d < best_d:
+			best_d = d
+			best = p
+	return best
 
 
 # --- Host ----------------------------------------------------------------------
@@ -152,9 +306,10 @@ func _gather_input(delta: float) -> NetCodec.InputFrame:
 func _server_tick(delta: float) -> void:
 	if is_local():
 		var own: NetCodec.InputFrame = _gather_input(delta)
-		if _simulate(own):
-			_jump_buffer = 0.0
+		var r: FighterSim.StepResult = _simulate(own)
+		_use_buffers(r)
 		_last_processed_seq = own.seq
+		_server_after_step(r)
 	else:
 		# Catch up if the client's inputs piled up (e.g. after a lag spike).
 		while _server_queue.size() > net.max_input_backlog:
@@ -167,21 +322,72 @@ func _server_tick(delta: float) -> void:
 		global_position = spawn_position
 		velocity = Vector3.ZERO
 		_grounded = false
+	_history.append([Engine.get_physics_frames(), global_position])
+	if _history.size() > HISTORY_SIZE:
+		_history.pop_front()
 	_broadcast_state()
 
 
 func _process_client_input(f: NetCodec.InputFrame) -> void:
-	_simulate(f)
+	var r: FighterSim.StepResult = _simulate(f)
 	_last_processed_seq = f.seq
+	_server_after_step(r)
+
+
+func _server_after_step(r: FighterSim.StepResult) -> void:
+	if r.hit_move == null:
+		return
+	var arena := _arena()
+	if arena != null:
+		arena.resolve_hit(self, r.hit_move)
+
+
+## Host: where this player stood `seconds` ago (lag compensation), from the history.
+func position_at(seconds: float) -> Vector3:
+	if seconds <= 0.0 or _history.is_empty():
+		return global_position
+	var frame: int = Engine.get_physics_frames() - roundi(seconds * Engine.physics_ticks_per_second)
+	for i: int in range(_history.size() - 1, -1, -1):
+		if int(_history[i][0]) <= frame:
+			return _history[i][1]
+	return _history[0][1]
+
+
+## Host: a hit landed on this player. Pushes it away from `from` (blocked hits push less).
+func apply_knockback(from: Vector3, m: MoveData, blocked: bool) -> void:
+	var away := Vector3(global_position.x - from.x, 0.0, global_position.z - from.z)
+	if away.length_squared() < 0.0001:
+		away = Basis(Vector3.UP, _facing_yaw) * Vector3.BACK
+	var push: Vector3 = away.normalized() * m.knockback * (0.4 if blocked else 1.0)
+	velocity.x = push.x
+	velocity.z = push.z
+	if not blocked and m.knockback_up > 0.0:
+		velocity.y = m.knockback_up
+		_grounded = false
+
+
+## Host: back to the spawn for a new round.
+func reset_for_round() -> void:
+	FighterSim.reset(fight, combat)
+	global_position = spawn_position
+	_facing_yaw = spawn_face
+	velocity = Vector3.ZERO
+	_grounded = false
+	_history.clear()
+
+
+func _arena() -> Arena:
+	return get_parent().get_parent() as Arena
 
 
 func _broadcast_state() -> void:
-	var arena := get_parent().get_parent() as Arena
+	var arena := _arena()
 	if arena == null:
 		return
+	var packed: Array = fight.pack()
 	for peer: int in arena.ready_peers:
 		if peer != 1:
-			Lobby.send(self, peer, &"_client_state", [_last_processed_seq, global_position, velocity, _grounded, _facing_yaw])
+			Lobby.send(self, peer, &"_client_state", [_last_processed_seq, global_position, velocity, _grounded, _facing_yaw, packed])
 
 
 @rpc("any_peer", "call_remote", "unreliable_ordered")
@@ -206,11 +412,11 @@ func _client_predict_tick(delta: float) -> void:
 	if not _latest_state.is_empty():
 		var state: Dictionary = _latest_state
 		_latest_state = {}
-		_reconcile(state["ack"], state["pos"], state["vel"], state["grounded"])
+		_reconcile(state)
 	var f: NetCodec.InputFrame = _gather_input(delta)
-	if _simulate(f):
-		_jump_buffer = 0.0
+	_use_buffers(_simulate(f))
 	f.predicted_position = global_position
+	f.predicted_fight = fight.copy()
 	_pending.append(f)
 	if _pending.size() > net.max_pending_inputs:
 		_pending.pop_front()
@@ -221,18 +427,27 @@ func _client_predict_tick(delta: float) -> void:
 
 
 @rpc("authority", "call_remote", "unreliable_ordered")
-func _client_state(ack_seq: int, pos: Vector3, vel: Vector3, grounded: bool, facing: float) -> void:
+func _client_state(ack_seq: int, pos: Vector3, vel: Vector3, grounded: bool, facing: float, packed_fight: Array) -> void:
+	var host_fight: FighterState = FighterState.unpack(packed_fight)
+	if host_fight == null:
+		return
 	if is_local():
 		if _latest_state.is_empty() or ack_seq >= int(_latest_state["ack"]):
-			_latest_state = {"ack": ack_seq, "pos": pos, "vel": vel, "grounded": grounded}
+			_latest_state = {"ack": ack_seq, "pos": pos, "vel": vel, "grounded": grounded, "facing": facing, "fight": host_fight}
 	else:
-		_snapshots.append({"t": Time.get_ticks_usec() / 1_000_000.0, "pos": pos, "facing": facing})
+		fight = host_fight
+		_snapshots.append({"t": Time.get_ticks_usec() / 1_000_000.0, "pos": pos, "facing": facing, "fight": host_fight})
 		if _snapshots.size() > MAX_SNAPSHOTS:
 			_snapshots.pop_front()
 
 
-func _reconcile(ack_seq: int, pos: Vector3, vel: Vector3, grounded: bool) -> void:
+func _reconcile(state: Dictionary) -> void:
+	var ack_seq: int = state["ack"]
+	var pos: Vector3 = state["pos"]
+	var host_fight: FighterState = state["fight"]
 	_stats_states += 1
+	# Health is the host's alone.
+	fight.hp = host_fight.hp
 	# Find what we predicted for the input the host just confirmed, and drop confirmed inputs.
 	var acked: NetCodec.InputFrame = null
 	while not _pending.is_empty() and _pending[0].seq <= ack_seq:
@@ -240,17 +455,19 @@ func _reconcile(ack_seq: int, pos: Vector3, vel: Vector3, grounded: bool) -> voi
 	# If our prediction for that input matches the host, keep predicting untouched. Rewinding and
 	# replaying anyway adds its own small errors, because CharacterBody3D keeps hidden floor state
 	# that a rewind can't restore.
-	if acked != null and acked.seq == ack_seq and acked.predicted_position.distance_to(pos) <= net.reconcile_tolerance:
+	if acked != null and acked.seq == ack_seq and acked.predicted_position.distance_to(pos) <= net.reconcile_tolerance \
+			and host_fight.same_as(acked.predicted_fight):
 		return
 	var predicted: Vector3 = global_position
-	var predicted_facing: float = _facing_yaw
 	global_position = pos
-	velocity = vel
-	_grounded = grounded
+	velocity = state["vel"]
+	_grounded = state["grounded"]
+	_facing_yaw = state["facing"]
+	fight.copy_from(host_fight)
 	for f: NetCodec.InputFrame in _pending:
 		_simulate(f)
 		f.predicted_position = global_position
-	_facing_yaw = predicted_facing
+		f.predicted_fight = fight.copy()
 	var error: Vector3 = predicted - global_position
 	var error_len: float = error.length()
 	if error_len > net.snap_distance:
@@ -262,8 +479,8 @@ func _reconcile(ack_seq: int, pos: Vector3, vel: Vector3, grounded: bool) -> voi
 		for sibling: Node in get_parent().get_children():
 			if sibling != self and sibling is Node3D:
 				other_distance = global_position.distance_to((sibling as Node3D).global_position)
-		print("[net-debug] ack %d, %d inputs replayed, error %s, host pos %s, host grounded %s, host vel %s, distance to other player %.2f m" % [
-			ack_seq, _pending.size(), error, pos, grounded, vel, other_distance])
+		print("[net-debug] ack %d, %d inputs replayed, error %s, host pos %s, host action %d, distance to other player %.2f m" % [
+			ack_seq, _pending.size(), error, pos, host_fight.action, other_distance])
 	if error_len > 0.01:
 		_stats_corrections += 1
 		_stats_error_sum += error_len
@@ -294,6 +511,7 @@ func _interpolate_remote() -> void:
 	if render_t >= float(newest["t"]) or _snapshots.size() == 1:
 		global_position = newest["pos"]
 		_facing_yaw = newest["facing"]
+		display_fight = newest["fight"]
 		return
 	for i: int in range(_snapshots.size() - 1, 0, -1):
 		var a: Dictionary = _snapshots[i - 1]
@@ -303,5 +521,90 @@ func _interpolate_remote() -> void:
 			var w: float = clampf((render_t - float(a["t"])) / span, 0.0, 1.0)
 			global_position = (a["pos"] as Vector3).lerp(b["pos"], w)
 			_facing_yaw = lerp_angle(float(a["facing"]), float(b["facing"]), w)
+			display_fight = a["fight"]
 			return
 	global_position = _snapshots[0]["pos"]
+	display_fight = _snapshots[0]["fight"]
+
+
+# --- Animation and hit effects --------------------------------------------------
+
+## Drives the rig from the fight state being drawn: each new move starts its animation
+## once (by serial), guard and knockdown follow the state, walk/run follow speed.
+func _animate(delta: float) -> void:
+	var s: FighterState = display_fight
+	var moved: Vector3 = global_position - _last_draw_pos
+	_last_draw_pos = global_position
+	if delta > 0.0:
+		var speed: float = Vector2(moved.x, moved.z).length() / delta
+		_remote_speed = lerpf(_remote_speed, minf(speed, 20.0), 1.0 - exp(-12.0 * delta))
+	if s.serial != _anim_serial:
+		_anim_serial = s.serial
+		_start_animation(s)
+	elif s.action != A.BARRAGE and _anim_action == A.BARRAGE:
+		_animator.stop_barrage()
+	_anim_action = s.action
+	_animator.set_guard(s.is_guarding())
+	var knocked: bool = s.action == A.KO or s.action == A.GUARD_BROKEN
+	_animator.set_move_speed(0.0 if knocked or s.is_stunned() else _remote_speed)
+	# A knockout lays the body down on its back.
+	var lie: float = PI * 0.5 if s.action == A.KO else 0.0
+	_visual.rotation.x = lerpf(_visual.rotation.x, lie, 1.0 - exp(-8.0 * delta))
+
+
+func _start_animation(s: FighterState) -> void:
+	match s.action:
+		A.JAB:
+			var m: MoveData = FighterSim.move_of(s, combat)
+			# Lead hand, rear hand, then a wide finisher.
+			var side: String = "l" if s.combo % 2 == 0 else "r"
+			_animator.play_move(side, s.combo >= 2, m.startup, m.active, m.recovery)
+		A.HEAVY:
+			var h: MoveData = combat.heavy
+			_animator.play_move("r", true, h.startup, h.active, h.recovery)
+		A.BARRAGE:
+			_animator.cancel_moves()
+			_animator.start_barrage()
+		_:
+			_animator.cancel_moves()
+
+
+## Every peer: the host says this player was hit. Recoil, flash and hitstop.
+func show_hit(result: FighterSim.HitResult, from_front: bool, hitstop: float) -> void:
+	_animator.freeze(hitstop)
+	if result != FighterSim.HitResult.BLOCKED:
+		_animator.hit(from_front)
+	_flash(Color(1, 1, 1, 0.75) if result != FighterSim.HitResult.BLOCKED else Color(0.5, 0.75, 1.0, 0.5))
+	if _camera_rig != null:
+		_camera_rig.shake(0.12 if result == FighterSim.HitResult.BLOCKED else 0.3)
+
+
+## Every peer: this player's hit landed. Hitstop on the attacker too.
+func show_landed(hitstop: float) -> void:
+	_animator.freeze(hitstop)
+	if _camera_rig != null:
+		_camera_rig.shake(0.1)
+
+
+func _flash(color: Color) -> void:
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = color
+	var meshes: Array[MeshInstance3D] = []
+	_collect_meshes(_model, meshes)
+	for m: MeshInstance3D in meshes:
+		m.material_overlay = mat
+	var tween := create_tween()
+	tween.tween_property(mat, "albedo_color:a", 0.0, 0.12)
+	tween.tween_callback(func() -> void:
+		for m: MeshInstance3D in meshes:
+			if is_instance_valid(m) and m.material_overlay == mat:
+				m.material_overlay = null)
+
+
+static func _collect_meshes(node: Node, out: Array[MeshInstance3D]) -> void:
+	if node is MeshInstance3D:
+		out.append(node)
+	for child: Node in node.get_children():
+		_collect_meshes(child, out)
