@@ -5,14 +5,20 @@ extends Node3D
 ##
 ## Left / Right: previous / next model. Drag with the mouse (or hold Q / E) to turn it.
 ## R: reload from disk (after converting again). Esc: quit.
+## Animation (RigAnimator, needs a model with parts): 1 stand, 2 guard on/off, 3 walk,
+## 4 run, F jab (alternates hands), H heavy, hold B barrage, X take a hit (with hitstop).
 
 const CharacterModelScript := preload("res://scripts/art/character_model.gd")
+const RigAnimatorScript := preload("res://scripts/art/rig_animator.gd")
 
 var ids: PackedStringArray = []
 var current: int = 0
 var model: MeshInstance3D
 var label: Label
 var dragging: bool = false
+var animator: RigAnimator
+var guard: bool = false
+var jab_side: String = "l"
 
 
 func _ready() -> void:
@@ -38,6 +44,8 @@ func _ready() -> void:
 
 	model = CharacterModelScript.new()
 	add_child(model)
+	animator = RigAnimatorScript.new()
+	model.add_child(animator)
 	var ui := CanvasLayer.new()
 	add_child(ui)
 	label = Label.new()
@@ -60,6 +68,7 @@ func _show() -> void:
 	model.model_id = ids[current]
 	model.reload()
 	model.rotation.y = PI  # models face -Z; turn to face the camera
+	animator.setup_from_model(model)
 	var path: String = CharacterModelScript.resolve_path(ids[current])
 	var credit: String = ""
 	var side: String = path.get_basename() + ".json"
@@ -68,7 +77,7 @@ func _show() -> void:
 		if data is Dictionary and (data as Dictionary).has("credits"):
 			var c: Dictionary = data["credits"]
 			credit = "\nBased on \"%s\" by %s (%s)" % [c.get("title", "?"), c.get("author", "?"), c.get("license", "?")]
-	label.text = "%s  (%d / %d)\n%s%s\nLeft/Right: switch   Drag or Q/E: turn   R: reload   Esc: quit" % [
+	label.text = "%s  (%d / %d)\n%s%s\nLeft/Right: switch   Drag or Q/E: turn   R: reload   Esc: quit\n1 stand  2 guard  3 walk  4 run  F jab  H heavy  hold B barrage  X hit" % [
 		ids[current], current + 1, ids.size(), ProjectSettings.globalize_path(path), credit]
 
 
@@ -86,6 +95,27 @@ func _unhandled_input(event: InputEvent) -> void:
 				_show()
 			KEY_ESCAPE:
 				get_tree().quit()
+			KEY_1:
+				animator.set_move_speed(0.0)
+			KEY_2:
+				guard = not guard
+				animator.set_guard(guard)
+			KEY_3:
+				animator.set_move_speed(animator.tuning.walk_speed)
+			KEY_4:
+				animator.set_move_speed(animator.tuning.run_speed)
+			KEY_F:
+				if animator.play_punch(jab_side, false):
+					jab_side = "r" if jab_side == "l" else "l"
+			KEY_H:
+				animator.play_punch("r", true)
+			KEY_B:
+				animator.start_barrage()
+			KEY_X:
+				animator.hit(true)
+				animator.freeze(0.15)
+	elif event is InputEventKey and not event.pressed and event.keycode == KEY_B:
+		animator.stop_barrage()
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		dragging = event.pressed
 	elif event is InputEventMouseMotion and dragging:

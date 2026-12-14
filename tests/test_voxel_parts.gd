@@ -83,6 +83,7 @@ func _init() -> void:
 			loose.append(name)
 	check(loose.is_empty(), "every part is one piece, joint ball included (%s)" % ", ".join(loose))
 	_test_detached_ball()
+	_test_claim_side_bits()
 	_test_rig(model)
 	_finish()
 
@@ -242,3 +243,33 @@ func _global(n: Node3D) -> Transform3D:
 		t = (p as Node3D).transform * t
 		p = p.get_parent()
 	return t
+
+
+## A cuff or glove edge that stays unlabelled beside the arm (cut off from the body in
+## its slice, joined to it only by a thin bridge higher up) goes to the arm, so it
+## doesn't hang in the air when the arm lifts. The body and a loose bit that doesn't
+## touch the arm stay put.
+func _test_claim_side_bits() -> void:
+	var size := Vector3i(6, 20, 4)
+	var n: int = size.x * size.y * size.z
+	var grid := PackedByteArray()
+	grid.resize(n)
+	var label := PackedByteArray()
+	label.resize(n)
+	var at := func(x: int, y: int, z: int) -> int: return x + size.x * y + size.x * size.y * z
+	for z: int in 4:
+		for x: int in 6:
+			for y: int in range(8, 13):
+				grid[at.call(x, y, z)] = 1  # body, crosses mid_y 10
+		for x: int in range(1, 4):
+			for y: int in range(1, 4):
+				grid[at.call(x, y, z)] = 1
+				label[at.call(x, y, z)] = Parts.ARM_R  # the arm
+		for y: int in range(1, 5):
+			grid[at.call(4, y, z)] = 1  # strip on the back of the arm
+		grid[at.call(0, 5, z)] = 1  # a loose bit not touching the arm
+	var claimed: int = Parts._claim_side_bits(grid, size, label, Parts.ARM_R, -1, 10.0, 0, 3)
+	check(claimed == 16, "the strip beside the arm is claimed (%d)" % claimed)
+	check(label[at.call(4, 4, 2)] == Parts.ARM_R, "a strip cell is the arm's")
+	check(label[at.call(0, 5, 2)] == 0, "a bit not touching the arm stays")
+	check(label[at.call(3, 10, 2)] == 0, "the body stays")

@@ -35,6 +35,8 @@ func _init() -> void:
 	test_freeze_holds_pose_and_clock()
 	test_barrage_alternates_and_leaves_afterimages()
 	test_hit_snaps_then_recovers()
+	test_hit_shows_during_hitstop()
+	test_barrage_punches_spread()
 	for r: Node in roots:
 		r.free()
 	print("rig animator tests: %d failure(s)" % failures)
@@ -246,3 +248,36 @@ func test_hit_snaps_then_recovers() -> void:
 	_run(a, 1.0)
 	# Compare with the live target: the guard chest breathes, so it never sits still.
 	check(_rot(a, "torso").distance_to(a.target_rotation("torso")) < 1.0, "the chest eases back to its guard pose")
+
+
+func test_hit_shows_during_hitstop() -> void:
+	var a := _make()
+	a.set_guard(true)
+	_run(a, 1.0)
+	var guard_torso: Vector3 = _rot(a, "torso")
+	a.hit(true)
+	a.freeze(0.15)
+	a.step(FRAME)
+	check(_rot(a, "torso").x > guard_torso.x + 8.0, "the recoil shows at once, even in hitstop (%.1f)" % _rot(a, "torso").x)
+	var held: Vector3 = _rot(a, "torso")
+	_run(a, 0.1)
+	check(_rot(a, "torso").is_equal_approx(held), "then hitstop holds the recoil")
+
+
+## Barrage fists land in different spots, so the afterimages fan out instead of
+## stacking on the live arm.
+func test_barrage_punches_spread() -> void:
+	var a := _make()
+	a.start_barrage()
+	var aims: Array[Vector3] = []
+	var was_out: bool = false
+	for i: int in 40:
+		a.step(FRAME)
+		var out: bool = _rot(a, "arm_r").x > 60.0
+		if out and not was_out:
+			aims.append(_rot(a, "arm_r"))
+		was_out = out
+	var spread: float = 0.0
+	for i: int in range(1, aims.size()):
+		spread = maxf(spread, aims[i].distance_to(aims[i - 1]))
+	check(aims.size() >= 3 and spread > 8.0, "right-hand barrage punches aim at different spots (%d punches, %.1f)" % [aims.size(), spread])

@@ -149,12 +149,16 @@ func afterimage_alpha(index: int) -> float:
 func step(dt: float) -> void:
 	if dt <= 0.0:
 		return
+	var frames: float = dt * FPS
 	if _freeze_left > 0.0:
 		_freeze_left -= dt
-		return
-	_time += dt
-	var frames: float = dt * FPS
-	if not hold_phase and _speed > 0.0:
+		if _hit_t != 0.0:
+			return
+		# A fresh hit shows its recoil at once; then hitstop holds it.
+		frames = 0.0
+	else:
+		_time += dt
+	if not hold_phase and _speed > 0.0 and frames > 0.0:
 		phase += tuning.cadence * pow(_speed, tuning.cadence_exponent) * dt
 
 	var pose: Dictionary = _base_pose()
@@ -301,6 +305,13 @@ func _apply_barrage(pose: Dictionary) -> bool:
 		var k: String = key + side
 		if jab.has(k):
 			out[k] = jab[k]
+	# Each fist lands somewhere new (pitch, yaw), so the afterimages fan out.
+	var k: String = "arm_" + side
+	if out.has(k):
+		# Low-discrepancy steps: one arm's punches (every other index) never repeat a spot.
+		var r1: float = fposmod(index * 0.381966, 1.0) * 2.0 - 1.0
+		var r2: float = fposmod(index * 0.276393 + 0.3, 1.0) * 2.0 - 1.0
+		out[k] = (out[k] as Vector3) + Vector3(r1 * t.barrage_spread.x, 0, r2 * t.barrage_spread.y * (1.0 if side == "r" else -1.0))
 	_lay(pose, out, 1.0 if local < t.barrage_out_frames else 0.0)
 	var jitter: float = sin(_barrage_t * 1.7) * t.barrage_jitter
 	pose["torso"] = (pose.get("torso", Vector3.ZERO) as Vector3) + Vector3(0, jitter, jitter * 0.3)
@@ -373,6 +384,7 @@ func _spawn_afterimage(side: String) -> void:
 	var copy: Node3D = forearm.duplicate() as Node3D
 	copy.set_script(null)
 	copy.transform = _in_rig(forearm)
+	_make_ghost(copy)
 	_rig_root.add_child(copy)
 	afterimages.push_front(copy)
 	_image_age.push_front(0.0)
@@ -391,9 +403,23 @@ func _age_afterimages(frames: float) -> void:
 
 func _fade_afterimages() -> void:
 	for i: int in afterimages.size():
-		var alpha: float = afterimage_alpha(i)
-		for g: Node in afterimages[i].find_children("*", "GeometryInstance3D", true, false):
-			(g as GeometryInstance3D).transparency = 1.0 - alpha
+		var mat: StandardMaterial3D = afterimages[i].get_meta("fade") as StandardMaterial3D
+		mat.albedo_color.a = afterimage_alpha(i)
+
+
+## One see-through material per copy (vertex colours, like the voxel meshes), so the
+## fade works on every renderer, including Compatibility.
+func _make_ghost(copy: Node3D) -> void:
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.vertex_color_is_srgb = true
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color(1, 1, 1, tuning.afterimage_alpha)
+	copy.set_meta("fade", mat)
+	for g: Node in copy.find_children("*", "GeometryInstance3D", true, false):
+		(g as GeometryInstance3D).material_override = mat
+		(g as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 func _drop_last_afterimage() -> void:

@@ -198,6 +198,9 @@ static func split(model: Dictionary, head_cut: int = -1) -> Dictionary:
 			continue
 		pivots[PART_NAMES[part - 1]] = found["pivot"]
 		arm_radius[part] = found["radius"]
+		var claimed: int = _claim_side_bits(grid, size, label, part, side, mid_y, maxi(int(found["bottom"]), 0), int(found["top"]))
+		if claimed > 0:
+			notes.append("%d loose cuff or glove voxels beside the %s arm go with it" % [claimed, "left" if side > 0 else "right"])
 
 	# Legs.
 	var legs: Dictionary = _find_legs(grid, size, label, mid_y)
@@ -579,7 +582,47 @@ static func _find_arm(grid: PackedByteArray, size: Vector3i, label: PackedByteAr
 		for c: Vector2i in _cells(grid, size, z, label, part):
 			band.append(Vector2(c))
 	var m: Vector2 = _mean2(band) if not band.is_empty() else Vector2((lo_x + hi_x) * 0.5, mid_y + side * (inner + width * 0.5))
-	return {"pivot": Vector3(m.x + 0.5, m.y + 0.5, pz), "radius": width * 0.55, "axis": _fit_line(centres, centre_z, 12)}
+	return {"pivot": Vector3(m.x + 0.5, m.y + 0.5, pz), "radius": width * 0.55, "axis": _fit_line(centres, centre_z, 12),
+		"top": arm_top, "bottom": z2 + 1}
+
+
+## Unlabelled bits beside an arm that the arm-finder's round limb missed, such as a
+## flared cuff or glove edge. In each slice from z_lo to z_hi, a piece that touches the
+## arm, lies on its side and doesn't reach the body's middle (so it isn't the body or a
+## coat around it), and is no bigger than the arm there, becomes the arm's. Such bits
+## are often joined to the body by a thin bridge higher up, so the stray pass misses
+## them. Returns how many voxels were claimed.
+static func _claim_side_bits(grid: PackedByteArray, size: Vector3i, label: PackedByteArray, part: int, side: int, mid_y: float, z_lo: int, z_hi: int) -> int:
+	var sxy: int = size.x * size.y
+	var claimed: int = 0
+	for z: int in range(maxi(z_lo, 0), mini(z_hi, size.z - 1) + 1):
+		var arm: Array[Vector2i] = _cells(grid, size, z, label, part)
+		if arm.is_empty():
+			continue
+		var near: Dictionary = {}
+		for c: Vector2i in arm:
+			for dy: int in range(-1, 2):
+				for dx: int in range(-1, 2):
+					near[c + Vector2i(dx, dy)] = true
+		for p: Dictionary in _slice_pieces(grid, size, z, label):
+			var cells: Array[Vector2i] = p["cells"]
+			var lo: Vector2i = p["lo"]
+			var hi: Vector2i = p["hi"]
+			if (lo.y <= mid_y and hi.y >= mid_y) or cells.size() > arm.size():
+				continue
+			if ((lo.y + hi.y + 1) * 0.5 - mid_y) * side <= 0.0:
+				continue
+			var touches: bool = false
+			for c: Vector2i in cells:
+				if near.has(c):
+					touches = true
+					break
+			if not touches:
+				continue
+			for c: Vector2i in cells:
+				label[c.x + size.x * c.y + sxy * z] = part
+			claimed += cells.size()
+	return claimed
 
 
 ## Least-squares line through the last n points: [value at z = 0, change per unit z],

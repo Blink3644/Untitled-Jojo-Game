@@ -85,6 +85,8 @@ extends Resource
 ## Frames each punch stays out before it pulls back.
 @export var barrage_out_frames: int = 0
 @export var barrage_pose: Dictionary = {}
+## Random aim per fist (degrees up/down, in/out), so the fists and afterimages fan out.
+@export var barrage_spread: Vector2 = Vector2.ZERO
 ## Torso jitter (degrees) so the lean doesn't look frozen.
 @export var barrage_jitter: float = 0.0
 ## Afterimages of the forearm and fist: life in frames, the most alive at once, and
