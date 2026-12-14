@@ -37,6 +37,7 @@ func _init() -> void:
 	test_hit_snaps_then_recovers()
 	test_hit_shows_during_hitstop()
 	test_barrage_punches_spread()
+	test_fists_close_to_fight()
 	for r: Node in roots:
 		r.free()
 	print("rig animator tests: %d failure(s)" % failures)
@@ -281,3 +282,36 @@ func test_barrage_punches_spread() -> void:
 	for i: int in range(1, aims.size()):
 		spread = maxf(spread, aims[i].distance_to(aims[i - 1]))
 	check(aims.size() >= 3 and spread > 8.0, "right-hand barrage punches aim at different spots (%d punches, %.1f)" % [aims.size(), spread])
+
+
+## Hands close into fists in guard, punches and barrages, and open again after.
+func test_fists_close_to_fight() -> void:
+	var a := _make()
+	for side: String in ["l", "r"]:
+		var hand: Node3D = a.rig["hand_" + side]
+		var open_mesh := Node3D.new()
+		open_mesh.name = "Mesh"
+		hand.add_child(open_mesh)
+		var fist := Node3D.new()
+		fist.name = "Fist"
+		fist.visible = false
+		hand.add_child(fist)
+	var closed := func(side: String) -> bool:
+		var hand: Node3D = a.rig["hand_" + side]
+		return (hand.get_node("Fist") as Node3D).visible and not (hand.get_node("Mesh") as Node3D).visible
+	a.step(FRAME)
+	check(not closed.call("l") and not closed.call("r"), "hands are open standing")
+	a.set_guard(true)
+	a.step(FRAME)
+	check(closed.call("l") and closed.call("r"), "guard closes both fists")
+	a.set_guard(false)
+	a.step(FRAME)
+	check(not closed.call("r"), "dropping the guard opens them")
+	a.play_punch("r", false)
+	a.step(FRAME)
+	check(closed.call("r"), "a punch closes the fist")
+	_run(a, 1.0)
+	check(not closed.call("r"), "it opens after the punch")
+	a.start_barrage()
+	a.step(FRAME)
+	check(closed.call("l") and closed.call("r"), "a barrage closes both fists")

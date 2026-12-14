@@ -67,6 +67,9 @@ const KNEE_AT: float = 0.54
 const ANKLE_AT: float = 0.055
 ## The spine bends this share of the height above the hip joints (the waist): below
 ## it is the hips part, above it the chest ("torso").
+## Fist: share of the open hand kept from the wrist, and knuckle block depth (voxels).
+const FIST_PALM: float = 0.55
+const FIST_DEPTH: int = 3
 const WAIST_ABOVE_HIPS: float = 0.08
 
 ## Arms are looked for between these shares of the height (armpit low enough, hand high
@@ -113,7 +116,67 @@ static func write_parts(out_path: String, model: Dictionary, voxel_size: float) 
 			if err != OK:
 				return {"error": "could not write part %s (error %d)" % [name, err]}
 			entry["file"] = dir.get_file().path_join(name + ".vox")
+			if name == "hand_l" or name == "hand_r":
+				var fist: PackedByteArray = make_fist(part["voxels"])
+				if not fist.is_empty() and VoxWriterScript.write_vox(dir.path_join(name + "_fist.vox"), {"size": model["size"], "voxels": fist, "palette": model["palette"]}) == OK:
+					entry["fist"] = dir.get_file().path_join(name + "_fist.vox")
 		out[name] = entry
+	return out
+
+
+## A closed fist made from an open hand hanging down (x, y, z, colour quads in the body
+## grid): keeps the wrist end (the top FIST_PALM of the hand) and closes it with a
+## knuckle block FIST_DEPTH layers deep, filling the palm's outline, in the colour most
+## of the cut fingers had. The animator swaps it in for guard and punches.
+static func make_fist(hand: PackedByteArray) -> PackedByteArray:
+	var n: int = hand.size() / 4
+	if n == 0:
+		return PackedByteArray()
+	var top: int = 0
+	var bot: int = 255
+	for i: int in n:
+		top = maxi(top, hand[i * 4 + 2])
+		bot = mini(bot, hand[i * 4 + 2])
+	var cut: int = top - int((top - bot + 1) * FIST_PALM)
+	var out := PackedByteArray()
+	var have: Dictionary = {}
+	var colours: Dictionary = {}
+	var lo := Vector2i(255, 255)
+	var hi := Vector2i(-1, -1)
+	var xs: Dictionary = {}
+	var ys: Dictionary = {}
+	for i: int in n:
+		var x: int = hand[i * 4]
+		var y: int = hand[i * 4 + 1]
+		var z: int = hand[i * 4 + 2]
+		if z < cut:
+			colours[hand[i * 4 + 3]] = int(colours.get(hand[i * 4 + 3], 0)) + 1
+			continue
+		out.append_array([x, y, z, hand[i * 4 + 3]])
+		have[Vector3i(x, y, z)] = true
+		if z <= cut + 2:
+			lo = Vector2i(mini(lo.x, x), mini(lo.y, y))
+			hi = Vector2i(maxi(hi.x, x), maxi(hi.y, y))
+			xs[x] = true
+			ys[y] = true
+	var colour: int = out[3]
+	var most: int = 0
+	for c: int in colours:
+		if int(colours[c]) > most:
+			most = colours[c]
+			colour = c
+	for d: int in range(1, FIST_DEPTH + 1):
+		var z: int = cut - d
+		if z < 0:
+			break
+		var inset: bool = d == FIST_DEPTH  # round the knuckle edge a little
+		for x: int in range(lo.x, hi.x + 1):
+			for y: int in range(lo.y, hi.y + 1):
+				if not xs.has(x) or not ys.has(y) or have.has(Vector3i(x, y, z)):
+					continue
+				if inset and (x == lo.x or x == hi.x or y == lo.y or y == hi.y):
+					continue
+				out.append_array([x, y, z, colour])
 	return out
 
 

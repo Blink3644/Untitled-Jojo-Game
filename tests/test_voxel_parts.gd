@@ -84,6 +84,7 @@ func _init() -> void:
 	check(loose.is_empty(), "every part is one piece, joint ball included (%s)" % ", ".join(loose))
 	_test_detached_ball()
 	_test_claim_side_bits()
+	_test_fist(parts["hand_l"])
 	_test_rig(model)
 	_finish()
 
@@ -184,12 +185,8 @@ func _test_rig(model: Dictionary) -> void:
 	DirAccess.make_dir_recursive_absolute(DIR + "fig_parts")
 	check(Writer.write_vox(DIR + "fig.vox", model) == OK, "figure is written")
 	var vsize: float = 0.015
-	var meta: Dictionary = {"voxel_size": vsize, "parts": {}}
-	for name: String in model["parts"]:
-		var e: Dictionary = model["parts"][name]
-		Writer.write_vox(DIR + "fig_parts/%s.vox" % name, {"size": model["size"], "voxels": e["voxels"], "palette": model["palette"]})
-		var p: Vector3 = (e["pivot"] as Vector3) * vsize
-		meta["parts"][name] = {"file": "fig_parts/%s.vox" % name, "pivot": [p.x, p.y, p.z]}
+	var meta: Dictionary = {"voxel_size": vsize, "parts": Parts.write_parts(DIR + "fig.vox", model, vsize)}
+	check(String((meta["parts"]["hand_l"] as Dictionary).get("fist", "")) != "", "a fist file is written for each hand")
 	var f: FileAccess = FileAccess.open(DIR + "fig.json", FileAccess.WRITE)
 	f.store_string(JSON.stringify(meta))
 	f.close()
@@ -201,6 +198,8 @@ func _test_rig(model: Dictionary) -> void:
 	check(cm._load_parts(DIR + "fig.vox"), "CharacterModel loads the parts")
 	for part: String in CharacterModel.PART_NODES:
 		check(cm.get_part(part) != null, "rig has %s" % CharacterModel.PART_NODES[part])
+	var fist: Node3D = cm.get_part("hand_r").get_node_or_null("Fist")
+	check(fist != null and not fist.visible and cm.get_part("hand_r").get_node("Mesh").visible, "each hand carries a hidden fist beside its open mesh")
 	var arm: Node3D = cm.get_part("arm_l")
 	check(arm != null and arm.get_parent() == cm.get_part("torso"), "arms hang off the torso")
 	check(cm.get_part("hand_l").get_parent() == cm.get_part("forearm_l"), "hands hang off the forearms")
@@ -273,3 +272,24 @@ func _test_claim_side_bits() -> void:
 	check(label[at.call(4, 4, 2)] == Parts.ARM_R, "a strip cell is the arm's")
 	check(label[at.call(0, 5, 2)] == 0, "a bit not touching the arm stays")
 	check(label[at.call(3, 10, 2)] == 0, "the body stays")
+
+
+## A fist keeps the hand's wrist end and closes the fingers into a knuckle block: it is
+## shorter than the open hand, still one piece, and uses the hand's own colours.
+func _test_fist(hand: PackedByteArray) -> void:
+	var fist: PackedByteArray = Parts.make_fist(hand)
+	var lo_open: int = 999
+	var hi_open: int = -1
+	var lo_fist: int = 999
+	var hi_fist: int = -1
+	for i: int in hand.size() / 4:
+		lo_open = mini(lo_open, hand[i * 4 + 2])
+		hi_open = maxi(hi_open, hand[i * 4 + 2])
+	for i: int in fist.size() / 4:
+		lo_fist = mini(lo_fist, fist[i * 4 + 2])
+		hi_fist = maxi(hi_fist, fist[i * 4 + 2])
+	check(not fist.is_empty() and hi_fist == hi_open, "the fist keeps the wrist end")
+	check(lo_fist > lo_open + 2, "the fist is shorter than the open hand (%d..%d vs %d..%d)" % [lo_fist, hi_fist, lo_open, hi_open])
+	var pieces: Array = preload("res://scripts/art/glb_voxelizer.gd")._pieces(fist)
+	check(pieces.size() == 1, "the fist is one piece (%d)" % pieces.size())
+	check(Parts.make_fist(PackedByteArray()).is_empty(), "no hand, no fist")

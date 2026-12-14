@@ -120,6 +120,14 @@ func _load_parts(vox_path: String) -> bool:
 		node.name = PART_NODES[part]
 		node.position = pivot
 		node.add_child(m)
+		if entry.has("fist"):
+			# A closed fist beside the open hand, hidden until RigAnimator shows it.
+			var fist := MeshInstance3D.new()
+			fist.name = "Fist"
+			fist.mesh = VoxLoader.load_mesh(entry["fist"], size)
+			fist.position = -pivot
+			fist.visible = false
+			node.add_child(fist)
 		nodes[part] = node
 	if not nodes.has("torso"):
 		for n: Node3D in nodes.values():
@@ -184,6 +192,9 @@ static func model_parts_info(vox_path: String) -> Dictionary:
 			if not FileAccess.file_exists(path):
 				return {}
 			entry["path"] = path
+			var fist: String = String((e as Dictionary).get("fist", ""))
+			if fist != "" and not fist.contains("..") and FileAccess.file_exists(vox_path.get_base_dir().path_join(fist)):
+				entry["fist"] = vox_path.get_base_dir().path_join(fist)
 		elif part != "head":
 			return {}
 		out[part] = entry

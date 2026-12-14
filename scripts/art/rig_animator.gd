@@ -198,9 +198,27 @@ func step(dt: float) -> void:
 		var goal_pos: Vector3 = (_rest_pos["hips"] as Vector3) + _hips_offset
 		hips.position = goal_pos if snap else hips.position.lerp(goal_pos, minf(tuning.smooth_rate * dt, 1.0))
 
+	# Fists close to fight (guard, punches, barrage) and open otherwise.
+	_set_fists(_guard or _punch_side != "" or _barrage)
+
 	_age_afterimages(frames)
 	if new_barrage_punch:
 		_spawn_afterimage("r" if _barrage_index % 2 == 0 else "l")
+
+
+## Shows each hand's "Fist" mesh instead of its open "Mesh" (rigs without fists keep
+## their open hands).
+func _set_fists(closed: bool) -> void:
+	for key: String in ["hand_l", "hand_r"]:
+		if not rig.has(key) or not is_instance_valid(rig[key]):
+			continue
+		var hand: Node3D = rig[key]
+		var fist: Node3D = hand.get_node_or_null("Fist") as Node3D
+		var open: Node3D = hand.get_node_or_null("Mesh") as Node3D
+		if fist == null or open == null:
+			continue
+		fist.visible = closed
+		open.visible = not closed
 
 
 # --- Poses ---------------------------------------------------------------------
