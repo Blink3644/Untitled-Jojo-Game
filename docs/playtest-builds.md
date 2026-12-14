@@ -17,10 +17,23 @@ The repo is private, so friends need to be added as collaborators (repo Settings
 - **Without the character pack (from anywhere):** push a tag named `playtest-<something>`. The "Playtest release" GitHub Action builds the zip on Linux and publishes it as a prerelease. Example: `git tag playtest-2026-12-14` then `git push origin playtest-2026-12-14`.
 - **With the character pack (from Elijah's PC):** commit first, then run `Build Playtest.bat -Release`. It builds locally, pushes the branch and runs `gh release create playtest-<commit>` with the zip. The pack never goes into git, only into the release zip.
 
+## Auto-update
+
+On launch an exported build asks GitHub for the newest `playtest-*` release (`autoload/updater.gd`). If its tag isn't `playtest-<this build's version.txt>`, it downloads the zip, unpacks it into `_update/` next to the exe, renames the running `StandGame.exe` / `StandGame.console.exe` to `*.old.exe` (Windows lets you rename a running exe but not overwrite it), copies the new files over, starts the new exe and quits. The next launch deletes the `.old.exe` files. Files the zip doesn't contain, like a pack the friend already had, are left alone.
+
+- Works without login only while the repo is public. A private repo needs a GitHub token in `user://update.cfg` (`[github]` then `token="..."`).
+- Skipped in the editor, in headless runs, for `-dirty` builds, and for `--host`/`--join` command-line runs.
+- If the last run crashed, the crash-report question comes first, because updating restarts the game.
+
+## Crash reports
+
+`autoload/crash_reporter.gd` writes `user://running.lock` at startup and deletes it on a clean exit. If the lock is still there on the next launch, the menu asks whether to send the previous run's log (Godot's newest rotated `user://logs/godot*.log`). Reports go to a Discord webhook when `crash_report.cfg` (`[report]` then `webhook_url="https://discord.com/api/webhooks/..."`) sits next to the exe. The build script copies it from the gitignored `crash_report.cfg` in the project folder. Without a webhook, Send opens a prefilled GitHub issue and copies the full log to the clipboard. `project.godot` sets `flush_stdout_on_print` so the log survives a hard crash.
+
 ## Local character pack
 
 Canon-named models and names stay on Elijah's PC and are never committed. They ride along in the zip instead:
 
+- The pack must contain a `CREDITS.md` with each model's author and license, or the build stops (CC-BY requires credit).
 - Put them in `character_pack/` at the project root (gitignored), or pass `-Pack C:\some\folder` / `--pack DIR`. `-NoPack` / `--no-pack` builds without it.
 - The layout mirrors `user://`: `character_pack/characters/<id>.vox`, `<id>.json`, `<id>_head.vox`, `<id>_parts/`. The build script adds a `.gdignore` inside it so the editor doesn't import it, and leaves that file out of the zip.
 - The build copies the folder next to the exe. At runtime `CharacterPack.resolve("characters/<id>.vox")` (`scripts/core/character_pack.gd`) returns the file's absolute OS path (read it with FileAccess, or `GLTFDocument.append_from_file` for .glb, not `load()`), or "" if the pack or file is missing. In the editor it always returns "", so the editor keeps reading `user://characters/`.

@@ -153,6 +153,9 @@ if (-not (Test-Path -LiteralPath (Join-Path $out "StandGame.exe"))) { throw "Exp
 
 if (-not $NoPack -and $Pack) {
 	if (-not (Test-Path -LiteralPath $Pack)) { throw "Character pack not found: $Pack" }
+	if (-not (Test-Path -LiteralPath (Join-Path $Pack "CREDITS.md"))) {
+		throw "The character pack needs a CREDITS.md listing each model's author and license (CC-BY requires credit)."
+	}
 	Write-Host "== Bundling character pack from $Pack"
 	$packOut = Join-Path $out "character_pack"
 	New-Item -ItemType Directory -Force -Path $packOut | Out-Null

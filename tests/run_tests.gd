@@ -19,6 +19,7 @@ func _initialize() -> void:
 	_test_menu_settings_roundtrip()
 	_test_character_pack_paths()
 	_test_crash_reporter()
+	_test_updater_helpers()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures > 0 else 0)
 
@@ -121,3 +122,19 @@ func _test_crash_reporter() -> void:
 	for n: String in DirAccess.get_files_at(dir):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(dir.path_join(n)))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(dir))
+
+
+func _test_updater_helpers() -> void:
+	var U: GDScript = load("res://autoload/updater.gd")
+	var releases: Array = [
+		{"tag_name": "v1", "draft": false},
+		{"tag_name": "playtest-draft", "draft": true},
+		{"tag_name": "playtest-abc1234", "draft": false, "assets": [{"name": "notes.txt"}, {"name": "StandGame-abc1234.zip", "url": "u"}]},
+		{"tag_name": "playtest-old", "draft": false},
+	]
+	var latest: Dictionary = U.pick_latest_playtest(releases)
+	_check(latest.get("tag_name") == "playtest-abc1234", "picks the newest non-draft playtest release")
+	_check(U.pick_zip_asset(latest).get("name") == "StandGame-abc1234.zip", "picks the StandGame zip asset")
+	_check(U.pick_latest_playtest("junk").is_empty(), "ignores a bad API answer")
+	_check(U.strip_top_folder("StandGame/character_pack/a.vox") == "character_pack/a.vox", "strips the zip's top folder")
+	_check(U.strip_top_folder("StandGame/") == "", "top folder itself maps to nothing")

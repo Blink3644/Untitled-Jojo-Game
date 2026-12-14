@@ -14,6 +14,7 @@ run/flush_stdout_on_print=true
 
 Lobby="*res://autoload/lobby.gd"
 CrashReporter="*res://autoload/crash_reporter.gd"
+Updater="*res://autoload/updater.gd"
 
 [display]
 

@@ -34,8 +34,12 @@ func _ready() -> void:
 	_join_button.pressed.connect(_on_join_pressed)
 	Lobby.join_failed.connect(_on_join_failed)
 	CrashReporter.report_sent.connect(_on_crash_report_sent)
-	if CrashReporter.has_pending_report() and not Lobby.auto_start_pending_has_args():
-		_ask_to_send_crash_report.call_deferred()
+	if not Lobby.auto_start_pending_has_args():
+		# The crash question comes first: updating restarts the game, which would lose the report.
+		if CrashReporter.has_pending_report():
+			_ask_to_send_crash_report.call_deferred()
+		else:
+			_start_update_check()
 	if Lobby.auto_start_pending:
 		Lobby.auto_start_pending = false
 		var args: Dictionary[String, String] = NetCodec.parse_user_args(OS.get_cmdline_user_args())
@@ -125,9 +129,30 @@ func _ask_to_send_crash_report() -> void:
 	dialog.confirmed.connect(func() -> void:
 		_status_label.text = "Sending crash report..."
 		CrashReporter.send_report(NetCodec.sanitize_name(_name_edit.text)))
-	dialog.canceled.connect(CrashReporter.dismiss_report)
+	dialog.canceled.connect(func() -> void:
+		CrashReporter.dismiss_report()
+		_start_update_check())
 	dialog.popup_centered()
 
 
 func _on_crash_report_sent(_ok: bool, message: String) -> void:
 	_status_label.text = message
+	_start_update_check()
+
+
+func _start_update_check() -> void:
+	if Updater.is_done() or Updater.busy:
+		return
+	if not Updater.status_changed.is_connected(_on_update_status):
+		Updater.status_changed.connect(_on_update_status)
+		Updater.finished.connect(_on_update_finished)
+	_set_buttons_enabled(false)
+	Updater.check_and_update()
+
+
+func _on_update_status(text: String) -> void:
+	_status_label.text = text
+
+
+func _on_update_finished() -> void:
+	_set_buttons_enabled(true)

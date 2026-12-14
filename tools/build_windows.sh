@@ -39,6 +39,7 @@ echo "== Exporting Windows build"
 
 if [[ "$USE_PACK" == 1 && -n "$PACK" ]]; then
 	[[ -d "$PACK" ]] || { echo "Character pack not found: $PACK" >&2; exit 1; }
+	[[ -f "$PACK/CREDITS.md" ]] || { echo "The character pack needs a CREDITS.md listing each model's author and license (CC-BY requires credit)." >&2; exit 1; }
 	echo "== Bundling character pack from $PACK"
 	mkdir -p "$OUT/character_pack"
 	cp -R "$PACK"/. "$OUT/character_pack/"
