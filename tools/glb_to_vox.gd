@@ -27,6 +27,11 @@ extends SceneTree
 ##                        for files with two characters in them. The parts are listed in a note.
 ##   --yaw <degrees>      turn the model if it ends up facing the wrong way
 ##   --hollow             keep only the shell instead of a solid model
+##   --prop               an object, not a character (weapon, furniture, scenery): keeps its
+##                        real size at the same voxel size as a 128-tall character, skips arm
+##                        posing, the fine head and face marks, and saves to user://props/
+##   --metres <m>         props: the real length of the longest side, when the file's units
+##                        are off (some files are in centimetres or have no real scale)
 ##   --verbose            list each flat tone found and the palette colour it became,
 ##                        and each mesh part (for --only)
 ##   --allow-glow         let colours use the reserved glowing materials (Hamon gold etc.)
@@ -58,7 +63,7 @@ func _init() -> void:
 	if out_path == "":
 		if id == "":
 			id = input.get_file().get_basename().to_snake_case()
-		out_path = "user://characters/%s.vox" % id
+		out_path = ("user://props/%s.vox" if bool(parsed["opts"].get("prop", false)) else "user://characters/%s.vox") % id
 
 	print("Converting %s ..." % input)
 	var started: int = Time.get_ticks_msec()
@@ -76,10 +81,10 @@ func _init() -> void:
 	var size: Vector3i = model["size"]
 	# Sidecar <name>.json: the voxel size when the model isn't 64 voxels tall (keeps the
 	# in-game height), and the original model's credits when the file carries them.
-	var vsize: float = snappedf(0.03 * 64.0 / size.z, 0.0001)
+	var vsize: float = snappedf(float(model.get("voxel_size", 0.03 * 64.0 / size.z)), 0.0001)
 	var side: String = out_path.get_basename() + ".json"
 	var meta: Dictionary = {}
-	if size.z != 64:
+	if not is_equal_approx(vsize, 0.03):
 		meta["voxel_size"] = vsize
 	var head_path: String = out_path.get_basename() + "_head.vox"
 	if model.has("head"):

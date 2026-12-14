@@ -27,6 +27,8 @@ func _init() -> void:
 	_test_convert()
 	_test_arms_down()
 	_test_floor_props()
+	_test_fill_open_bottom()
+	_test_specks()
 	print("glb to vox tests: %d failure(s)" % failures)
 	quit(1 if failures > 0 else 0)
 
@@ -135,6 +137,7 @@ func _test_convert() -> void:
 
 	check(Voxelizer.convert_file("user://does_not_exist.glb").has("error"), "a missing file reports an error")
 	_test_fine_head(mesh)
+	_test_prop()
 	DirAccess.remove_absolute(TMP_GLB)
 	DirAccess.remove_absolute(TMP_VOX)
 
@@ -223,6 +226,67 @@ func _test_floor_props() -> void:
 	for p: Vector3 in tris["pos"]:
 		far = maxf(far, p.x)
 	check(far < 0.5, "nothing is left out beside the body (x up to %.2f)" % far)
+
+
+## Props keep their real size at a 128-tall character's voxel size, and get no head file.
+func _test_prop() -> void:
+	var prop: Dictionary = Voxelizer.convert_file(TMP_GLB, {"prop": true, "palette": "gaslight"})
+	check(not prop.has("error"), "probe converts as a prop (%s)" % prop.get("error", "ok"))
+	if prop.has("error"):
+		return
+	var size: Vector3i = prop["size"]
+	check(absi(size.z - 134) <= 1, "a 2 m prop is 2 / 0.015 = 134 voxels tall (got %d)" % size.z)
+	check(is_equal_approx(float(prop["voxel_size"]), 0.015), "a prop reports 0.015 m voxels")
+	check(not prop.has("head"), "a prop gets no fine head")
+	var small: Dictionary = Voxelizer.convert_file(TMP_GLB, {"prop": true, "metres": 1.0, "palette": "gaslight"})
+	check(absi((small["size"] as Vector3i).z - 67) <= 1, "--metres 1 makes the longest side 1 m (%d voxels)" % (small["size"] as Vector3i).z)
+
+
+## A coat open at the bottom fills solid; a notch open to the front stays open; a
+## one-voxel pinhole in a wall is filled.
+func _test_fill_open_bottom() -> void:
+	var size := Vector3i(12, 12, 12)
+	var grid := PackedByteArray()
+	grid.resize(size.x * size.y * size.z)
+	var at := func(x: int, y: int, z: int) -> int: return x + size.x * (y + size.y * z)
+	# A tube: walls from z 2 to 9 around x,y 2..9, a lid at z 10, no bottom.
+	for z: int in range(2, 11):
+		for y: int in range(2, 10):
+			for x: int in range(2, 10):
+				var wall: bool = x == 2 or x == 9 or y == 2 or y == 9 or z == 10
+				if wall:
+					grid[at.call(x, y, z)] = 1
+	grid[at.call(9, 5, 6)] = 0  # pinhole in the front wall
+	Voxelizer._fill_interior(grid, size)
+	check(grid[at.call(5, 5, 4)] != 0, "inside a coat open at the bottom is filled")
+	check(grid[at.call(5, 5, 2)] != 0, "the filling reaches the hem")
+	check(grid[at.call(9, 5, 6)] != 0, "a pinhole in the wall is filled")
+	check(grid[at.call(5, 5, 1)] == 0, "nothing is added below the hem")
+	# A U open to the front (+X): the gap stays open, so silhouettes keep their gaps.
+	grid.fill(0)
+	for z: int in range(2, 8):
+		for y: int in range(2, 10):
+			for x: int in range(2, 6):
+				if x == 2 or y == 2 or y == 9 or z == 7:
+					grid[at.call(x, y, z)] = 1
+	Voxelizer._fill_interior(grid, size)
+	check(grid[at.call(4, 5, 4)] == 0, "a gap open to the front stays open")
+
+
+## A tiny loose speck goes; a bigger loose piece (an earring) stays.
+func _test_specks() -> void:
+	var v := PackedByteArray()
+	for z: int in 6:
+		for y: int in 6:
+			for x: int in 6:
+				v.append_array([x, y, z, 1])
+	v.append_array([10, 10, 10, 2])  # speck
+	for z: int in 3:
+		for y: int in 3:
+			v.append_array([20, y, z, 3])  # 9-voxel piece
+	var model: Dictionary = {"voxels": v}
+	var dropped: int = Voxelizer._drop_specks(model, 8)
+	check(dropped == 1 and (model["voxels"] as PackedByteArray).size() / 4 == 216 + 9, "a 1-voxel speck goes, a 9-voxel piece stays (dropped %d)" % dropped)
 
 
 func _bone(skel: Skeleton3D, bone_name: String, parent: int, offset: Vector3) -> int:

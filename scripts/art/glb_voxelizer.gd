@@ -33,11 +33,20 @@ const DEFAULTS: Dictionary = {
 	"shades": true,  ## fold lit and shaded versions of one colour into one flat colour (the game's toon shader does the shading)
 	"despeckle": 2,  ## recolour patches of this many voxels or fewer that match nothing around them (0 = off)
 	"fine_head": true,  ## also make the head at twice the detail, as a separate file (see split_head)
+	"prop": false,  ## an object, not a character: real-world size, no arm lowering, no head or face steps
+	"metres": 0.0,  ## props only: size of the longest side in metres (0 = trust the file's own units)
 }
+
+## Voxel size in metres for props, the same as a 128-tall character (0.03 m x 64 / 128),
+## so props and characters converted at the default height match in game.
+const PROP_VOXEL_SIZE: float = 0.015
 
 ## Where the fine head starts, as a share of the model's height (just under the chin
 ## on a typical figure; long hair below it stays in the body).
 const HEAD_CUT: float = 0.86
+
+## Loose pieces smaller than this many voxels are dropped as specks.
+const SPECK_MAX: int = 8
 
 ## Samples per voxel along a triangle edge. 2 means one sample every half voxel.
 const SAMPLES_PER_VOXEL: float = 2.0
@@ -57,7 +66,10 @@ static func convert_file(path: String, options: Dictionary = {}) -> Dictionary:
 		return result
 	result["stats"]["notes"] = tris["notes"]
 	result["stats"]["parts"] = tris.get("parts", PackedStringArray())
+	result["stats"]["specks"] = _drop_specks(result, SPECK_MAX)
 	add_fine_head(result, tris, opts)
+	if result.has("head"):
+		result["stats"]["specks"] += _drop_specks(result["head"], SPECK_MAX)
 	return result
 
 
@@ -85,11 +97,6 @@ static func split_head(model: Dictionary, fine: Dictionary) -> void:
 	var size: Vector3i = model["size"]
 	var fsize: Vector3i = fine["size"]
 	var cut: int = int(size.z * HEAD_CUT)
-	var body := PackedByteArray()
-	var voxels: PackedByteArray = model["voxels"]
-	for i: int in voxels.size() / 4:
-		if voxels[i * 4 + 2] < cut:
-			body.append_array([voxels[i * 4], voxels[i * 4 + 1], voxels[i * 4 + 2], voxels[i * 4 + 3]])
 	var head := PackedByteArray()
 	var fv: PackedByteArray = fine["voxels"]
 	for i: int in fv.size() / 4:
@@ -97,6 +104,27 @@ static func split_head(model: Dictionary, fine: Dictionary) -> void:
 			head.append_array([fv[i * 4], fv[i * 4 + 1], fv[i * 4 + 2] - cut * 2, fv[i * 4 + 3]])
 	if head.is_empty():
 		return
+	# The cut can catch the tips of a collar or shoulders, which then float loose in the
+	# head file (and would turn with the head when it is animated). They go back to the
+	# body: the body keeps its own voxels under them.
+	var keep_in_body: Dictionary = {}
+	var pieces: Array = _pieces(head)
+	for p: int in range(1, pieces.size()):
+		var piece: PackedInt32Array = pieces[p]
+		for v: int in piece:
+			keep_in_body[Vector3i(head[v * 4] / 2, head[v * 4 + 1] / 2, cut + head[v * 4 + 2] / 2)] = true
+	if pieces.size() > 1:
+		var main := PackedByteArray()
+		var piece0: PackedInt32Array = pieces[0]
+		for v: int in piece0:
+			main.append_array([head[v * 4], head[v * 4 + 1], head[v * 4 + 2], head[v * 4 + 3]])
+		head = main
+	var body := PackedByteArray()
+	var voxels: PackedByteArray = model["voxels"]
+	for i: int in voxels.size() / 4:
+		var q := Vector3i(voxels[i * 4], voxels[i * 4 + 1], voxels[i * 4 + 2])
+		if q.z < cut or keep_in_body.has(q):
+			body.append_array([q.x, q.y, q.z, voxels[i * 4 + 3]])
 	model["voxels"] = body
 	var hsize := Vector3i(fsize.x, fsize.y, fsize.z - cut * 2)
 	# Mesh origins are the footprint centre at the model's floor (VoxLoader). A fine voxel
@@ -108,9 +136,66 @@ static func split_head(model: Dictionary, fine: Dictionary) -> void:
 	}
 
 
+## Splits a voxel list (x, y, z, colour bytes) into pieces that touch, even only at a
+## corner. Returns arrays of voxel numbers, biggest piece first.
+static func _pieces(voxels: PackedByteArray) -> Array:
+	var at: Dictionary = {}
+	var n: int = voxels.size() / 4
+	for v: int in n:
+		at[Vector3i(voxels[v * 4], voxels[v * 4 + 1], voxels[v * 4 + 2])] = v
+	var seen := PackedByteArray()
+	seen.resize(n)
+	var pieces: Array = []
+	for start: int in n:
+		if seen[start] != 0:
+			continue
+		seen[start] = 1
+		var piece := PackedInt32Array([start])
+		var head: int = 0
+		while head < piece.size():
+			var v: int = piece[head]
+			head += 1
+			var q := Vector3i(voxels[v * 4], voxels[v * 4 + 1], voxels[v * 4 + 2])
+			for dz: int in range(-1, 2):
+				for dy: int in range(-1, 2):
+					for dx: int in range(-1, 2):
+						var o: int = int(at.get(q + Vector3i(dx, dy, dz), -1))
+						if o >= 0 and seen[o] == 0:
+							seen[o] = 1
+							piece.append(o)
+		pieces.append(piece)
+	pieces.sort_custom(func(a: PackedInt32Array, b: PackedInt32Array) -> bool: return a.size() > b.size())
+	return pieces
+
+
+## Drops loose specks: pieces of fewer than `max_size` voxels that touch nothing else.
+## Real loose parts (earrings, a floating emblem) are bigger than that and stay.
+static func _drop_specks(model: Dictionary, max_size: int) -> int:
+	var voxels: PackedByteArray = model["voxels"]
+	var pieces: Array = _pieces(voxels)
+	var dropped: int = 0
+	var out := PackedByteArray()
+	for p: int in pieces.size():
+		var piece: PackedInt32Array = pieces[p]
+		if p > 0 and piece.size() < max_size:
+			dropped += piece.size()
+			continue
+		for v: int in piece:
+			out.append_array([voxels[v * 4], voxels[v * 4 + 1], voxels[v * 4 + 2], voxels[v * 4 + 3]])
+	if dropped > 0:
+		model["voxels"] = out
+	return dropped
+
+
 static func with_defaults(options: Dictionary) -> Dictionary:
 	var opts: Dictionary = DEFAULTS.duplicate()
 	opts.merge(options, true)
+	if bool(opts["prop"]):
+		# Character-only steps: posing arms, the fine head, face marks, dropping loose
+		# pieces from the floor (on a prop they are part of it).
+		opts["arms_down"] = 0.0
+		opts["fine_head"] = false
+	opts["_head_start"] = 2.0 if bool(opts["prop"]) else HEAD_START
 	return opts
 
 
@@ -130,12 +215,13 @@ static func load_triangles(path: String, opts: Dictionary) -> Dictionary:
 	root.free()
 	if (tris["pos"] as PackedVector3Array).is_empty():
 		return {"error": "%s has no triangles" % path}
-	_drop_floor_props(tris)
+	if not bool(opts["prop"]):
+		_drop_floor_props(tris)
 	_lower_static_arms(tris, opts)
 	# Still much wider than tall with several parts: probably two characters side by
 	# side (a user and their Stand). Say how to pick one.
 	var parts: PackedStringArray = tris["parts"]
-	if parts.size() > 1 and String(opts.get("only", "")) == "":
+	if parts.size() > 1 and String(opts.get("only", "")) == "" and not bool(opts["prop"]):
 		var lo := Vector3(INF, INF, INF)
 		var hi := -lo
 		for p: Vector3 in tris["pos"]:
@@ -554,7 +640,7 @@ static func voxelize(tris: Dictionary, opts: Dictionary) -> Dictionary:
 		vt[i] = (mv[i] - lo) * scale
 	if bool(opts["project"]):
 		var buckets: Dictionary = _bucket_triangles(vt, size)
-		var trimmed: int = _project_colours(lab, hits, surface, size, vt, uvs, cols, texs, buckets, cutoff, bool(opts["trim"]), float(opts["detail"]))
+		var trimmed: int = _project_colours(lab, hits, surface, size, vt, uvs, cols, texs, buckets, cutoff, bool(opts["trim"]), float(opts["detail"]), float(opts.get("_head_start", HEAD_START)))
 		if trimmed > 0:
 			var kept := PackedInt32Array()
 			for cell: int in surface:
@@ -642,7 +728,7 @@ static func voxelize(tris: Dictionary, opts: Dictionary) -> Dictionary:
 	for i: int in 256:
 		pal_labs.append(_oklab(palette[i]))
 	if int(opts["despeckle"]) > 0:
-		_despeckle(grid, surface, size, int(opts["despeckle"]))
+		_despeckle(grid, surface, size, int(opts["despeckle"]), float(opts.get("_head_start", HEAD_START)))
 	for _pass: int in int(opts["smooth"]):
 		_smooth(grid, size, pal_labs)
 
@@ -661,6 +747,7 @@ static func voxelize(tris: Dictionary, opts: Dictionary) -> Dictionary:
 					used[ci] = int(used.get(ci, 0)) + 1
 	return {
 		"size": size, "voxels": voxels, "palette": palette, "_tones": tone_labs, "_draw_as": draw_as,
+		"voxel_size": PROP_VOXEL_SIZE if bool(opts["prop"]) else 0.03 * 64.0 / size.z,
 		"stats": {
 			"surface_voxels": surface_count, "voxels": voxels.size() / 4,
 			"colours_used": used, "triangles": pos.size() / 3, "warnings": warnings,
@@ -710,7 +797,7 @@ const FACE_DIRS: Array[Vector3i] = [Vector3i(1, 0, 0), Vector3i(-1, 0, 0), Vecto
 ## Returns how many voxels were dropped; dropped voxels get hits = 0.
 static func _project_colours(lab: PackedVector3Array, hits: PackedInt32Array, surface: PackedInt32Array,
 		size: Vector3i, vt: PackedVector3Array, uvs: PackedVector2Array, cols: PackedColorArray,
-		texs: Array, buckets: Dictionary, cutoff: float, trim: bool, detail: float) -> int:
+		texs: Array, buckets: Dictionary, cutoff: float, trim: bool, detail: float, head_start: float = HEAD_START) -> int:
 	var sx: int = size.x
 	var sxy: int = size.x * size.y
 	var occupied := PackedByteArray()
@@ -803,7 +890,7 @@ static func _project_colours(lab: PackedVector3Array, hits: PackedInt32Array, su
 			var samples: Array[Vector3] = all_samples[cell]
 			var best: Vector3 = lab[cell]
 			var best_score: float = -1.0
-			var in_head: bool = p.z >= int(size.z * HEAD_START)
+			var in_head: bool = p.z >= int(size.z * head_start)
 			for g: Array in _group_colours(samples):
 				var share: float = float(g[1]) / samples.size()
 				var face_mark: bool = in_head and (g[0] as Vector3).x < context.x - 0.05
@@ -826,7 +913,7 @@ static func _project_colours(lab: PackedVector3Array, hits: PackedInt32Array, su
 			if c.is_equal_approx(medoids[cell]):
 				continue
 			var p := Vector3i(cell % sx, (cell / sx) % size.y, cell / sxy)
-			if p.z >= int(size.z * HEAD_START) and c.x < (medoids[cell] as Vector3).x - 0.05:
+			if p.z >= int(size.z * head_start) and c.x < (medoids[cell] as Vector3).x - 0.05:
 				continue  # a face mark: one voxel is enough
 			var linked: bool = false
 			for dz: int in range(-1, 2):
@@ -973,9 +1060,18 @@ static func _frame(pos: PackedVector3Array, opts: Dictionary) -> Dictionary:
 		warnings.append("the model is much wider than it is tall: it may be lying down, or be a T-pose with long props")
 	var height: int = int(opts["height"])
 	var scale: float = float(height) / extent.z
+	if bool(opts.get("prop", false)):
+		# Props keep their real size: metres from the file (glTF units are metres), or
+		# the longest side given by "metres".
+		var longest: float = maxf(extent.z, maxf(extent.x, extent.y))
+		var metres: float = float(opts.get("metres", 0.0))
+		scale = (metres / longest if metres > 0.0 else 1.0) / PROP_VOXEL_SIZE
+		height = maxi(int(ceil(extent.z * scale)), 1)
+		warnings.clear()
 	var size := Vector3i(int(extent.x * scale) + 1, int(extent.y * scale) + 1, height)
 	if size.x > VoxWriterScript.MAX_SIDE or size.y > VoxWriterScript.MAX_SIDE or size.z > VoxWriterScript.MAX_SIDE:
-		return {"error": "model would be %s voxels; .vox allows %d per side. Use a smaller --height." % [size, VoxWriterScript.MAX_SIDE]}
+		var fix: String = "Give its real size with --metres (its file may be in centimetres)." if bool(opts.get("prop", false)) else "Use a smaller --height."
+		return {"error": "model would be %s voxels; .vox allows %d per side. %s" % [size, VoxWriterScript.MAX_SIDE, fix]}
 	return {"mv": mv, "lo": lo, "scale": scale, "size": size, "warnings": warnings}
 
 
@@ -1227,7 +1323,12 @@ static func _smooth(grid: PackedByteArray, size: Vector3i, labs: Array[Vector3])
 ## Marks empty cells that can't be reached from outside as inside, and colours each
 ## one like the nearest surface voxel (breadth-first from the surface).
 static func _fill_interior(grid: PackedByteArray, size: Vector3i) -> void:
-	var outside: PackedByteArray = _outside(grid, size)
+	var outside: PackedByteArray = _outside(grid, size, _sheltered(grid, size))
+	_fill_bfs(grid, size, outside)
+	_fill_pinholes(grid, size)
+
+
+static func _fill_bfs(grid: PackedByteArray, size: Vector3i, outside: PackedByteArray) -> void:
 	var queue := PackedInt32Array()
 	for i: int in grid.size():
 		if grid[i] != 0:
@@ -1243,16 +1344,19 @@ static func _fill_interior(grid: PackedByteArray, size: Vector3i) -> void:
 
 
 ## 1 for every empty cell reachable from the edge of the grid (outside the model).
-static func _outside(grid: PackedByteArray, size: Vector3i) -> PackedByteArray:
+## Cells marked in `walls` (see _sheltered) block the flood like voxels do.
+static func _outside(grid: PackedByteArray, size: Vector3i, walls: PackedByteArray = PackedByteArray()) -> PackedByteArray:
 	var outside := PackedByteArray()
 	outside.resize(grid.size())
+	if walls.is_empty():
+		walls.resize(grid.size())
 	var queue := PackedInt32Array()
 	for z: int in size.z:
 		for y: int in size.y:
 			for x: int in size.x:
 				if x == 0 or y == 0 or z == 0 or x == size.x - 1 or y == size.y - 1 or z == size.z - 1:
 					var i: int = x + size.x * (y + size.y * z)
-					if grid[i] == 0:
+					if grid[i] == 0 and walls[i] == 0:
 						outside[i] = 1
 						queue.append(i)
 	var head: int = 0
@@ -1260,10 +1364,91 @@ static func _outside(grid: PackedByteArray, size: Vector3i) -> PackedByteArray:
 		var i: int = queue[head]
 		head += 1
 		for nb: int in _neighbours(i, size):
-			if grid[nb] == 0 and outside[nb] == 0:
+			if grid[nb] == 0 and outside[nb] == 0 and walls[nb] == 0:
 				outside[nb] = 1
 				queue.append(nb)
 	return outside
+
+
+## Empty cells the fill should treat as inside although air can reach them:
+## cells boxed in on all four sides and from above, so a coat or skirt open at the
+## bottom fills solid instead of staying a hollow shell (a straight line from the cell
+## hits the model in each of those five directions; below may be open).
+## Gaps that open to the front, back or sides (between the legs, under the chin, the
+## armpits) stay open, so silhouettes don't change.
+static func _sheltered(grid: PackedByteArray, size: Vector3i) -> PackedByteArray:
+	var n: int = grid.size()
+	var hits := PackedByteArray()
+	hits.resize(n)
+	var sx: int = size.x
+	var sxy: int = size.x * size.y
+	# Sweep each line both ways, counting the directions that have met a voxel.
+	for z: int in size.z:
+		for y: int in size.y:
+			var lo: bool = false
+			var hi: bool = false
+			for x: int in sx:
+				var a: int = x + sx * y + sxy * z
+				var b: int = (sx - 1 - x) + sx * y + sxy * z
+				if grid[a] != 0: lo = true
+				elif lo: hits[a] += 1
+				if grid[b] != 0: hi = true
+				elif hi: hits[b] += 1
+		for x: int in sx:
+			var lo: bool = false
+			var hi: bool = false
+			for y: int in size.y:
+				var a: int = x + sx * y + sxy * z
+				var b: int = x + sx * (size.y - 1 - y) + sxy * z
+				if grid[a] != 0: lo = true
+				elif lo: hits[a] += 1
+				if grid[b] != 0: hi = true
+				elif hi: hits[b] += 1
+	for y: int in size.y:
+		for x: int in sx:
+			var above: bool = false
+			for z: int in range(size.z - 1, -1, -1):
+				var i: int = x + sx * y + sxy * z
+				if grid[i] != 0: above = true
+				elif above: hits[i] += 1
+	var walls := PackedByteArray()
+	walls.resize(n)
+	for i: int in n:
+		if grid[i] != 0:
+			continue
+		if hits[i] == 5:
+			walls[i] = 1
+	return walls
+
+
+## Fills pinholes: empty cells with model on five or six of their six faces, coloured
+## like most of those neighbours. Repeats while anything changes (up to 16 rounds), so
+## a one-voxel tunnel into the model closes from the inside out.
+static func _fill_pinholes(grid: PackedByteArray, size: Vector3i) -> int:
+	var filled: int = 0
+	for _round: int in 16:
+		var fills: Dictionary = {}
+		for i: int in grid.size():
+			if grid[i] != 0:
+				continue
+			var votes: Dictionary = {}
+			var full: int = 0
+			for nb: int in _neighbours(i, size):
+				if grid[nb] != 0:
+					full += 1
+					votes[grid[nb]] = int(votes.get(grid[nb], 0)) + 1
+			if full >= 5:
+				var best: int = 0
+				for c: int in votes:
+					if best == 0 or int(votes[c]) > int(votes[best]):
+						best = c
+				fills[i] = best
+		if fills.is_empty():
+			break
+		for i: int in fills:
+			grid[i] = fills[i]
+		filled += fills.size()
+	return filled
 
 
 static func _neighbours(i: int, size: Vector3i) -> PackedInt32Array:
@@ -1425,7 +1610,7 @@ static func _shade_of(t: Vector3, b: Vector3) -> bool:
 ## Patches of one colour that are tiny (max_size voxels or fewer, joined on faces,
 ## edges or corners) take the most common colour touching them. These are leftovers
 ## of texture noise; real details that survived detail rescue are lines and shapes.
-static func _despeckle(grid: PackedByteArray, surface: PackedInt32Array, size: Vector3i, max_size: int) -> void:
+static func _despeckle(grid: PackedByteArray, surface: PackedInt32Array, size: Vector3i, max_size: int, head_start: float = HEAD_START) -> void:
 	var sx: int = size.x
 	var sxy: int = size.x * size.y
 	var seen: Dictionary = {}
@@ -1456,7 +1641,7 @@ static func _despeckle(grid: PackedByteArray, surface: PackedInt32Array, size: V
 								patch.append(nb)
 						else:
 							touching[c] = int(touching.get(c, 0)) + 1
-		if patch.size() > max_size or touching.is_empty() or start / sxy >= int(size.z * HEAD_START):
+		if patch.size() > max_size or touching.is_empty() or start / sxy >= int(size.z * head_start):
 			continue
 		var top: int = 0
 		var top_n: int = 0
