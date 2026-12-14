@@ -7,7 +7,8 @@ extends MeshInstance3D
 ##   one, no rebuild needed). On Windows that is
 ##   %APPDATA%/Godot/app_userdata/<project name>/characters/.
 ##
-## Models must face +X in MagicaVoxel and stand on z = 0. If the file is missing or
+## Models must face +X in MagicaVoxel and stand on z = 0. An optional <model_id>.json
+## next to the file can set "voxel_size" for that model (see model_voxel_size). If the file is missing or
 ## broken, a placeholder capsule is shown instead, so a bad file never breaks a match.
 
 const USER_DIR: String = "user://characters/"
@@ -25,6 +26,21 @@ const RES_DIR: String = "res://assets/characters/"
 
 var loaded_path: String = ""
 
+## Rigid animation parts (see _load_parts), by node name. Empty when the model has no
+## parts, or is the placeholder capsule.
+var parts: Dictionary = {}
+## Node names of the parts. They nest like bones (VoxelParts.PARENT): Hips carries
+## Torso (the chest) and the legs; Torso carries Head and the arms; each arm carries its
+## forearm and hand, each leg its shin and foot. Each node sits at its joint, so
+## rotating it swings that part, and everything below it, about the joint.
+const PART_NODES: Dictionary = {
+	"hips": "Hips", "torso": "Torso", "head": "Head",
+	"arm_l": "ArmL", "forearm_l": "ForearmL", "hand_l": "HandL",
+	"arm_r": "ArmR", "forearm_r": "ForearmR", "hand_r": "HandR",
+	"leg_l": "LegL", "shin_l": "ShinL", "foot_l": "FootL",
+	"leg_r": "LegR", "shin_r": "ShinR", "foot_r": "FootR",
+}
+
 
 func _ready() -> void:
 	reload()
@@ -34,7 +50,7 @@ func reload() -> void:
 	loaded_path = resolve_path(model_id)
 	var vox_mesh: ArrayMesh = null
 	if loaded_path != "":
-		vox_mesh = VoxLoader.load_mesh(loaded_path, voxel_size)
+		vox_mesh = VoxLoader.load_mesh(loaded_path, model_voxel_size(loaded_path, voxel_size))
 	if vox_mesh == null:
 		var capsule := CapsuleMesh.new()
 		capsule.height = 1.8
@@ -44,7 +60,203 @@ func reload() -> void:
 	else:
 		mesh = vox_mesh
 		position.y = 0.0
+	_clear_parts()
+	if vox_mesh != null and _load_parts(loaded_path):
+		mesh = null
+	else:
+		_load_head(loaded_path if vox_mesh != null else "")
 	rotation_degrees.y = yaw_offset_degrees
+
+
+## The node of an animation part ("torso", "head", "arm_l" ...), or null.
+func get_part(part: String) -> Node3D:
+	return parts.get(PART_NODES.get(part, ""), null)
+
+
+func _clear_parts() -> void:
+	for n: String in ["Head", "Hips", "Torso", "LegL", "LegR"]:
+		var old: Node = get_node_or_null(n)
+		if old != null:
+			remove_child(old)
+			old.queue_free()
+	parts.clear()
+
+
+## A converted model can come split into rigid parts, listed in its sidecar:
+## {"parts": {"torso": {"file": "<id>_parts/torso.vox", "pivot": [x, y, z]}, ...}},
+## pivot in metres from this model's origin, each file in the body's own grid. The
+## head part may have no file: then it is the fine head (model_head_info). Builds
+## the nested rig described at PART_NODES, each node at its joint with its mesh moved
+## back by the joint, so at rest the model looks exactly like the whole one. A part a
+## model lacks is skipped: its children hang off the nearest part above it (models
+## converted with six parts have no hips, forearms, hands, shins or feet).
+## Returns false (and builds nothing) unless every part loads.
+func _load_parts(vox_path: String) -> bool:
+	var info: Dictionary = model_parts_info(vox_path)
+	if info.is_empty():
+		return false
+	var size: float = model_voxel_size(vox_path, voxel_size)
+	var head_info: Dictionary = model_head_info(vox_path)
+	var nodes: Dictionary = {}
+	for part: String in PART_NODES:
+		if not info.has(part):
+			continue
+		var entry: Dictionary = info[part]
+		var pivot: Vector3 = entry["pivot"]
+		var m := MeshInstance3D.new()
+		m.name = "Mesh"
+		if entry.has("path"):
+			m.mesh = VoxLoader.load_mesh(entry["path"], size)
+			m.position = -pivot
+		elif part == "head" and not head_info.is_empty():
+			m.mesh = VoxLoader.load_mesh(head_info["path"], head_info["voxel_size"])
+			m.position = (head_info["offset"] as Vector3) - pivot
+		if m.mesh == null:
+			m.free()
+			for n: Node3D in nodes.values():
+				n.free()
+			return false
+		var node := Node3D.new()
+		node.name = PART_NODES[part]
+		node.position = pivot
+		node.add_child(m)
+		if entry.has("fist"):
+			# A closed fist beside the open hand, hidden until RigAnimator shows it.
+			var fist := MeshInstance3D.new()
+			fist.name = "Fist"
+			fist.mesh = VoxLoader.load_mesh(entry["fist"], size)
+			fist.position = -pivot
+			fist.visible = false
+			node.add_child(fist)
+		nodes[part] = node
+	if not nodes.has("torso"):
+		for n: Node3D in nodes.values():
+			n.free()
+		return false
+	# Parents first (PART_NODES lists them in that order), each child placed relative to
+	# its parent's joint.
+	for part: String in PART_NODES:
+		if not nodes.has(part):
+			continue
+		var node: Node3D = nodes[part]
+		var up: String = String(VoxelParts.PARENT.get(part, ""))
+		while up != "" and not nodes.has(up):
+			up = String(VoxelParts.PARENT.get(up, ""))
+		if up == "":
+			add_child(node)
+		else:
+			var parent: Node3D = nodes[up]
+			node.position -= _rest_position(parent)
+			parent.add_child(node)
+		parts[node.name] = node
+	return true
+
+
+## A part node's joint position in this model's space, at rest.
+func _rest_position(node: Node3D) -> Vector3:
+	var p: Vector3 = node.position
+	var up: Node = node.get_parent()
+	while up is Node3D and up != self:
+		p += (up as Node3D).position
+		up = up.get_parent()
+	return p
+
+
+## {part: {"pivot": Vector3, "path"?: String}} from a model's sidecar, or {} if it has
+## no parts or a listed file is missing.
+static func model_parts_info(vox_path: String) -> Dictionary:
+	if vox_path == "":
+		return {}
+	var side: String = vox_path.get_basename() + ".json"
+	if not FileAccess.file_exists(side):
+		return {}
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(side))
+	if not (data is Dictionary) or not ((data as Dictionary).get("parts") is Dictionary):
+		return {}
+	var out: Dictionary = {}
+	var listed: Dictionary = data["parts"]
+	for part: String in listed:
+		var e: Variant = listed[part]
+		if not (e is Dictionary) or not PART_NODES.has(part):
+			continue
+		var piv: Variant = (e as Dictionary).get("pivot", [])
+		if not (piv is Array) or (piv as Array).size() != 3:
+			return {}
+		var entry: Dictionary = {"pivot": Vector3(float(piv[0]), float(piv[1]), float(piv[2]))}
+		var file: String = String((e as Dictionary).get("file", ""))
+		if file != "":
+			# Only files beside the model: no climbing out of its folder.
+			if file.contains(".."):
+				return {}
+			var path: String = vox_path.get_base_dir().path_join(file)
+			if not FileAccess.file_exists(path):
+				return {}
+			entry["path"] = path
+			var fist: String = String((e as Dictionary).get("fist", ""))
+			if fist != "" and not fist.contains("..") and FileAccess.file_exists(vox_path.get_base_dir().path_join(fist)):
+				entry["fist"] = vox_path.get_base_dir().path_join(fist)
+		elif part != "head":
+			return {}
+		out[part] = entry
+	return out
+
+
+## A model can come with a finer head in its own file (the converter makes one so faces
+## keep their eyes and brows). The sidecar names it:
+## {"head": {"file": "<id>_head.vox", "voxel_size": 0.0075, "offset": [x, y, z]}},
+## offset in metres from this model's origin. It is shown as a child named Head.
+func _load_head(vox_path: String) -> void:
+	var old: Node = get_node_or_null("Head")
+	if old != null:
+		remove_child(old)
+		old.queue_free()
+	var info: Dictionary = model_head_info(vox_path)
+	if info.is_empty():
+		return
+	var head_mesh: ArrayMesh = VoxLoader.load_mesh(info["path"], info["voxel_size"])
+	if head_mesh == null:
+		return
+	var head := MeshInstance3D.new()
+	head.name = "Head"
+	head.mesh = head_mesh
+	head.position = info["offset"]
+	add_child(head)
+
+
+## {"path", "voxel_size", "offset"} for a model's fine head, or {} if it has none.
+static func model_head_info(vox_path: String) -> Dictionary:
+	if vox_path == "":
+		return {}
+	var side: String = vox_path.get_basename() + ".json"
+	if not FileAccess.file_exists(side):
+		return {}
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(side))
+	if not (data is Dictionary) or not (data as Dictionary).has("head"):
+		return {}
+	var h: Variant = data["head"]
+	if not (h is Dictionary):
+		return {}
+	var path: String = vox_path.get_base_dir().path_join(String(h.get("file", "")).get_file())
+	var size: float = float(h.get("voxel_size", 0.0))
+	var off: Variant = h.get("offset", [])
+	if not FileAccess.file_exists(path) or size <= 0.001 or size >= 1.0 or not (off is Array) or (off as Array).size() != 3:
+		return {}
+	return {"path": path, "voxel_size": size, "offset": Vector3(float(off[0]), float(off[1]), float(off[2]))}
+
+
+## A model can carry its own scale in a sidecar file next to it, <id>.json, holding
+## {"voxel_size": 0.015}. The converter writes one for models that aren't 64 voxels
+## tall, so a finer model still comes out the right height in game.
+static func model_voxel_size(vox_path: String, fallback: float) -> float:
+	var side: String = vox_path.get_basename() + ".json"
+	if not FileAccess.file_exists(side):
+		return fallback
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(side))
+	if data is Dictionary and (data as Dictionary).has("voxel_size"):
+		var size: float = float(data["voxel_size"])
+		if size > 0.001 and size < 1.0:
+			return size
+	return fallback
 
 
 static func resolve_path(id: String) -> String:
@@ -63,6 +275,7 @@ static func list_models() -> PackedStringArray:
 		if da == null:
 			continue
 		for file: String in da.get_files():
-			if file.get_extension().to_lower() == "vox" and not ids.has(file.get_basename()):
+			# <id>_head.vox files are fine heads that belong to <id>, not models of their own.
+			if file.get_extension().to_lower() == "vox" and not file.get_basename().ends_with("_head") and not ids.has(file.get_basename()):
 				ids.append(file.get_basename())
 	return ids

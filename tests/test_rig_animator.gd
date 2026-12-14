@@ -1,0 +1,317 @@
+extends SceneTree
+## Headless check of RigAnimator, the code-driven pose animator for voxel rigs:
+##   godot --headless --script res://tests/test_rig_animator.gd
+## Uses bare Node3D parts, so no model files are needed. Time is driven by step(dt).
+
+const PARTS: PackedStringArray = [
+	"hips", "torso", "head", "arm_l", "forearm_l", "hand_l", "arm_r", "forearm_r",
+	"hand_r", "leg_l", "shin_l", "foot_l", "leg_r", "shin_r", "foot_r"]
+const FRAME: float = 1.0 / 60.0
+
+var failures: int = 0
+var roots: Array[Node] = []
+
+
+func check(cond: bool, what: String) -> void:
+	if cond:
+		print("PASS ", what)
+	else:
+		failures += 1
+		print("FAIL ", what)
+
+
+func _init() -> void:
+	test_phase_advances_with_speed()
+	test_phase_stops_at_zero_speed()
+	test_left_thigh_forward_at_contact()
+	test_knee_bends_in_swing()
+	test_guard_raises_fists()
+	test_large_dt_does_not_overshoot()
+	test_missing_parts_are_skipped()
+	test_punch_extends_on_active_frames()
+	test_punch_returns_after_recovery()
+	test_punch_snaps()
+	test_punch_ignored_while_busy()
+	test_freeze_holds_pose_and_clock()
+	test_barrage_alternates_and_leaves_afterimages()
+	test_hit_snaps_then_recovers()
+	test_hit_shows_during_hitstop()
+	test_barrage_punches_spread()
+	test_fists_close_to_fight()
+	for r: Node in roots:
+		r.free()
+	print("rig animator tests: %d failure(s)" % failures)
+	quit(1 if failures > 0 else 0)
+
+
+func _make(skip: PackedStringArray = []) -> RigAnimator:
+	var root := Node3D.new()
+	roots.append(root)
+	var rig: Dictionary = {}
+	for p: String in PARTS:
+		if p in skip:
+			continue
+		var n := Node3D.new()
+		n.name = p
+		root.add_child(n)
+		rig[p] = n
+	var a := RigAnimator.new()
+	root.add_child(a)
+	a.setup(rig)
+	return a
+
+
+func _run(a: RigAnimator, seconds: float) -> void:
+	var t: float = 0.0
+	while t < seconds - 0.0001:
+		a.step(FRAME)
+		t += FRAME
+
+
+func _rot(a: RigAnimator, part: String) -> Vector3:
+	return (a.rig[part] as Node3D).rotation_degrees
+
+
+func test_phase_advances_with_speed() -> void:
+	var a := _make()
+	a.set_move_speed(2.0)
+	_run(a, 0.5)
+	var p1: float = a.phase
+	_run(a, 0.5)
+	check(p1 > 0.0 and a.phase > p1 * 1.9, "phase advances with time at a steady speed (%.2f, %.2f)" % [p1, a.phase])
+	var b := _make()
+	b.set_move_speed(4.0)
+	_run(b, 0.5)
+	check(b.phase > p1, "a faster speed advances the phase faster")
+
+
+func test_phase_stops_at_zero_speed() -> void:
+	var a := _make()
+	a.set_move_speed(2.0)
+	_run(a, 0.5)
+	a.set_move_speed(0.0)
+	var p: float = a.phase
+	_run(a, 1.0)
+	check(is_equal_approx(a.phase, p), "phase stops when speed is 0")
+	check(absf(_rot(a, "leg_l").x) < 3.0 and absf(_rot(a, "leg_r").x) < 3.0, "legs settle back to stance (%s)" % _rot(a, "leg_l"))
+
+
+func test_left_thigh_forward_at_contact() -> void:
+	var a := _make()
+	a.set_move_speed(1.6)
+	a.phase = 0.0
+	a.hold_phase = true  # keep the cycle at contact while parts settle
+	_run(a, 1.0)
+	check(_rot(a, "leg_l").x > 15.0, "left thigh is forward at contact (%.1f)" % _rot(a, "leg_l").x)
+	check(_rot(a, "leg_r").x < 0.0, "right thigh is back at contact (%.1f)" % _rot(a, "leg_r").x)
+	check(_rot(a, "arm_r").x > 5.0, "right arm swings forward, opposite the left leg (%.1f)" % _rot(a, "arm_r").x)
+
+
+func test_knee_bends_in_swing() -> void:
+	var a := _make()
+	a.set_move_speed(1.6)
+	var most: float = 0.0
+	for i: int in 240:
+		a.step(FRAME)
+		most = minf(most, _rot(a, "shin_l").x)
+	check(most < -30.0, "the knee bends in swing (%.1f)" % most)
+	var r := _make()
+	r.set_move_speed(6.0)
+	var run_most: float = 0.0
+	for i: int in 240:
+		r.step(FRAME)
+		run_most = minf(run_most, _rot(r, "shin_l").x)
+	check(run_most < most - 20.0, "running bends the knee further (%.1f)" % run_most)
+
+
+func test_guard_raises_fists() -> void:
+	var a := _make()
+	a.set_guard(true)
+	_run(a, 1.0)
+	check(_rot(a, "forearm_l").x > 60.0 and _rot(a, "forearm_r").x > 60.0, "guard bends both elbows up")
+	check(_rot(a, "shin_l").x < -5.0, "guard bends the knees")
+
+
+func test_large_dt_does_not_overshoot() -> void:
+	var a := _make()
+	a.set_guard(true)
+	a.step(5.0)
+	var target: Vector3 = a.target_rotation("forearm_l")
+	check(_rot(a, "forearm_l").distance_to(target) < 0.01, "a long frame lands on the target, not past it")
+
+
+func test_missing_parts_are_skipped() -> void:
+	var a := _make(["shin_l", "foot_l", "hand_r", "head"])
+	a.set_move_speed(3.0)
+	_run(a, 0.5)
+	a.play_punch("r", false)
+	_run(a, 0.5)
+	check(true, "a rig with missing parts animates without errors")
+	var empty := RigAnimator.new()
+	empty.setup({})
+	empty.step(FRAME)
+	check(true, "an empty rig (placeholder capsule) is fine")
+	empty.free()
+
+
+func test_punch_extends_on_active_frames() -> void:
+	var a := _make()
+	a.set_guard(true)
+	_run(a, 1.0)
+	check(a.play_punch("r", false), "a jab starts from guard")
+	var start: int = a.tuning.jab_startup
+	for i: int in start:
+		a.step(FRAME)
+	check(_rot(a, "arm_r").x > 70.0, "the right arm is raised forward on the active frames (%.1f)" % _rot(a, "arm_r").x)
+	check(_rot(a, "forearm_r").x < 20.0, "the elbow is straight on the active frames (%.1f)" % _rot(a, "forearm_r").x)
+	check(_rot(a, "hips").y > 5.0, "the hips turn into the punch (%.1f)" % _rot(a, "hips").y)
+
+
+func test_punch_returns_after_recovery() -> void:
+	var a := _make()
+	a.set_guard(true)
+	_run(a, 1.0)
+	var guard_arm: Vector3 = _rot(a, "arm_r")
+	a.play_punch("r", true)
+	var total: int = a.tuning.heavy_startup + a.tuning.heavy_active + a.tuning.heavy_recovery
+	for i: int in total:
+		a.step(FRAME)
+	check(not a.is_busy(), "the heavy is over after startup + active + recovery")
+	_run(a, 0.5)
+	check(_rot(a, "arm_r").distance_to(guard_arm) < 3.0, "the arm is back in guard")
+
+
+func test_punch_snaps() -> void:
+	var a := _make()
+	a.set_guard(true)
+	_run(a, 1.0)
+	a.play_punch("l", false)
+	for i: int in a.tuning.jab_startup:
+		a.step(FRAME)
+	check(_rot(a, "arm_l").distance_to(a.target_rotation("arm_l")) < 0.01, "the extended arm is snapped, not smoothed")
+
+
+func test_punch_ignored_while_busy() -> void:
+	var a := _make()
+	a.play_punch("r", false)
+	a.step(FRAME * 3)
+	check(not a.play_punch("l", false), "a second punch during the first is refused")
+	a.start_barrage()
+	check(not a.play_punch("l", false), "a punch during a barrage is refused")
+
+
+func test_freeze_holds_pose_and_clock() -> void:
+	var a := _make()
+	a.set_guard(true)
+	_run(a, 1.0)
+	a.play_punch("r", false)
+	for i: int in a.tuning.jab_startup:
+		a.step(FRAME)
+	var held: Vector3 = _rot(a, "arm_r")
+	a.freeze(0.15)
+	_run(a, 0.15)
+	check(_rot(a, "arm_r").is_equal_approx(held), "hitstop holds the pose")
+	check(a.punch_frame() == a.tuning.jab_startup, "hitstop holds the punch clock (%d)" % a.punch_frame())
+
+
+func test_barrage_alternates_and_leaves_afterimages() -> void:
+	var a := _make()
+	a.set_guard(true)
+	_run(a, 0.5)
+	a.start_barrage()
+	var l_out: bool = false
+	var r_out: bool = false
+	var most_images: int = 0
+	for i: int in 30:
+		a.step(FRAME)
+		l_out = l_out or _rot(a, "arm_l").x > 70.0
+		r_out = r_out or _rot(a, "arm_r").x > 70.0
+		most_images = maxi(most_images, a.afterimages.size())
+	check(l_out and r_out, "both arms punch within half a second")
+	check(most_images >= 2 and most_images <= 4, "2 to 4 afterimages (%d)" % most_images)
+	var fading: bool = true
+	for i: int in range(1, a.afterimages.size()):
+		fading = fading and a.afterimage_alpha(i) <= a.afterimage_alpha(i - 1)
+	check(fading, "older afterimages are fainter")
+	a.stop_barrage()
+	_run(a, 0.5)
+	check(a.afterimages.is_empty(), "afterimages are gone after the barrage")
+
+
+func test_hit_snaps_then_recovers() -> void:
+	var a := _make()
+	a.set_guard(true)
+	_run(a, 1.0)
+	var guard_torso: Vector3 = _rot(a, "torso")
+	a.hit(true)
+	a.step(FRAME)
+	check(_rot(a, "torso").x > guard_torso.x + 8.0, "a hit from the front snaps the chest back (+X leans back) (%.1f)" % _rot(a, "torso").x)
+	_run(a, 1.0)
+	# Compare with the live target: the guard chest breathes, so it never sits still.
+	check(_rot(a, "torso").distance_to(a.target_rotation("torso")) < 1.0, "the chest eases back to its guard pose")
+
+
+func test_hit_shows_during_hitstop() -> void:
+	var a := _make()
+	a.set_guard(true)
+	_run(a, 1.0)
+	var guard_torso: Vector3 = _rot(a, "torso")
+	a.hit(true)
+	a.freeze(0.15)
+	a.step(FRAME)
+	check(_rot(a, "torso").x > guard_torso.x + 8.0, "the recoil shows at once, even in hitstop (%.1f)" % _rot(a, "torso").x)
+	var held: Vector3 = _rot(a, "torso")
+	_run(a, 0.1)
+	check(_rot(a, "torso").is_equal_approx(held), "then hitstop holds the recoil")
+
+
+## Barrage fists land in different spots, so the afterimages fan out instead of
+## stacking on the live arm.
+func test_barrage_punches_spread() -> void:
+	var a := _make()
+	a.start_barrage()
+	var aims: Array[Vector3] = []
+	var was_out: bool = false
+	for i: int in 40:
+		a.step(FRAME)
+		var out: bool = _rot(a, "arm_r").x > 60.0
+		if out and not was_out:
+			aims.append(_rot(a, "arm_r"))
+		was_out = out
+	var spread: float = 0.0
+	for i: int in range(1, aims.size()):
+		spread = maxf(spread, aims[i].distance_to(aims[i - 1]))
+	check(aims.size() >= 3 and spread > 8.0, "right-hand barrage punches aim at different spots (%d punches, %.1f)" % [aims.size(), spread])
+
+
+## Hands close into fists in guard, punches and barrages, and open again after.
+func test_fists_close_to_fight() -> void:
+	var a := _make()
+	for side: String in ["l", "r"]:
+		var hand: Node3D = a.rig["hand_" + side]
+		var open_mesh := Node3D.new()
+		open_mesh.name = "Mesh"
+		hand.add_child(open_mesh)
+		var fist := Node3D.new()
+		fist.name = "Fist"
+		fist.visible = false
+		hand.add_child(fist)
+	var closed := func(side: String) -> bool:
+		var hand: Node3D = a.rig["hand_" + side]
+		return (hand.get_node("Fist") as Node3D).visible and not (hand.get_node("Mesh") as Node3D).visible
+	a.step(FRAME)
+	check(not closed.call("l") and not closed.call("r"), "hands are open standing")
+	a.set_guard(true)
+	a.step(FRAME)
+	check(closed.call("l") and closed.call("r"), "guard closes both fists")
+	a.set_guard(false)
+	a.step(FRAME)
+	check(not closed.call("r"), "dropping the guard opens them")
+	a.play_punch("r", false)
+	a.step(FRAME)
+	check(closed.call("r"), "a punch closes the fist")
+	_run(a, 1.0)
+	check(not closed.call("r"), "it opens after the punch")
+	a.start_barrage()
+	a.step(FRAME)
+	check(closed.call("l") and closed.call("r"), "a barrage closes both fists")
