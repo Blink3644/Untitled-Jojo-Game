@@ -1,0 +1,269 @@
+{
+  "carve_log_bytes": 3776,
+  "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+  "display": "headless",
+  "godot": "4.8-stable (official)",
+  "gpu": "",
+  "hero_model": {
+    "build_ms": 9.849,
+    "triangles": 1746,
+    "voxel_size": 0.03,
+    "voxels": 6324
+  },
+  "late_join": {},
+  "remesh_on_threads": true,
+  "renderer": "forward_plus",
+  "role": "solo",
+  "room_build": {
+    "apply_ms": 356.447,
+    "chunks": 108,
+    "mesh_ms": 2184.133,
+    "total_ms": 2540.885,
+    "triangles": 207146
+  },
+  "settings": {
+    "carve_radius_m": 0.5,
+    "chunk_size": 32,
+    "room_m": "(8.0, 4.0, 8.0)",
+    "snapshot_hz": 20.0,
+    "voxel_size": 0.05
+  },
+  "stages": [
+    {
+      "carve_main_thread_ms": {
+        "avg": 12.71,
+        "max": 43.6,
+        "n": 110,
+        "p50": 11.57,
+        "p95": 22.42,
+        "p99": 38.26
+      },
+      "carves": 110,
+      "connectivity_ms": {
+        "avg": 4.15,
+        "max": 11.0,
+        "n": 110,
+        "p50": 3.68,
+        "p95": 8.44,
+        "p99": 10.47
+      },
+      "debris_live_end": 8,
+      "debris_pieces": 10,
+      "fps_avg": 103.1,
+      "frame_ms": {
+        "avg": 9.7,
+        "max": 134.79,
+        "n": 1032,
+        "p50": 6.94,
+        "p95": 19.74,
+        "p99": 98.54
+      },
+      "net_kbit_s_down": 0.0,
+      "net_kbit_s_up": 0.0,
+      "remesh_apply_ms": {
+        "avg": 54.64,
+        "max": 481.59,
+        "n": 23,
+        "p50": 26.52,
+        "p95": 168.15,
+        "p99": 481.59
+      },
+      "remesh_latency_ms": {
+        "avg": 398.46,
+        "max": 3477.48,
+        "n": 23,
+        "p50": 176.85,
+        "p95": 1500.45,
+        "p99": 3477.48
+      },
+      "remesh_worker_ms": {
+        "avg": 366.09,
+        "max": 3465.25,
+        "n": 23,
+        "p50": 125.47,
+        "p95": 1492.44,
+        "p99": 3465.25
+      },
+      "seconds": 10.01,
+      "world_triangles": 219616,
+      "zombie_anim_upload_ms": {
+        "avg": 0.0,
+        "max": 0.0,
+        "n": 1032,
+        "p50": 0.0,
+        "p95": 0.0,
+        "p99": 0.0
+      },
+      "zombie_sim_ms": {
+        "avg": 0.0,
+        "max": 0.0,
+        "n": 1032,
+        "p50": 0.0,
+        "p95": 0.0,
+        "p99": 0.0
+      },
+      "zombies": 0,
+      "zombies_target": 0
+    },
+    {
+      "carve_main_thread_ms": {
+        "avg": 13.78,
+        "max": 34.61,
+        "n": 75,
+        "p50": 10.99,
+        "p95": 32.78,
+        "p99": 34.61
+      },
+      "carves": 75,
+      "connectivity_ms": {
+        "avg": 3.91,
+        "max": 11.93,
+        "n": 75,
+        "p50": 3.4,
+        "p95": 8.44,
+        "p99": 11.93
+      },
+      "debris_live_end": 3,
+      "debris_pieces": 7,
+      "fps_avg": 101.1,
+      "frame_ms": {
+        "avg": 9.89,
+        "max": 146.69,
+        "n": 1012,
+        "p50": 6.94,
+        "p95": 16.67,
+        "p99": 132.63
+      },
+      "net_kbit_s_down": 0.0,
+      "net_kbit_s_up": 0.0,
+      "remesh_apply_ms": {
+        "avg": 31.88,
+        "max": 174.54,
+        "n": 31,
+        "p50": 20.47,
+        "p95": 114.8,
+        "p99": 174.54
+      },
+      "remesh_latency_ms": {
+        "avg": 266.72,
+        "max": 965.33,
+        "n": 31,
+        "p50": 176.79,
+        "p95": 930.06,
+        "p99": 965.33
+      },
+      "remesh_worker_ms": {
+        "avg": 220.94,
+        "max": 943.68,
+        "n": 31,
+        "p50": 149.52,
+        "p95": 916.3,
+        "p99": 943.68
+      },
+      "seconds": 10.01,
+      "world_triangles": 210686,
+      "zombie_anim_upload_ms": {
+        "avg": 0.35,
+        "max": 0.76,
+        "n": 1012,
+        "p50": 0.37,
+        "p95": 0.46,
+        "p99": 0.49
+      },
+      "zombie_sim_ms": {
+        "avg": 0.34,
+        "max": 4.56,
+        "n": 1012,
+        "p50": 0.35,
+        "p95": 0.44,
+        "p99": 0.49
+      },
+      "zombies": 50,
+      "zombies_target": 50
+    },
+    {
+      "carve_main_thread_ms": {
+        "avg": 13.44,
+        "max": 36.41,
+        "n": 51,
+        "p50": 11.23,
+        "p95": 33.88,
+        "p99": 36.41
+      },
+      "carves": 51,
+      "connectivity_ms": {
+        "avg": 3.75,
+        "max": 8.17,
+        "n": 51,
+        "p50": 3.6,
+        "p95": 7.89,
+        "p99": 8.17
+      },
+      "debris_live_end": 16,
+      "debris_pieces": 22,
+      "fps_avg": 98.5,
+      "frame_ms": {
+        "avg": 10.16,
+        "max": 148.42,
+        "n": 986,
+        "p50": 6.94,
+        "p95": 17.18,
+        "p99": 125.32
+      },
+      "net_kbit_s_down": 0.0,
+      "net_kbit_s_up": 0.0,
+      "remesh_apply_ms": {
+        "avg": 17.16,
+        "max": 70.73,
+        "n": 34,
+        "p50": 13.4,
+        "p95": 40.04,
+        "p99": 70.73
+      },
+      "remesh_latency_ms": {
+        "avg": 147.07,
+        "max": 471.94,
+        "n": 34,
+        "p50": 118.24,
+        "p95": 391.34,
+        "p99": 471.94
+      },
+      "remesh_worker_ms": {
+        "avg": 117.44,
+        "max": 460.14,
+        "n": 34,
+        "p50": 79.2,
+        "p95": 330.76,
+        "p99": 460.14
+      },
+      "seconds": 10.01,
+      "world_triangles": 197044,
+      "zombie_anim_upload_ms": {
+        "avg": 1.32,
+        "max": 2.27,
+        "n": 986,
+        "p50": 1.42,
+        "p95": 1.66,
+        "p99": 1.87
+      },
+      "zombie_sim_ms": {
+        "avg": 1.36,
+        "max": 2.17,
+        "n": 986,
+        "p50": 1.46,
+        "p95": 1.67,
+        "p99": 1.82
+      },
+      "zombies": 200,
+      "zombies_target": 200
+    }
+  ],
+  "threads": 4,
+  "zombie_model": {
+    "build_ms": 2.867,
+    "triangles": 912,
+    "voxel_size": 0.05,
+    "voxels": 1202
+  },
+  "zombie_physics": false
+}

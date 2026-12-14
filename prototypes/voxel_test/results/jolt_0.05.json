@@ -1,0 +1,195 @@
+{
+  "carve_log_bytes": 3328,
+  "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+  "display": "headless",
+  "godot": "4.8-stable (official)",
+  "gpu": "",
+  "hero_model": {
+    "build_ms": 2.68,
+    "triangles": 742,
+    "voxel_size": 0.05,
+    "voxels": 1212
+  },
+  "late_join": {},
+  "remesh_on_threads": true,
+  "renderer": "forward_plus",
+  "role": "solo",
+  "room_build": {
+    "apply_ms": 301.731,
+    "chunks": 726,
+    "mesh_ms": 1671.351,
+    "total_ms": 1973.627,
+    "triangles": 210256
+  },
+  "settings": {
+    "carve_radius_m": 0.5,
+    "chunk_size": 16,
+    "room_m": "(8.0, 4.0, 8.0)",
+    "snapshot_hz": 20.0,
+    "voxel_size": 0.05
+  },
+  "stages": [
+    {
+      "carve_main_thread_ms": {
+        "avg": 6.88,
+        "max": 20.58,
+        "n": 114,
+        "p50": 7.22,
+        "p95": 12.61,
+        "p99": 19.22
+      },
+      "carves": 114,
+      "connectivity_ms": {
+        "avg": 3.55,
+        "max": 11.44,
+        "n": 114,
+        "p50": 3.46,
+        "p95": 6.83,
+        "p99": 9.29
+      },
+      "debris_live_end": 5,
+      "debris_pieces": 9,
+      "fps_avg": 8.8,
+      "frame_ms": {
+        "avg": 114.08,
+        "max": 146.7,
+        "n": 88,
+        "p50": 125.83,
+        "p95": 144.74,
+        "p99": 146.7
+      },
+      "net_kbit_s_down": 0.0,
+      "net_kbit_s_up": 0.0,
+      "remesh_apply_ms": {
+        "avg": 11.12,
+        "max": 40.89,
+        "n": 48,
+        "p50": 10.76,
+        "p95": 21.95,
+        "p99": 40.89
+      },
+      "remesh_latency_ms": {
+        "avg": 161.74,
+        "max": 661.06,
+        "n": 48,
+        "p50": 140.41,
+        "p95": 351.25,
+        "p99": 661.06
+      },
+      "remesh_worker_ms": {
+        "avg": 62.3,
+        "max": 162.83,
+        "n": 48,
+        "p50": 61.33,
+        "p95": 112.08,
+        "p99": 162.83
+      },
+      "seconds": 10.04,
+      "world_triangles": 219784,
+      "zombie_anim_upload_ms": {
+        "avg": 0.27,
+        "max": 0.49,
+        "n": 88,
+        "p50": 0.24,
+        "p95": 0.41,
+        "p99": 0.49
+      },
+      "zombie_sim_ms": {
+        "avg": 0.27,
+        "max": 0.51,
+        "n": 88,
+        "p50": 0.25,
+        "p95": 0.42,
+        "p99": 0.51
+      },
+      "zombies": 50,
+      "zombies_target": 50
+    },
+    {
+      "carve_main_thread_ms": {
+        "avg": 6.1,
+        "max": 14.85,
+        "n": 94,
+        "p50": 6.01,
+        "p95": 10.73,
+        "p99": 14.85
+      },
+      "carves": 94,
+      "connectivity_ms": {
+        "avg": 2.98,
+        "max": 7.38,
+        "n": 94,
+        "p50": 2.79,
+        "p95": 5.98,
+        "p99": 7.38
+      },
+      "debris_live_end": 11,
+      "debris_pieces": 16,
+      "fps_avg": 7.5,
+      "frame_ms": {
+        "avg": 133.29,
+        "max": 150.0,
+        "n": 76,
+        "p50": 133.33,
+        "p95": 145.68,
+        "p99": 150.0
+      },
+      "net_kbit_s_down": 0.0,
+      "net_kbit_s_up": 0.0,
+      "remesh_apply_ms": {
+        "avg": 7.09,
+        "max": 27.75,
+        "n": 71,
+        "p50": 5.24,
+        "p95": 18.45,
+        "p99": 27.75
+      },
+      "remesh_latency_ms": {
+        "avg": 288.2,
+        "max": 1129.77,
+        "n": 71,
+        "p50": 301.97,
+        "p95": 441.64,
+        "p99": 1129.77
+      },
+      "remesh_worker_ms": {
+        "avg": 31.3,
+        "max": 95.73,
+        "n": 71,
+        "p50": 27.78,
+        "p95": 69.05,
+        "p99": 95.73
+      },
+      "seconds": 10.13,
+      "world_triangles": 206030,
+      "zombie_anim_upload_ms": {
+        "avg": 0.96,
+        "max": 1.7,
+        "n": 76,
+        "p50": 0.88,
+        "p95": 1.54,
+        "p99": 1.7
+      },
+      "zombie_sim_ms": {
+        "avg": 1.04,
+        "max": 1.81,
+        "n": 76,
+        "p50": 0.96,
+        "p95": 1.74,
+        "p99": 1.81
+      },
+      "zombies": 200,
+      "zombies_target": 200
+    }
+  ],
+  "threads": 4,
+  "world_hash": 0,
+  "world_matches_host": null,
+  "zombie_model": {
+    "build_ms": 0.828,
+    "triangles": 316,
+    "voxel_size": 0.1,
+    "voxels": 181
+  },
+  "zombie_physics": true
+}
