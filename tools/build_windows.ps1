@@ -173,9 +173,10 @@ if ($Release) {
 	}
 	$tag = "playtest-$commit"
 	Write-Host "== Publishing GitHub prerelease $tag"
-	# Uploads only the zip; the tag points at the current commit on GitHub, so push it first.
-	& git -C $Root push origin HEAD
-	if ($LASTEXITCODE -ne 0) { throw "git push failed" }
+	# The release tag is created on GitHub at this commit, so the commit must already be pushed.
+	& git -C $Root fetch --quiet origin
+	$onRemote = & git -C $Root branch -r --contains HEAD
+	if (-not $onRemote) { throw "Push this commit to GitHub first (git push), then run -Release again." }
 	& gh release create $tag $zipPath --repo Blink3644/untitled-jojo-game --target (git -C $Root rev-parse HEAD) --prerelease --title "Playtest $commit" --notes "Download the zip, right-click > Extract All, run StandGame.exe. See HOW TO PLAY.txt inside."
 	if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
 }
