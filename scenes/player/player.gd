@@ -9,6 +9,9 @@ extends CharacterBody3D
 
 const HOST_COLOR: Color = Color(0.25, 0.45, 0.95)
 const CLIENT_COLOR: Color = Color(0.9, 0.3, 0.3)
+## Voxel model per side. Drop <id>.vox into user://characters/ to swap one (see CharacterModel).
+const HOST_MODEL_ID: String = "duelist_a"
+const CLIENT_MODEL_ID: String = "duelist_b"
 const MAX_SNAPSHOTS: int = 30
 const STATS_INTERVAL_S: float = 5.0
 
@@ -50,16 +53,23 @@ var _stats_error_max: float = 0.0
 var _stats_states: int = 0
 
 @onready var _visual: Node3D = $Visual
-@onready var _body_mesh: MeshInstance3D = $Visual/Body
+@onready var _model: CharacterModel = $Visual/Body
+@onready var _nose: MeshInstance3D = $Visual/Nose
 @onready var _name_label: Label3D = $Visual/NameLabel
 @onready var _camera_rig: CameraRig = $CameraRig
 
 
 func _ready() -> void:
 	_name_label.text = display_name
-	var material := StandardMaterial3D.new()
-	material.albedo_color = HOST_COLOR if peer_id == 1 else CLIENT_COLOR
-	_body_mesh.material_override = material
+	_model.model_id = HOST_MODEL_ID if peer_id == 1 else CLIENT_MODEL_ID
+	var is_placeholder: bool = _model.loaded_path.is_empty()
+	# The nose and team colour only matter on the placeholder capsule; voxel models carry their own.
+	_nose.visible = is_placeholder
+	print("[player] %s model: %s" % [display_name, "placeholder capsule" if is_placeholder else _model.loaded_path])
+	if is_placeholder:
+		var material := StandardMaterial3D.new()
+		material.albedo_color = HOST_COLOR if peer_id == 1 else CLIENT_COLOR
+		_model.material_override = material
 	if is_local():
 		_camera_rig.activate(_visual, self)
 	else:
