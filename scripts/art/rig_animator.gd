@@ -147,7 +147,7 @@ func afterimage_alpha(index: int) -> float:
 
 
 func step(dt: float) -> void:
-	if dt <= 0.0:
+	if dt <= 0.0 or tuning == null:
 		return
 	var frames: float = dt * FPS
 	if _freeze_left > 0.0:
@@ -184,6 +184,8 @@ func step(dt: float) -> void:
 
 	_target = pose
 	for key: String in rig:
+		if not is_instance_valid(rig[key]):
+			continue  # the model reloaded and setup() wasn't called again
 		var n: Node3D = rig[key]
 		var goal: Vector3 = pose.get(key, Vector3.ZERO)
 		if snap:
@@ -191,7 +193,7 @@ func step(dt: float) -> void:
 		else:
 			var rate: float = tuning.trail_rate if key in TRAILING else tuning.smooth_rate
 			n.rotation_degrees = n.rotation_degrees.lerp(goal, minf(rate * dt, 1.0))
-	if rig.has("hips"):
+	if rig.has("hips") and is_instance_valid(rig["hips"]):
 		var hips: Node3D = rig["hips"]
 		var goal_pos: Vector3 = (_rest_pos["hips"] as Vector3) + _hips_offset
 		hips.position = goal_pos if snap else hips.position.lerp(goal_pos, minf(tuning.smooth_rate * dt, 1.0))

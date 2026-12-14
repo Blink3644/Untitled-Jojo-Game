@@ -91,6 +91,19 @@ godot --headless --path <project folder> --script res://tools/glb_to_vox.gd -- "
 - Compare a conversion with the original: `godot --path <project folder> --script res://tools/compare_vox.gd -- "<model.glb>" --out compare.png` (same options as the converter; needs a window, not `--headless`).
 - Converted models of other people's characters stay in your own `user://characters/` folder. Don't commit them: a CC-BY license from a fan modeller covers their mesh, not the character.
 
+### Animating the parts (RigAnimator)
+- `scripts/art/rig_animator.gd` poses a converted character's 15 parts from code, so one
+  script works on every model: idle breathing, guard, walk and run (stride from move
+  speed), jab and heavy punches (60 fps frame data: anticipation, snap, active, recovery),
+  barrage (alternating fists that land in different spots, with fading afterimages), hit
+  recoil and hitstop. Attacks and hits snap with no blending so they read.
+- Every number is in `data/animation/rig_animation_default.tres`: open it in the
+  inspector to tune poses, gait curves and frame data.
+- Try it in `tools/model_viewer.tscn`: 1 stand, 2 guard, 3 walk, 4 run, F jab, H heavy,
+  hold B barrage, X take a hit.
+- Art-side only: the player still uses its own placeholder until M1 asks for this.
+  Feet slide while walking in place (no foot planting yet).
+
 ## 6. The M1 arena: the Foundry Yard
 A gaslit boxing ring in a disused brick foundry yard, 1880s England, at dusk.
 - Raised ring with crimson ropes and iron corner posts. Fights happen on the canvas, but the ropes are low enough to knock someone out of the ring into the yard.
