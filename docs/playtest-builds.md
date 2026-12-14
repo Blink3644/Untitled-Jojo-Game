@@ -10,6 +10,13 @@ A playtest build is a zip with `StandGame.exe` (the game, one file), `StandGame.
 
 Both scripts use the "Windows Desktop" preset in `export_presets.cfg` (committed; it holds no secrets). The pck is embedded in the exe. `docs/`, `tests/`, `tools/`, `build/` and `character_pack/` never go into the game.
 
+## Publish to friends (GitHub Releases)
+
+The repo is private, so friends need to be added as collaborators (repo Settings > Collaborators, read access is enough) before they can download a release.
+
+- **Without the character pack (from anywhere):** push a tag named `playtest-<something>`. The "Playtest release" GitHub Action builds the zip on Linux and publishes it as a prerelease. Example: `git tag playtest-2026-12-14` then `git push origin playtest-2026-12-14`.
+- **With the character pack (from Elijah's PC):** commit first, then run `Build Playtest.bat -Release`. It builds locally, pushes the branch and runs `gh release create playtest-<commit>` with the zip. The pack never goes into git, only into the release zip.
+
 ## Local character pack
 
 Canon-named models and names stay on Elijah's PC and are never committed. They ride along in the zip instead:

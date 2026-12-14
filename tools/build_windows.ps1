@@ -1,13 +1,15 @@
 # Builds a Windows playtest zip: build\StandGame-<commit>.zip
 # Easiest: double-click "Build Playtest.bat" in the project folder.
-# Or: powershell -ExecutionPolicy Bypass -File tools\build_windows.ps1 [-Godot PATH] [-Pack DIR] [-NoPack]
+# Or: powershell -ExecutionPolicy Bypass -File tools\build_windows.ps1 [-Godot PATH] [-Pack DIR] [-NoPack] [-Release]
 #   -Godot  Godot 4.8 exe (default: $env:GODOT, "godot" on PATH, then the winget install)
 #   -Pack   local character pack folder to bundle (default: .\character_pack if it exists)
+#   -Release  also publish the zip as a GitHub prerelease (needs gh signed in; friends need repo access)
 # Downloads the matching Godot export templates the first time if they're missing.
 param(
 	[string]$Godot = "",
 	[string]$Pack = "",
-	[switch]$NoPack
+	[switch]$NoPack,
+	[switch]$Release
 )
 $ErrorActionPreference = "Stop"
 $RequiredMinor = "4.8"
@@ -164,3 +166,16 @@ Set-Content -LiteralPath (Join-Path $out "version.txt") -Value $commit
 if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
 Compress-Archive -LiteralPath $out -DestinationPath $zipPath
 Write-Host "== Done: $zipPath"
+
+if ($Release) {
+	if ($commit -like "*-dirty" -or $commit -eq "local") {
+		throw "Commit your changes before publishing a release (this build is '$commit')."
+	}
+	$tag = "playtest-$commit"
+	Write-Host "== Publishing GitHub prerelease $tag"
+	# Uploads only the zip; the tag points at the current commit on GitHub, so push it first.
+	& git -C $Root push origin HEAD
+	if ($LASTEXITCODE -ne 0) { throw "git push failed" }
+	& gh release create $tag $zipPath --repo Blink3644/untitled-jojo-game --target (git -C $Root rev-parse HEAD) --prerelease --title "Playtest $commit" --notes "Download the zip, right-click > Extract All, run StandGame.exe. See HOW TO PLAY.txt inside."
+	if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
+}
