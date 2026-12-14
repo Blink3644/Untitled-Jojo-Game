@@ -1,8 +1,13 @@
 # Godot
 .godot/
 *.import
-export_presets.cfg
 # Local notes
 CLAUDE.local.md
 # Python reference sim
 __pycache__/
+# Playtest builds (tools/build_windows.*)
+build/
+# Local character pack: canon-named models stay on this PC, the build script bundles them
+character_pack/
+# Crash report webhook URL (copied next to the exe by the build script)
+crash_report.cfg

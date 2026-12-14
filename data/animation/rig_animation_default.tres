@@ -1,0 +1,113 @@
+[gd_resource type="Resource" script_class="RigAnimationTuning" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/art/rig_animation_tuning.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+smooth_rate = 15.0
+trail_rate = 9.0
+walk_speed = 1.6
+run_speed = 5.0
+cadence = 0.7
+cadence_exponent = 0.65
+walk_thigh = PackedFloat32Array(30, 22, 8, -6, -15, -5, 15, 28)
+walk_knee = PackedFloat32Array(-5, -15, -8, -5, -20, -50, -60, -25)
+walk_foot = PackedFloat32Array(10, 0, 0, -5, -18, -10, 5, 10)
+run_thigh = PackedFloat32Array(40, 25, 5, -15, -25, 5, 35, 50)
+run_knee = PackedFloat32Array(-20, -40, -30, -15, -40, -100, -125, -60)
+run_foot = PackedFloat32Array(10, -5, 0, -15, -30, -20, 10, 15)
+walk_arm_swing = 25.0
+run_arm_swing = 50.0
+walk_elbow = 12.0
+run_elbow = 80.0
+elbow_swing = 12.0
+arm_lag = 0.1
+walk_bob = 0.025
+run_bob = 0.04
+walk_pelvis_yaw = 5.0
+run_pelvis_yaw = 8.0
+walk_chest_twist = 8.0
+run_chest_twist = 20.0
+head_steady = 0.7
+walk_lean = 3.0
+run_lean = 12.0
+breath_period = 3.5
+breath_degrees = 1.5
+arm_hang_out = 4.0
+guard_pose = {
+"arm_l": Vector3(50, 0, -10),
+"arm_r": Vector3(35, 0, 12),
+"foot_l": Vector3(5, -10, 0),
+"foot_r": Vector3(20, -10, 0),
+"forearm_l": Vector3(100, 0, 0),
+"forearm_r": Vector3(120, 0, 0),
+"hand_l": Vector3(-10, 0, 0),
+"hand_r": Vector3(-10, 0, 0),
+"head": Vector3(-5, 15, 0),
+"hips": Vector3(0, -20, 0),
+"leg_l": Vector3(20, 14, 0),
+"leg_r": Vector3(-15, 14, 0),
+"shin_l": Vector3(-25, 0, 0),
+"shin_r": Vector3(-25, 0, 0),
+"torso": Vector3(-8, 5, 0)
+}
+guard_drop = 0.06
+jab_startup = 5
+jab_active = 3
+jab_recovery = 12
+heavy_startup = 14
+heavy_active = 4
+heavy_recovery = 24
+snap_frames = 3
+chamber_pose = {
+"arm_r": Vector3(30, 0, 15),
+"forearm_r": Vector3(130, 0, 0),
+"hips": Vector3(0, -28, 0),
+"torso": Vector3(-6, -5, 0)
+}
+jab_pose = {
+"arm_l": Vector3(45, 0, -10),
+"arm_r": Vector3(88, 0, -8),
+"forearm_l": Vector3(120, 0, 0),
+"forearm_r": Vector3(5, 0, 0),
+"hand_r": Vector3(0, 0, 0),
+"head": Vector3(-5, -25, 0),
+"hips": Vector3(0, 25, 0),
+"torso": Vector3(-10, 15, 0)
+}
+heavy_pose = {
+"arm_l": Vector3(40, 0, -15),
+"arm_r": Vector3(90, 0, -12),
+"forearm_l": Vector3(125, 0, 0),
+"forearm_r": Vector3(0, 0, 0),
+"hand_r": Vector3(0, 0, 0),
+"head": Vector3(-5, -40, 0),
+"hips": Vector3(0, 40, 0),
+"leg_l": Vector3(28, -20, 0),
+"leg_r": Vector3(-25, -20, 0),
+"torso": Vector3(-16, 25, 0)
+}
+barrage_period = 4
+barrage_out_frames = 2
+barrage_pose = {
+"head": Vector3(0, 0, 0),
+"hips": Vector3(0, 0, 0),
+"leg_l": Vector3(25, 0, 0),
+"leg_r": Vector3(-20, 0, 0),
+"torso": Vector3(-14, 0, 0)
+}
+barrage_spread = Vector2(14, 12)
+barrage_jitter = 6.0
+afterimage_life = 12
+afterimage_max = 4
+afterimage_alpha = 0.55
+hit_pose = {
+"arm_l": Vector3(-30, 0, -20),
+"arm_r": Vector3(-30, 0, 20),
+"forearm_l": Vector3(-40, 0, 0),
+"forearm_r": Vector3(-40, 0, 0),
+"head": Vector3(20, 0, 0),
+"hips": Vector3(6, 0, 0),
+"torso": Vector3(24, 0, 0)
+}
+hit_frames = 15

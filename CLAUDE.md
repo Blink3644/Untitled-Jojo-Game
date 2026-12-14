@@ -95,3 +95,4 @@ All design decisions: `docs/game-design.md`, organized by milestone. Before star
 - Traits and Stand Awakening spec: `docs/stand-awakening.md` (read it when touching traits, dialogue requirements, Stands or respec)
 - Stand roster data: `docs/reference/stand-roster.md`; matching reference sim: `docs/reference/trait_sim/` (Python, for porting only)
 - Progress log: `docs/progress.md`
+- Playtest builds: `Build Playtest.bat` / `tools/build_windows.sh`, see `docs/playtest-builds.md`

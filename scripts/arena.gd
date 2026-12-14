@@ -1,0 +1,291 @@
+class_name Arena
+extends Node3D
+## The duel arena. The host spawns one Player per peer once that peer has loaded the arena,
+## and tells every loaded peer about it. Spawning by RPC (not MultiplayerSpawner) means a peer
+## never gets a spawn before its arena exists.
+
+const PLAYER_SCENE: PackedScene = preload("res://scenes/player/player.tscn")
+const COMBAT: CombatTuning = preload("res://data/combat/combat_tuning.tres")
+const NET: NetTuning = preload("res://data/net_tuning.tres")
+const DAMAGE_LABEL_RISE: float = 0.8
+
+## A hit landed (every peer): for the HUD.
+signal hit_shown(attacker_id: int, target_id: int, result: FighterSim.HitResult, damage: int)
+## Round score or phase changed (every peer).
+signal round_changed
+
+## Peers (including the host, 1) that have loaded the arena and receive game state.
+var ready_peers: Array[int] = []
+## Rounds won, by peer id. Owned by the host, copied to clients.
+var scores: Dictionary[int, int] = {}
+var round_number: int = 1
+## Peer id of the last knockout's winner while the round is over, else 0.
+var round_winner: int = 0
+## Seconds until the next round starts, while it's over.
+var reset_left: float = 0.0
+var _round_over: bool = false
+
+@onready var _players_root: Node3D = $Players
+@onready var _spawn_points: Node3D = $SpawnPoints
+
+
+func _ready() -> void:
+	if not Lobby.is_online():
+		get_tree().change_scene_to_file.call_deferred(Lobby.MENU_SCENE)
+		return
+	if multiplayer.is_server():
+		multiplayer.peer_disconnected.connect(_on_peer_disconnected)
+		ready_peers.append(1)
+		_server_spawn(1)
+	else:
+		Lobby.send(self, 1, &"_client_ready")
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _client_ready() -> void:
+	if not multiplayer.is_server():
+		return
+	var sender: int = multiplayer.get_remote_sender_id()
+	if not Lobby.players.has(sender) or ready_peers.has(sender):
+		return
+	for child: Node in _players_root.get_children():
+		var existing := child as Player
+		Lobby.send(self, sender, &"_spawn_player", [existing.peer_id, existing.display_name, existing.global_position, existing.model_id])
+	ready_peers.append(sender)
+	_server_spawn(sender)
+	_broadcast_round()
+
+
+func _server_spawn(id: int) -> void:
+	var points: Array[Node] = _spawn_points.get_children()
+	var point := points[ready_peers.find(id) % points.size()] as Node3D
+	var player_name: String = Lobby.players.get(id, NetCodec.DEFAULT_NAME)
+	var model: String = Lobby.characters.get(id, "")
+	_spawn_local(id, player_name, point.global_position, model)
+	for peer: int in ready_peers:
+		if peer != 1:
+			Lobby.send(self, peer, &"_spawn_player", [id, player_name, point.global_position, model])
+	print("[arena] spawned %s (peer %d)" % [player_name, id])
+
+
+@rpc("authority", "call_remote", "reliable")
+func _spawn_player(id: int, player_name: String, pos: Vector3, model: String) -> void:
+	_spawn_local(id, player_name, pos, NetCodec.sanitize_model_id(model))
+
+
+func _spawn_local(id: int, player_name: String, pos: Vector3, model: String) -> void:
+	if _players_root.has_node(str(id)):
+		return
+	var player := PLAYER_SCENE.instantiate() as Player
+	player.name = str(id)
+	player.peer_id = id
+	player.display_name = player_name
+	player.model_id = model
+	player.spawn_position = pos
+	player.position = pos
+	# Spawns face the arena's centre.
+	var to_centre := Vector3(-pos.x, 0.0, -pos.z)
+	if to_centre.length_squared() > 0.01:
+		player.spawn_face = atan2(-to_centre.x, -to_centre.z)
+	_players_root.add_child(player)
+
+
+func get_player(id: int) -> Player:
+	return _players_root.get_node_or_null(str(id)) as Player
+
+
+func get_players() -> Array[Player]:
+	var out: Array[Player] = []
+	for child: Node in _players_root.get_children():
+		if child is Player and not child.is_queued_for_deletion():
+			out.append(child)
+	return out
+
+
+@rpc("authority", "call_remote", "reliable")
+func _despawn_player(id: int) -> void:
+	_despawn_local(id)
+
+
+func _despawn_local(id: int) -> void:
+	var node: Node = _players_root.get_node_or_null(str(id))
+	if node != null:
+		node.queue_free()
+
+
+func _on_peer_disconnected(id: int) -> void:
+	ready_peers.erase(id)
+	scores.erase(id)
+	_despawn_local(id)
+	for peer: int in ready_peers:
+		if peer != 1:
+			Lobby.send(self, peer, &"_despawn_player", [id])
+
+
+# --- Fight (host) ---------------------------------------------------------------
+
+## Host: `attacker` is on a frame where `m` can hit. Checks every other player with lag
+## compensation (each target is rewound to where the attacker saw it), applies the hit
+## and tells every peer.
+func resolve_hit(attacker: Player, m: MoveData) -> void:
+	if not multiplayer.is_server():
+		return
+	var rewind: float = 0.0
+	if attacker.peer_id != 1:
+		# The attacker's view was half a round trip old and its input took the other half to
+		# get here; on top of that it draws others interpolation_delay in the past.
+		rewind = minf(Lobby.pings.get(attacker.peer_id, 0) / 1000.0, COMBAT.lag_comp_max) + NET.interpolation_delay
+	for target: Player in get_players():
+		if target == attacker:
+			continue
+		var seen_at: Vector3 = target.position_at(rewind)
+		if not FighterSim.in_reach(attacker.global_position, attacker.facing_yaw(), m, seen_at, COMBAT):
+			if Lobby.net_debug:
+				var to: Vector3 = seen_at - attacker.global_position
+				print("[fight-debug] %s missed %s: %.2f m away, facing off by %.0f deg" % [attacker.display_name, target.display_name,
+					Vector2(to.x, to.z).length(), rad_to_deg(absf(angle_difference(attacker.facing_yaw(), atan2(-to.x, -to.z))))])
+			continue
+		# The whole ruling uses where the attacker saw the target.
+		var front: bool = FighterSim.is_in_front(seen_at, target.facing_yaw(), attacker.global_position, COMBAT.guard_angle_deg)
+		var outcome: Dictionary = FighterSim.apply_hit(target.fight, m, front, COMBAT)
+		var result: FighterSim.HitResult = outcome["result"]
+		if result == FighterSim.HitResult.IGNORED:
+			continue
+		if result != FighterSim.HitResult.DODGED:
+			target.apply_knockback(attacker.global_position, m, bool(outcome["blocked"]))
+		var from_front: bool = FighterSim.is_in_front(seen_at, target.facing_yaw(), attacker.global_position, 90.0)
+		# The swing's id (serial and frame), so the attacker can match it to the impact it predicted.
+		var swing: int = Player.swing_key(attacker.fight)
+		var args: Array = [attacker.peer_id, target.peer_id, int(result), int(outcome["damage"]), target.fight.hp, from_front, m.hitstop, swing]
+		print("[fight] %s hit %s: %s, %d damage, %d hp left (rewind %d ms)" % [
+			attacker.display_name, target.display_name, FighterSim.HitResult.keys()[result], outcome["damage"], target.fight.hp, roundi(rewind * 1000.0)])
+		_show_hit(args)
+		for peer: int in ready_peers:
+			if peer != 1:
+				Lobby.send(self, peer, &"_hit_event", [args])
+		if result == FighterSim.HitResult.KO:
+			_on_knockout(attacker.peer_id)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _hit_event(args: Array) -> void:
+	if args.size() != 8:
+		return
+	_show_hit(args)
+
+
+## Every peer: effects for a hit the host confirmed.
+func _show_hit(args: Array) -> void:
+	var attacker: Player = get_player(int(args[0]))
+	var target: Player = get_player(int(args[1]))
+	var result: FighterSim.HitResult = int(args[2]) as FighterSim.HitResult
+	var damage: int = int(args[3])
+	var hitstop: float = clampf(float(args[6]), 0.0, 0.3)
+	if target == null:
+		return
+	# Clients learn health from state updates too; this shows it without waiting.
+	target.fight.hp = int(args[4])
+	var predicted: bool = attacker != null and attacker.consume_predicted_hit(int(args[7]))
+	if result == FighterSim.HitResult.DODGED:
+		_pop_label(target.global_position + Vector3(0.0, 2.1, 0.0), "DODGE", Color(0.8, 0.8, 0.8))
+		hit_shown.emit(int(args[0]), int(args[1]), result, 0)
+		return
+	var kind: HitFx.Kind = HitFx.Kind.BLOCK if result == FighterSim.HitResult.BLOCKED else \
+		(HitFx.Kind.HEAVY if hitstop >= 0.09 or result != FighterSim.HitResult.HIT else HitFx.Kind.LIGHT)
+	# A local attacker already showed its own impact the moment it swung (Player._predict_impact).
+	if not predicted:
+		HitFx.impact(self, contact_point(attacker, target), kind)
+		if attacker != null:
+			attacker.show_landed(hitstop)
+	target.show_hit(result, bool(args[5]), hitstop)
+	var text: String = str(damage) if damage > 0 else ""
+	var color := Color.WHITE
+	match result:
+		FighterSim.HitResult.BLOCKED:
+			text = "BLOCK" if damage == 0 else "BLOCK %d" % damage
+			color = Color(0.6, 0.8, 1.0)
+		FighterSim.HitResult.GUARD_BROKEN:
+			text = "GUARD BREAK" if damage == 0 else "GUARD BREAK %d" % damage
+			color = Color(1.0, 0.83, 0.3)
+	_pop_label(target.global_position + Vector3(randf_range(-0.3, 0.3), 2.1, 0.0), text, color)
+	hit_shown.emit(int(args[0]), int(args[1]), result, damage)
+
+
+## Where a blow from `attacker` lands on `target`: its chest, on the attacker's side.
+static func contact_point(attacker: Player, target: Player) -> Vector3:
+	var chest: Vector3 = target.global_position + Vector3.UP * 1.3
+	if attacker == null:
+		return chest
+	var to := Vector3(attacker.global_position.x - chest.x, 0.0, attacker.global_position.z - chest.z)
+	return chest + (to.normalized() * 0.35 if to.length_squared() > 0.0001 else Vector3.ZERO)
+
+
+func _pop_label(pos: Vector3, text: String, color: Color) -> void:
+	if text.is_empty():
+		return
+	var label := Label3D.new()
+	label.text = text
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.no_depth_test = true
+	label.fixed_size = true
+	label.pixel_size = 0.0008
+	label.font_size = 60
+	label.outline_size = 14
+	label.modulate = color
+	label.position = pos
+	add_child(label)
+	var tween := label.create_tween()
+	tween.set_parallel()
+	tween.tween_property(label, "position:y", pos.y + DAMAGE_LABEL_RISE, 0.7).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	tween.tween_property(label, "modulate:a", 0.0, 0.7).set_delay(0.25)
+	tween.chain().tween_callback(label.queue_free)
+
+
+func _on_knockout(winner: int) -> void:
+	if _round_over:
+		return
+	_round_over = true
+	round_winner = winner
+	scores[winner] = scores.get(winner, 0) + 1
+	reset_left = COMBAT.round_reset_delay
+	_broadcast_round()
+
+
+func _physics_process(delta: float) -> void:
+	if reset_left > 0.0:
+		reset_left = maxf(0.0, reset_left - delta)
+	if not multiplayer.is_server() or not _round_over or reset_left > 0.0:
+		return
+	_round_over = false
+	round_winner = 0
+	round_number += 1
+	for p: Player in get_players():
+		p.reset_for_round()
+	_face_local_player()
+	print("[fight] round %d" % round_number)
+	_broadcast_round()
+
+
+func _broadcast_round() -> void:
+	for peer: int in ready_peers:
+		if peer != 1:
+			Lobby.send(self, peer, &"_round_state", [scores, round_number, round_winner, reset_left])
+	round_changed.emit()
+
+
+@rpc("authority", "call_remote", "reliable")
+func _round_state(score_list: Dictionary, number: int, winner: int, left: float) -> void:
+	scores.assign(score_list)
+	var new_round: bool = number != round_number
+	round_number = number
+	round_winner = winner
+	reset_left = left
+	if new_round:
+		_face_local_player()
+	round_changed.emit()
+
+
+func _face_local_player() -> void:
+	var me: Player = get_player(multiplayer.get_unique_id())
+	if me != null:
+		me.face_spawn_direction()

@@ -1,10 +1,37 @@
 # Progress
 
 ## Works
-- Nothing yet. Project not started.
+- M1 step 1 (branch `m1-network-movement`): host/join menu (name + IP, port 7000), versioned join handshake, one walled arena with two spawn points, placeholder capsule players.
+- Walk, sprint, jump; third-person camera on mouse and right stick; every control is an input action with keyboard and controller bindings.
+- Netcode: host-authoritative movement from client inputs. The client predicts its own movement, compares each host update with what it predicted for that input, and only rewinds and replays on a mismatch over 2 cm, inside the physics tick. Corrections fade out of the visual instead of snapping. The other player is interpolated 100 ms behind.
+- Ping for each player in the HUD.
+- Headless bot test (host + client on 127.0.0.1, `--bot`): 0 corrections at 0, 100 and 200 ms simulated latency once players stopped colliding with each other.
+- Tunables: `data/movement_tuning.tres`, `data/camera_tuning.tres`, `data/net_tuning.tres`.
+
+- Playtest builds: `Build Playtest.bat` (Windows) or `tools/build_windows.sh` makes `build/StandGame-<commit>.zip` with a double-click exe. Menu shows your Tailscale IP with Copy and remembers your name and last join IP. Optional local character pack bundled next to the exe. See `docs/playtest-builds.md`.
+
+- Fight loop, Souls-like pacing at JoJo speed: 3-hit jab chain (LMB / X), heavy that breaks guard (R or RMB / Y), hold-to-barrage with cooldown (E / RB), hold guard (F / LB, blocks from the front), quickstep dash with i-frames (Q / B, back-dash with no stick, cancels an attack's recovery), lock-on toggle (Tab or middle mouse / R3). Stamina for attacks, dashes, sprinting and blocked hits; an empty bar breaks your guard. Swings commit after a few tracking frames. 100 HP, hitstun, knockback, knockout, next round 3 s later, score per player.
+- Fight netcode: `FighterSim` (scripts/combat/) steps the fight state from inputs, so the client predicts its own moves exactly like movement and rewinds only when the host disagrees (in bot tests: when it gets hit, when a new round teleports it, and small fixes near the other fighter). The host checks hits with lag compensation: the target is rewound by the attacker's round trip (capped at `lag_comp_max`, 0.15 s) plus the 100 ms interpolation delay. Hits are broadcast to every peer for effects.
+- Hits connect at once on the attacker's own screen: spark, placeholder punch sound (made in code until `assets/audio/hit_light.wav`, `hit_heavy.wav`, `block.wav` exist), hitstop and shake. Damage, recoil and blocks follow the host's ruling.
+- HUD: your health on the left with stamina under it, opponent on the right, score and round, K.O. and FIGHT! banners, a small lock-on dot on the opponent's chest. The camera slides aside while locked on.
+- Players animate with `RigAnimator` driven by fight state (punch timing matches each move's frame data). Fighters stop at each other's body (`personal_space`) but never push.
+- Characters: the menu lists every model (character pack, `user://characters/`, built-in) by display name; `Lobby.characters` sends each pick to everyone (`--character=ID` on the command line). `CharacterModel` looks in the character pack next to the exe first. Exports now include `assets/characters/*` (they were left out before, so builds showed capsules).
+- All fight numbers: `data/combat/combat_tuning.tres` and one file per move in `data/combat/`.
+
+## How to run
+- Friends: unzip a playtest build and run `StandGame.exe` (see `docs/playtest-builds.md`).
+- Editor: open the project in Godot 4.8 and press Play, twice if you want two windows (Debug > Customize Run Instances can launch two).
+- Command line (after `--`): `--host`, `--join=IP`, `--name=NAME`, `--character=ID`, `--sim-latency=MS` (set on both instances for that much round trip), `--bot` (locks on, closes in and throws every move), `--net-debug` (prints large corrections and missed hits).
+- Tests: `godot --headless --import`, then `godot --headless --script res://tests/run_tests.gd`.
+
+## Decisions
+- Players don't physically block each other (collision layer 2, mask 1 = world only). Hard player-to-player collision made the client's prediction disagree with the host (up to 1 m corrections), because the client sees the other player slightly in the past. A soft push-apart can be added later if bodies overlapping looks wrong.
+- Players are spawned by RPC from the arena, not MultiplayerSpawner, so a client never receives a spawn before its arena has loaded.
 
 ## Next
-- M1: Godot project setup, host/join menu, two capsule players moving in the arena over the network.
+- Playtest the fight test with two machines and tune feel from `data/combat/`.
+- Hamon: breathing meter, Hamon-charged strike, Hamon special (M1's remaining moves).
+- Soft push-apart if fighters overlapping looks wrong.
 
 ## Known bugs
-- None yet.
+- None known. Not yet tested on two real machines or with a controller.

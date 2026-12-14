@@ -1,0 +1,58 @@
+# Builds the Windows playtest zip and publishes it as a GitHub prerelease.
+# Trigger: push a tag named playtest-<anything>, e.g.
+#   git tag playtest-2026-12-14 && git push origin playtest-2026-12-14
+# Builds from CI never include the local character pack (it isn't in git).
+# For a build with the pack, run Build Playtest.bat on the PC with -Release.
+name: Playtest release
+
+on:
+  push:
+    tags: ["playtest-*"]
+
+permissions:
+  contents: write
+
+env:
+  GODOT_VERSION: "4.8-stable"
+  TEMPLATE_DIR: "4.8.stable"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Godot and Windows templates
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/godot
+            ~/.local/share/godot/export_templates
+          key: godot-${{ env.GODOT_VERSION }}-win-templates
+
+      - name: Download Godot and Windows templates
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/godot "$HOME/.local/share/godot/export_templates/$TEMPLATE_DIR"
+          cd ~/godot
+          curl -sSfLo godot.zip "https://github.com/godotengine/godot/releases/download/$GODOT_VERSION/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          unzip -q godot.zip && rm godot.zip
+          curl -sSfLo templates.tpz "https://github.com/godotengine/godot/releases/download/$GODOT_VERSION/Godot_v${GODOT_VERSION}_export_templates.tpz"
+          unzip -ojq templates.tpz templates/version.txt 'templates/windows_*_x86_64*.exe' -d "$HOME/.local/share/godot/export_templates/$TEMPLATE_DIR"
+          rm templates.tpz
+
+      - name: Pick the release tag
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then echo "TAG=$GITHUB_REF_NAME" >> "$GITHUB_ENV"; else echo "TAG=playtest-${GITHUB_SHA::7}" >> "$GITHUB_ENV"; fi
+
+      - name: Build
+        run: tools/build_windows.sh --godot ~/godot/Godot_v${GODOT_VERSION}_linux.x86_64 --no-pack --version "$TAG"
+
+      - name: Publish prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ZIP=$(ls build/StandGame-*.zip)
+          gh release create "$TAG" "$ZIP" --target "$GITHUB_SHA" --prerelease --title "Playtest $TAG" \
+            --notes "Download the zip, right-click > Extract All, run StandGame.exe. HOW TO PLAY.txt inside covers Tailscale and the firewall prompt. Both players need the same build (compare version.txt)."
