@@ -132,6 +132,11 @@ extends Resource
 @export var stance_fade: float = 4.0
 ## Share of the walking arm swing kept in the stance (the fists stay up).
 @export var stance_arm_swing: float = 0.3
+## Standing in the stance, the fighter bounces lightly on the balls of the feet: hips
+## dip this far (m) this many times a second; the fists ride the bounce (degrees).
+@export var stance_bob: float = 0.0
+@export var stance_bob_hz: float = 1.6
+@export var stance_bob_arms: float = 0.0
 ## Sideways lean into strafing: degrees per m/s of sideways speed, and the most.
 @export var strafe_lean: float = 0.0
 @export var strafe_lean_max: float = 0.0
@@ -161,8 +166,22 @@ extends Resource
 ## Frames each body group runs ahead of the arm (hips, torso, head, arm), so the hips
 ## start the punch and the arm finishes it.
 @export var punch_lead: Dictionary = {}
-## Frames the fist stays out after the active frames before it eases back.
+## Frames the fist stays out after the active frames before it eases back (jab, heavy).
 @export var follow_frames: int = 3
+@export var heavy_follow_frames: int = 3
+## Share of the time before the snap spent moving into the wind-up; the rest holds it
+## (a held wind-up is what makes the heavy read as heavy).
+@export var jab_wind_share: float = 0.5
+@export var heavy_wind_share: float = 0.5
+## Weight goes back before it goes forward: (back, down) in metres at the full wind-up.
+@export var jab_wind_shift: Vector2 = Vector2.ZERO
+@export var heavy_wind_shift: Vector2 = Vector2.ZERO
+## During the wind-up the upper body follows this stiff spring (Hz) instead of the
+## loose one, so the wind-up lands as a clear key pose.
+@export var wind_spring_freq: float = 3.2
+## Ghosts of the forearm left along the strike (a motion streak): jab, heavy.
+@export var jab_streak: int = 0
+@export var heavy_streak: int = 0
 ## The stretch frame: the forearm stretches this much along its length for the last
 ## smear_frames of startup.
 @export var smear_frames: int = 2

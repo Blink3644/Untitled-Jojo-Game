@@ -82,8 +82,11 @@ stance_pose = {
 "torso": Vector3(-4, 14, 0)
 }
 stance_drop = 0.04
-stance_fade = 4.0
+stance_fade = 8.0
 stance_arm_swing = 0.3
+stance_bob = 0.018
+stance_bob_hz = 1.7
+stance_bob_arms = 3.0
 strafe_lean = 1.2
 strafe_lean_max = 6.0
 guard_pose = {
@@ -128,29 +131,31 @@ jab_pose = {
 "torso": Vector3(-10, 15, 0)
 }
 heavy_pose = {
-"arm_l": Vector3(40, 0, -15),
-"arm_r": Vector3(90, 0, -12),
-"forearm_l": Vector3(125, 0, 0),
+"arm_l": Vector3(15, 0, -20),
+"arm_r": Vector3(92, 0, -12),
+"forearm_l": Vector3(135, 0, 0),
 "forearm_r": Vector3(0, 0, 0),
 "hand_r": Vector3(0, 0, 0),
-"head": Vector3(-5, -40, 0),
-"hips": Vector3(0, 40, 0),
-"leg_l": Vector3(28, -20, 0),
-"leg_r": Vector3(-25, -20, 0),
-"torso": Vector3(-16, 25, 0)
+"head": Vector3(-5, -45, 0),
+"hips": Vector3(0, 45, 0),
+"leg_l": Vector3(32, -20, 0),
+"leg_r": Vector3(-32, -20, 0),
+"shin_l": Vector3(-15, 0, 0),
+"torso": Vector3(-22, 30, 0)
 }
 heavy_chamber_pose = {
-"arm_l": Vector3(55, 0, -10),
-"arm_r": Vector3(-20, 0, 25),
-"forearm_l": Vector3(95, 0, 0),
-"forearm_r": Vector3(125, 0, 0),
-"head": Vector3(0, 30, 0),
-"hips": Vector3(0, -45, 0),
-"leg_l": Vector3(15, 0, 0),
-"leg_r": Vector3(-10, 0, 0),
-"shin_l": Vector3(-25, 0, 0),
-"shin_r": Vector3(-30, 0, 0),
-"torso": Vector3(4, -20, 0)
+"arm_l": Vector3(75, 0, -5),
+"arm_r": Vector3(-35, 0, 35),
+"forearm_l": Vector3(45, 0, 0),
+"forearm_r": Vector3(140, 0, 0),
+"hand_l": Vector3(0, 0, 0),
+"head": Vector3(0, 35, 0),
+"hips": Vector3(0, -50, 0),
+"leg_l": Vector3(18, 0, 0),
+"leg_r": Vector3(-12, 0, 0),
+"shin_l": Vector3(-20, 0, 0),
+"shin_r": Vector3(-38, 0, 0),
+"torso": Vector3(8, -25, 0)
 }
 punch_lead = {
 "arm": 0.0,
@@ -159,10 +164,18 @@ punch_lead = {
 "torso": 1.0
 }
 follow_frames = 3
+heavy_follow_frames = 7
+jab_wind_share = 0.6
+heavy_wind_share = 0.4
+jab_wind_shift = Vector2(0.02, 0.01)
+heavy_wind_shift = Vector2(0.12, 0.05)
+wind_spring_freq = 9.0
+jab_streak = 1
+heavy_streak = 3
 smear_frames = 2
 smear_stretch = 1.4
 jab_body_shift = Vector2(0.07, 0.02)
-heavy_body_shift = Vector2(0.16, 0.06)
+heavy_body_shift = Vector2(0.2, 0.07)
 barrage_period = 4
 barrage_out_frames = 2
 barrage_pose = {

@@ -302,6 +302,10 @@ func _process(delta: float) -> bool:
 	if ha.has_method("look_at_point") and ha.rig.has("head") and fa.rig.has("head"):
 		ha.call("look_at_point", (fa.rig["head"] as Node3D).global_position + Vector3(0, 0.08, 0))
 		fa.call("look_at_point", (ha.rig["head"] as Node3D).global_position + Vector3(0, 0.08, 0))
+	# Locked on the whole clip: the fight stance (animators that have it).
+	if "fight_stance" in ha:
+		ha.set("fight_stance", true)
+		fa.set("fight_stance", true)
 	_feed(ha, hero_pivot, hero_last, delta, true)
 	_feed(fa, foe_pivot, foe_last, delta, false)
 	hero_last = hero_pivot.position
@@ -311,7 +315,10 @@ func _process(delta: float) -> bool:
 	var mid: Vector3 = hero_pivot.position.lerp(foe_pivot.position, 0.35 if frame > 160 else 0.0)
 	mid.y = 0.0
 	cam_focus = cam_focus.lerp(mid, 1.0 - exp(-4.0 * delta))
-	cam.position = cam_focus + Vector3(0.8, 2.1, 5.2)
+	# Closer and more side-on for the exchange, so the attacks' key poses read.
+	var close: float = clampf(1.0 - absf(float(frame) - 255.0) / 90.0, 0.0, 1.0) * 1.6
+	close = clampf(close, 0.0, 1.0)
+	cam.position = cam_focus + Vector3(0.8, 2.1, 5.2).lerp(Vector3(0.6, 1.6, 3.9), close)
 	cam.look_at(cam_focus + Vector3(0.4, 1.0, 0), Vector3.UP)
 	if frame == 179 and OS.get_environment("CLIP_PROBE") != "":
 		print("hero x at string: ", hero_pivot.position.x)
@@ -321,7 +328,9 @@ func _process(delta: float) -> bool:
 		for b: String in slide:
 			var d: Array = slide[b]
 			print("%-10s foot slide on the ground: %.3f m/s (%d foot-frames)" % [b, float(d[0]) / maxf(float(d[1]) / FPS, 0.001), int(d[1])])
-	return frame >= 500
+	# CLIP_END=N stops early (quick looks at the first part of the clip).
+	var end: int = int(OS.get_environment("CLIP_END")) if OS.get_environment("CLIP_END") != "" else 500
+	return frame >= end
 
 
 ## Foot slide: how fast the hero's ankles move over the ground while touching it
