@@ -779,7 +779,7 @@ func show_hamon_impact(at: Vector3) -> void:
 	if big:
 		var arena: Arena = _arena()
 		if arena != null:
-			arena.impact_frame(0.1, at)
+			arena.impact_frame(HitFx.tuning().impact_frame_time, at)
 
 
 ## Arena: the host ruled on our swing `key`. True if we already showed its impact.

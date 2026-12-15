@@ -154,6 +154,7 @@ func resolve_hit(attacker: Player, m: MoveData) -> void:
 			continue
 		# The whole ruling uses where the attacker saw the target.
 		var front: bool = FighterSim.is_in_front(seen_at, target.facing_yaw(), attacker.global_position, COMBAT.guard_angle_deg)
+		var hp_before: int = target.fight.hp
 		var outcome: Dictionary = FighterSim.apply_hit(target.fight, m, front, COMBAT)
 		var result: FighterSim.HitResult = outcome["result"]
 		if result == FighterSim.HitResult.IGNORED:
@@ -163,7 +164,9 @@ func resolve_hit(attacker: Player, m: MoveData) -> void:
 		var from_front: bool = FighterSim.is_in_front(seen_at, target.facing_yaw(), attacker.global_position, 90.0)
 		# The swing's id (serial and frame), so the attacker can match it to the impact it predicted.
 		var swing: int = Player.swing_key(attacker.fight)
-		var args: Array = [attacker.peer_id, target.peer_id, int(result), int(outcome["damage"]), target.fight.hp, from_front, m.hitstop, swing]
+		# Show the health actually lost: a finishing blow doesn't count its overkill.
+		var lost: int = clampi(hp_before - target.fight.hp, 0, int(outcome["damage"]))
+		var args: Array = [attacker.peer_id, target.peer_id, int(result), lost, target.fight.hp, from_front, m.hitstop, swing]
 		print("[fight] %s hit %s: %s, %d damage, %d hp left (rewind %d ms)" % [
 			attacker.display_name, target.display_name, FighterSim.HitResult.keys()[result], outcome["damage"], target.fight.hp, roundi(rewind * 1000.0)])
 		_show_hit(args)
