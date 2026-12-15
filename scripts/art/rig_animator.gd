@@ -1132,7 +1132,7 @@ func _plant_feet(dt: float, gait: float) -> void:
 		ft["w"] = w
 		if w <= 0.0001 and flat <= 0.0:
 			continue
-		solves.append([side, to_rig * target, w * flat, float(ft["yaw"]) - root_yaw, w if (flat > 0.0 or bool(ft["planted"])) else 0.0])
+		solves.append([side, to_rig * target, w * flat, float(ft["yaw"]) - root_yaw, w if flat > 0.0 else 0.0])
 	_drop_pelvis(solves, dt)
 	for sv: Array in solves:
 		_solve_leg(sv[0], sv[1], sv[2], sv[3])
