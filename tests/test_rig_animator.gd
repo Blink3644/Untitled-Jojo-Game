@@ -39,6 +39,8 @@ func _init() -> void:
 	test_barrage_punches_spread()
 	test_fists_close_to_fight()
 	test_looks_at_target()
+	test_fight_stance_is_side_on()
+	test_strafe_leans_into_step()
 	for r: Node in roots:
 		r.free()
 	print("rig animator tests: %d failure(s)" % failures)
@@ -131,6 +133,27 @@ func test_guard_raises_fists() -> void:
 	_run(a, 1.0)
 	check(_rot(a, "forearm_l").x > 60.0 and _rot(a, "forearm_r").x > 60.0, "guard bends both elbows up")
 	check(_rot(a, "shin_l").x < -5.0, "guard bends the knees")
+
+
+func test_fight_stance_is_side_on() -> void:
+	var a := _make()
+	a.fight_stance = true
+	_run(a, 1.0)
+	check(_rot(a, "hips").y < -10.0, "fight stance turns the hips side-on")
+	check(_rot(a, "forearm_l").x > 60.0, "fight stance keeps the fists up")
+	a.fight_stance = false
+	_run(a, 1.0)
+	check(absf(_rot(a, "hips").y) < 2.0, "dropping the stance squares up again")
+
+
+func test_strafe_leans_into_step() -> void:
+	var right := _make()
+	right.set_velocity(Vector3(3.0, 0.0, 0.0))
+	_run(right, 0.5)
+	var left := _make()
+	left.set_velocity(Vector3(-3.0, 0.0, 0.0))
+	_run(left, 0.5)
+	check(_rot(right, "torso").z < _rot(left, "torso").z, "strafing right leans right, left leans left")
 
 
 func test_large_dt_does_not_overshoot() -> void:

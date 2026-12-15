@@ -32,6 +32,9 @@ const SIDES: PackedStringArray = ["l", "r"]
 @export var treadmill: bool = false
 ## Off: feet follow the keyed pose and never lock to the ground (a body lying down).
 var plant_feet: bool = true
+## Locked on: hold the side-on fight stance (fades in and out).
+var fight_stance: bool = false
+var _stance_w: float = 0.0
 ## Lock-on look: the head (and the chest, a little) turns to this world point.
 var look_target: Vector3 = Vector3.ZERO
 var look_enabled: bool = false
@@ -341,6 +344,7 @@ func step(dt: float) -> void:
 	else:
 		_time += dt
 	_track_motion(dt, frames > 0.0)
+	_stance_w = move_toward(_stance_w, 1.0 if fight_stance else 0.0, tuning.stance_fade * dt)
 	var gait: float = _gait_weight()
 	if not hold_phase and _speed > 0.0 and frames > 0.0 and gait > 0.0:
 		phase += cycle_rate() * dt * (-1.0 if _backward else 1.0)
@@ -639,12 +643,19 @@ func _base_pose(gait: float) -> Dictionary:
 			pose[key] = t.guard_pose[key]
 		pose["torso"] = (pose.get("torso", Vector3.ZERO) as Vector3) + Vector3(breath, 0, 0)
 		_hips_offset.y = -t.guard_drop
+	elif _stance_w > 0.0:
+		# Side-on, like a boxer: the legs blend into the stride below when walking.
+		for key: String in t.stance_pose:
+			pose[key] = (pose.get(key, Vector3.ZERO) as Vector3).lerp(t.stance_pose[key], _stance_w)
+		_hips_offset.y = -t.stance_drop * _stance_w
 
 	# Lean into acceleration and bank into turns (both fade in with speed).
 	var moving: float = clampf(_speed / t.walk_speed, 0.0, 1.0)
 	var lean_acc: float = clampf(_accel_fwd * t.accel_lean, -t.accel_lean_max, t.accel_lean_max) * moving
 	var bank: float = clampf(_turn_rate * _speed * t.bank, -t.bank_max, t.bank_max)
-	pose["torso"] = (pose["torso"] as Vector3) + Vector3(-lean_acc, 0, bank)
+	# Strafing leans the body into the step (+Z tilts left; local +X is to the right).
+	var side_lean: float = clampf(-_vel.x * t.strafe_lean, -t.strafe_lean_max, t.strafe_lean_max)
+	pose["torso"] = (pose["torso"] as Vector3) + Vector3(-lean_acc, 0, bank + side_lean)
 
 	# Landing: the hips drop, then come back (the planted legs bend to match).
 	if _land_t >= 0.0:
@@ -686,13 +697,15 @@ func _base_pose(gait: float) -> Dictionary:
 
 	# Arms swing opposite the legs, a little late. The guard keeps its hands up.
 	if not _guard:
-		var swing: float = lerpf(t.walk_arm_swing, t.run_arm_swing, run) * gait
-		var elbow: float = lerpf(t.walk_elbow, t.run_elbow, run) * gait
+		var keep: float = lerpf(1.0, t.stance_arm_swing, _stance_w)
+		var swing: float = lerpf(t.walk_arm_swing, t.run_arm_swing, run) * gait * keep
+		var elbow: float = lerpf(t.walk_elbow, t.run_elbow, run) * gait * keep
 		var s: float = cos(TAU * (u - t.arm_lag))
 		pose["arm_r"] = (pose["arm_r"] as Vector3) + Vector3(swing * s, 0, 0)
 		pose["arm_l"] = (pose["arm_l"] as Vector3) + Vector3(-swing * s, 0, 0)
-		pose["forearm_r"] = Vector3(elbow + t.elbow_swing * gait * maxf(s, 0.0), 0, 0)
-		pose["forearm_l"] = Vector3(elbow + t.elbow_swing * gait * maxf(-s, 0.0), 0, 0)
+		# On top of the stance's bent elbows when it's held (zero otherwise).
+		pose["forearm_r"] = (pose.get("forearm_r", Vector3.ZERO) as Vector3) + Vector3(elbow + t.elbow_swing * gait * keep * maxf(s, 0.0), 0, 0)
+		pose["forearm_l"] = (pose.get("forearm_l", Vector3.ZERO) as Vector3) + Vector3(elbow + t.elbow_swing * gait * keep * maxf(-s, 0.0), 0, 0)
 	return pose
 
 

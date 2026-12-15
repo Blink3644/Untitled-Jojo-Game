@@ -122,6 +122,20 @@ extends Resource
 ## Arms hang this far out from the body.
 @export var arm_hang_out: float = 0.0
 
+@export_group("Fight stance")
+## Locked on and not guarding: a side-on stance, left side leading, fists loosely up.
+## Part -> Euler degrees, like guard_pose. Walking blends the legs into the stride.
+@export var stance_pose: Dictionary = {}
+## Crouch in the stance (hips drop, m).
+@export var stance_drop: float = 0.0
+## How fast the stance fades in and out (weight per second).
+@export var stance_fade: float = 4.0
+## Share of the walking arm swing kept in the stance (the fists stay up).
+@export var stance_arm_swing: float = 0.3
+## Sideways lean into strafing: degrees per m/s of sideways speed, and the most.
+@export var strafe_lean: float = 0.0
+@export var strafe_lean_max: float = 0.0
+
 @export_group("Guard")
 ## Fighting stance, part -> Euler degrees, left side leading. Parts left out stay at rest.
 @export var guard_pose: Dictionary = {}
