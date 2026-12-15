@@ -782,7 +782,7 @@ func _start_animation(s: FighterState) -> void:
 		A.STAGGERED:
 			# Perfectly blocked: reels back, open.
 			_animator.cancel_moves()
-			if not _anim_call(&"stagger", []):
+			if not _anim_call(&"stagger", [combat.parry_stagger_frames]):
 				_animator.hit_by(true, true)
 		A.DASH:
 			_animator.dash(combat.dash_move_frames)
@@ -803,13 +803,14 @@ func _anim_call(method: StringName, args: Array) -> bool:
 ## `ko`: the knockout blow, which always holds (even right after a predicted hold).
 func show_hit(result: FighterSim.HitResult, from_front: bool, hitstop: float, ko: bool = false) -> void:
 	_animator.freeze(hitstop)
-	hold_for_hitstop(hitstop, result != FighterSim.HitResult.BLOCKED, not ko)
+	var shaken: bool = result != FighterSim.HitResult.BLOCKED and result != FighterSim.HitResult.PERFECT_BLOCK
+	hold_for_hitstop(hitstop, shaken, not ko)
 	# Heavier hits (longer hitstop) throw the body further.
 	var heavy: bool = hitstop >= HitFx.tuning().heavy_hitstop
 	if result == FighterSim.HitResult.PERFECT_BLOCK:
 		if not _anim_call(&"perfect_block", []):
 			_animator.block_hit(false)
-		_flash(Color(1.0, 0.95, 0.6, 0.6))
+		_flash(Color(1.0, 0.95, 0.6, HitFx.tuning().tint_alpha), HitFx.tuning().tint_time)
 		if _camera_rig != null:
 			_camera_rig.shake(0.15)
 		return
