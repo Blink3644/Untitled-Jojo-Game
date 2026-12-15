@@ -33,11 +33,11 @@ func _initialize() -> void:
 	e.ambient_light_energy = 0.8
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	e.glow_enabled = true
-	e.glow_intensity = 1.1
-	e.glow_strength = 1.1
-	e.glow_bloom = 0.05
-	e.glow_hdr_threshold = 0.75
-	e.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
+	e.glow_intensity = 0.8
+	e.glow_strength = 1.0
+	e.glow_bloom = 0.0
+	e.glow_hdr_threshold = 1.0
+	e.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
 	env.environment = e
 	w.add_child(env)
 	var sun := DirectionalLight3D.new()

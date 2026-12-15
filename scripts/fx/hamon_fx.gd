@@ -213,7 +213,7 @@ func _update_breath(delta: float) -> void:
 			# in still water.
 			var feet: Vector3 = global_position + Vector3(0, 0.02, 0)
 			for i: int in 3:
-				get_tree().create_timer(i * 0.09).timeout.connect(_spawn_ring.bind(feet, Basis(), t.breath_ring_start, t.breath_ring_radius * (0.75 + 0.2 * i), t.breath_ring_time, 0.8 - 0.2 * i))
+				get_tree().create_timer(i * 0.09).timeout.connect(_spawn_ring.bind(feet, Basis(), t.breath_ring_start, t.breath_ring_radius * (0.75 + 0.2 * i), t.breath_ring_time, 0.55 - 0.15 * i))
 		pulse = 0.5 + 0.5 * sin(TAU * _breath_clock / t.breath_period)
 	else:
 		_breath_clock = t.breath_period * 0.8  # the first ripple comes out quickly
@@ -241,7 +241,7 @@ func _update_fists(_delta: float) -> void:
 		core.scale = Vector3.ONE * (0.5 + 0.35 * _stage1 + 0.15 * _stage2) * flicker
 		halo.scale = Vector3.ONE * (0.4 + 0.6 * _stage1 + 0.5 * _stage2) * (0.9 + 0.1 * flicker)
 		_set_alpha(core, _stage1 * flicker * (0.55 if _voxel() else 1.0))
-		_set_alpha(halo, _stage1 * 0.4 + _stage2 * 0.15)
+		_set_alpha(halo, _stage1 * 0.25 + _stage2 * 0.1)
 		var sparks: CPUParticles3D = f["sparks"]
 		sparks.global_position = at
 		sparks.emitting = _stage1 > 0.6
@@ -335,8 +335,8 @@ func _update_arcs(delta: float) -> void:
 		var pts: PackedVector3Array = p["pts"]
 		var b: float = p["bright"]
 		# Three layers: a wide faint orange glow, a gold body and a thin white-hot core.
-		_ribbon(verts, cols, pts, cam, t.arc_width * 6.0, Color(ORANGE, 0.16 * b))
-		_ribbon(verts, cols, pts, cam, t.arc_width * 2.2, Color(GOLD, 0.6 * b))
+		_ribbon(verts, cols, pts, cam, t.arc_width * 5.0, Color(ORANGE, 0.08 * b))
+		_ribbon(verts, cols, pts, cam, t.arc_width * 2.2, Color(GOLD, 0.45 * b))
 		_ribbon(verts, cols, pts, cam, t.arc_width, Color(GOLD_PALE, b))
 	_emit(_arc_mesh, verts, cols)
 
@@ -437,8 +437,8 @@ func _emit(m: ImmediateMesh, verts: PackedVector3Array, cols: PackedColorArray) 
 
 ## The grid cell centre a point falls in. Snapping to one world grid is what makes the
 ## cubes line up like the voxel models instead of floating at arbitrary spots.
-func _snap(p: Vector3) -> Vector3:
-	var s: float = tuning.voxel_size
+func _snap(p: Vector3, cell: float = 0.0) -> Vector3:
+	var s: float = cell if cell > 0.0 else tuning.voxel_size
 	return ((p / s).floor() + Vector3(0.5, 0.5, 0.5)) * s
 
 
@@ -520,14 +520,16 @@ func _update_rings(delta: float) -> void:
 			mat.albedo_color = _hdr(Color(col, a), tuning.glow_energy)
 		else:
 			# A ring of cubes on the grid, with a sparser trailing ring inside it.
-			var count: int = maxi(8, int(TAU * radius / tuning.voxel_size))
+			# Ripples use cells twice the bolt size so they read as solid blocks, not dots.
+			var cell: float = tuning.voxel_size * 2.0
+			var count: int = maxi(8, int(TAU * radius / cell))
 			for j: int in count:
 				var ang: float = TAU * j / count
 				var p: Vector3 = at + (b.x * cos(ang) + b.z * sin(ang)) * radius
-				_vox_cells.append({"pos": _snap(p), "color": col, "scale": a * 1.4})
+				_vox_cells.append({"pos": _snap(p, cell), "color": col, "scale": 2.0 * sqrt(a)})
 				if j % 3 == 0:
 					var w: Vector3 = at + (b.x * cos(ang) + b.z * sin(ang)) * radius * 0.86
-					_vox_cells.append({"pos": _snap(w), "color": ORANGE, "scale": a * 0.8})
+					_vox_cells.append({"pos": _snap(w, cell), "color": ORANGE, "scale": 1.2 * sqrt(a)})
 
 
 # --- Trail ------------------------------------------------------------------------
@@ -645,7 +647,7 @@ func _spawn_shockwave(at: Vector3, radius: float, life: float) -> void:
 func _make_shared() -> void:
 	_soft_tex = _radial([0.0, 0.25, 0.6, 1.0], [Color(1, 1, 1, 1), Color(1, 1, 1, 0.75), Color(1, 1, 1, 0.18), Color(1, 1, 1, 0)], 64)
 	# A ripple: clear in the middle, a faint wake rising to a bright soft crest, then gone.
-	_ring_tex = _radial([0.0, 0.62, 0.86, 0.93, 0.97, 1.0], [Color(1, 1, 1, 0), Color(1, 1, 1, 0), Color(1, 1, 1, 0.22), Color(1, 1, 1, 1), Color(1, 1, 1, 0.35), Color(1, 1, 1, 0)], 256)
+	_ring_tex = _radial([0.0, 0.7, 0.9, 0.955, 0.98, 1.0], [Color(1, 1, 1, 0), Color(1, 1, 1, 0), Color(1, 1, 1, 0.12), Color(1, 1, 1, 1), Color(1, 1, 1, 0.25), Color(1, 1, 1, 0)], 256)
 	# A four-point diamond spark with a soft rim.
 	var img := Image.create(32, 32, false, Image.FORMAT_RGBA8)
 	for y: int in 32:

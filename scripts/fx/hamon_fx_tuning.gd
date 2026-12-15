@@ -7,8 +7,8 @@ extends Resource
 @export_enum("Smooth", "Voxel") var style: int = 0
 ## How far past white the glowing parts go, so they bloom (needs glow in the
 ## WorldEnvironment). Voxel cubes are opaque, so they need less.
-@export var glow_energy: float = 2.6
-@export var voxel_energy: float = 1.8
+@export var glow_energy: float = 1.3
+@export var voxel_energy: float = 1.25
 ## Cube size for the voxel look (the characters' voxels are 0.015-0.03 m).
 @export var voxel_size: float = 0.025
 ## Most cubes drawn at once per set (bolts, and rings + trail).
@@ -37,15 +37,15 @@ extends Resource
 @export_group("Fists")
 ## Where the fist's centre is, in the hand part's space (from the wrist pivot).
 @export var fist_offset: Vector3 = Vector3(0.0, -0.06, 0.0)
-@export var fist_core_size: float = 0.22
-@export var fist_halo_size: float = 0.6
+@export var fist_core_size: float = 0.14
+@export var fist_halo_size: float = 0.42
 @export var fist_sparks: int = 18
 @export var fist_spark_speed: float = 1.6
 @export var spark_size: float = 0.06
 ## Gold light from each charged fist onto the body (no shadows).
-@export var fist_light_energy: float = 2.2
+@export var fist_light_energy: float = 1.0
 @export var fist_light_range: float = 1.3
-@export var chest_light_energy: float = 1.2
+@export var chest_light_energy: float = 0.5
 @export var fist_arcs: int = 5
 ## Chance a bolt forks.
 @export var arc_fork_chance: float = 0.45
@@ -77,7 +77,7 @@ extends Resource
 @export var impact_surface_offset: float = 0.25
 @export var impact_spark_speed: float = 5.0
 ## Light burst on the hit.
-@export var impact_light_energy: float = 6.0
+@export var impact_light_energy: float = 4.0
 @export var impact_light_range: float = 3.0
 @export var impact_light_time: float = 0.3
 ## Heat-haze ring that bends the picture behind the hit.
