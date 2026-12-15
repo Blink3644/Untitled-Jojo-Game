@@ -13,23 +13,7 @@ enum Health { INFINITE, REFILL }
 enum Reaction { INSTANT, FAST, HUMAN }
 
 const A := FighterState.Action
-## Ticks between seeing something and reacting, by Reaction (0 / 120 / 250 ms).
-const REACTION_TICKS: Array[int] = [0, 7, 15]
-## How many ticks before the hit to press guard so it's a perfect block (window is
-## CombatTuning.perfect_block_frames), and to press dash so the hit meets the dash in its
-## perfect frames or only in its later i-frames.
-const PERFECT_GUARD_LEAD: int = 5
-const PERFECT_DASH_LEAD: int = 4
-const LATE_DASH_LEAD: int = 7
-## After being hit, "After 1st hit" defends for this long.
-const STRING_TICKS: int = 45
-## Attacks start within this distance (m); the dash attack from further out.
-const ATTACK_RANGE: float = 1.9
-const DASH_ATTACK_RANGE: float = 4.5
-## Pause between its attacks, in ticks.
-const OFFENSE_GAP: int = 80
-## The guard stays up this near (m) in Block mode.
-const GUARD_RANGE: float = 4.0
+const TUNING: DummyTuning = preload("res://data/dummy_tuning.tres")
 
 var settings: Dictionary = {
 	&"defense": Defense.BLOCK, &"when": When.ALWAYS, &"offense": Offense.IDLE,
@@ -61,8 +45,19 @@ func _init() -> void:
 	_rng.seed = 7
 
 
+## Rows a setting can take: the Dummy page's value count per key.
+static func value_count(key: StringName) -> int:
+	for row: Array in DummyPanel.ROWS:
+		if row[0] == key:
+			return (row[2] as Array).size()
+	return 0
+
+
 func set_setting(key: StringName, value: int) -> void:
-	settings[key] = value
+	var n: int = value_count(key)
+	if n == 0:
+		return
+	settings[key] = clampi(value, 0, n - 1)
 	_attack = -1
 	_wait = 30
 
@@ -84,7 +79,7 @@ func think(me: Player, target: Player, t: CombatTuning) -> NetCodec.InputFrame:
 	_seen.append(target.fight.copy())
 	if _seen.size() > 20:
 		_seen.pop_front()
-	var reaction: int = REACTION_TICKS[get_setting(&"reaction")]
+	var reaction: int = TUNING.reaction_ticks[get_setting(&"reaction")]
 	var their: FighterState = _seen[maxi(0, _seen.size() - 1 - reaction)]
 	var to: Vector3 = target.global_position - me.global_position
 	var flat := Vector2(to.x, to.z)
@@ -95,7 +90,7 @@ func think(me: Player, target: Player, t: CombatTuning) -> NetCodec.InputFrame:
 
 	if me.fight.action == A.CLASH:
 		# Mash at a fair speed in a clash, so the player can win it by mashing faster.
-		f.barrage = _t % 8 < 4
+		f.barrage = _t % TUNING.clash_mash_period < TUNING.clash_mash_period / 2
 		return f
 	var guard: bool = _defend(their, me, dist, reaction, t)
 	var move: Vector2 = _move(dist, toward)
@@ -130,7 +125,7 @@ func used(r: FighterSim.StepResult) -> void:
 func _defend(their: FighterState, me: Player, dist: float, reaction: int, t: CombatTuning) -> bool:
 	var defense: int = get_setting(&"defense")
 	var m: MoveData = FighterSim.move_of(their, t)
-	if m != null and their.serial != _answered and their.frame < m.startup and dist < GUARD_RANGE + 1.0:
+	if m != null and their.serial != _answered and their.frame < m.startup and dist < TUNING.guard_range + 1.0:
 		_answered = their.serial
 		_press_in = -1
 		_skip_serial = -1
@@ -149,14 +144,14 @@ func _defend(their: FighterState, me: Player, dist: float, reaction: int, t: Com
 					_press_in = -1 if defense == Defense.BLOCK else 0
 				Defense.PERFECT_BLOCK:
 					# Guard let go recently shrinks the window (anti-mash), so aim later then.
-					var lead: int = PERFECT_GUARD_LEAD if me.fight.guard_cd < until_hit - PERFECT_GUARD_LEAD \
+					var lead: int = TUNING.perfect_guard_lead if me.fight.guard_cd < until_hit - TUNING.perfect_guard_lead \
 						else t.perfect_block_spam_frames - 1
 					_press_in = maxi(0, until_hit - lead)
 					_hold_left = 0
 				Defense.DASH:
-					_press_in = maxi(0, until_hit - LATE_DASH_LEAD)
+					_press_in = maxi(0, until_hit - TUNING.late_dash_lead)
 				Defense.PERFECT_DASH:
-					_press_in = maxi(0, until_hit - PERFECT_DASH_LEAD)
+					_press_in = maxi(0, until_hit - TUNING.perfect_dash_lead)
 			_dash_side = -_dash_side
 	if _press_in > 0:
 		_press_in -= 1
@@ -174,7 +169,7 @@ func _defend(their: FighterState, me: Player, dist: float, reaction: int, t: Com
 	if holding:
 		return true
 	# Block mode keeps its guard up between attacks, except for an attack it lets through.
-	return defense == Defense.BLOCK and _skip_serial != their.serial and _guard_up() and dist < GUARD_RANGE
+	return defense == Defense.BLOCK and _skip_serial != their.serial and _guard_up() and dist < TUNING.guard_range
 
 
 ## Block mode's resting guard: always, or only during a string ("After 1st hit").
@@ -183,7 +178,7 @@ func _guard_up() -> bool:
 		When.ALWAYS:
 			return true
 		When.AFTER_FIRST:
-			return _t - _last_hurt < STRING_TICKS
+			return _t - _last_hurt < TUNING.string_ticks
 	return true
 
 
@@ -192,7 +187,7 @@ func _wants_to_defend() -> bool:
 		When.ALWAYS:
 			return true
 		When.AFTER_FIRST:
-			return _t - _last_hurt < STRING_TICKS
+			return _t - _last_hurt < TUNING.string_ticks
 		When.P25:
 			return _rng.randf() < 0.25
 		When.P50:
@@ -206,16 +201,16 @@ func _move(dist: float, toward: Vector2) -> Vector2:
 	var attacking: bool = get_setting(&"offense") != Offense.IDLE
 	match get_setting(&"movement"):
 		Movement.CHASE:
-			return toward if dist > 1.6 else Vector2.ZERO
+			return toward if dist > TUNING.chase_stop else Vector2.ZERO
 		Movement.STRAFE:
-			if _t % 150 == 0:
+			if _t % TUNING.strafe_flip_ticks == 0:
 				_strafe_dir = -_strafe_dir
 			var side: Vector2 = Vector2(-toward.y, toward.x) * _strafe_dir
-			if attacking and _wait <= 0 and dist > ATTACK_RANGE:
+			if attacking and _wait <= 0 and dist > TUNING.attack_range:
 				return toward
-			if dist > 3.2:
+			if dist > TUNING.strafe_far:
 				return (side + toward).normalized()
-			if dist < 2.2:
+			if dist < TUNING.strafe_near:
 				return (side - toward).normalized()
 			return side
 	return Vector2.ZERO
@@ -230,7 +225,7 @@ func _offense(f: NetCodec.InputFrame, me: Player, dist: float, t: CombatTuning) 
 	var busy: bool = me.fight.is_stunned() or me.fight.action == A.DASH and _attack != Offense.DASH_ATTACK
 	if _attack < 0:
 		_wait -= 1
-		var reach: float = DASH_ATTACK_RANGE if _next_kind(offense, false) == Offense.DASH_ATTACK else ATTACK_RANGE
+		var reach: float = TUNING.dash_attack_range if _next_kind(offense, false) == Offense.DASH_ATTACK else TUNING.attack_range
 		if _wait > 0 or busy or dist > reach or _hold_left > 0 or _press_in >= 0:
 			return false
 		_attack = _next_kind(offense, true)
@@ -263,7 +258,7 @@ func _offense(f: NetCodec.InputFrame, me: Player, dist: float, t: CombatTuning) 
 			done = (ready and k > 10 and me.fight.action != A.BREATHE and not me.fight.is_attacking()) or k > 300
 	if done or me.fight.is_stunned():
 		_attack = -1
-		_wait = OFFENSE_GAP
+		_wait = TUNING.offense_gap
 		f.breathe = false
 		return false
 	return true

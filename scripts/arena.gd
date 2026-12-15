@@ -41,17 +41,14 @@ var _dummy_brain := DummyBrain.new()
 ## Clock time of the dummy's last hit taken, and when a knocked-out dummy gets back up (-1: not down).
 var _dummy_hurt_at: float = -100.0
 var _dummy_revive_at: float = -1.0
-## Players the dummy hurt: peer id -> {"hp": health before its string, "at": clock of its last hit}.
+## Players the dummy hurt: peer id -> {"dealt": damage it did, "at": clock of its last hit}.
+## The damage is given back once its string is over, so dummy practice never costs health.
 var _dummy_victims: Dictionary = {}
 ## Hits from the dummy waiting to see if a late guard or dash press follows:
-## peer id -> {"tick": the player's sim tick at the hit}.
+## peer id -> the player's sim tick at the hit.
 var _late_watch: Dictionary = {}
 var _readout: TimingReadout
 var _menu: PauseMenu
-const DUMMY_REFILL_S: float = 1.5
-const DUMMY_REVIVE_S: float = 1.6
-## A guard or dash pressed within this many ticks after a hit counts as "late".
-const LATE_WINDOW: int = 20
 
 
 func _ready() -> void:
@@ -185,7 +182,7 @@ func _client_ready() -> void:
 		return
 	for child: Node in _players_root.get_children():
 		var existing := child as Player
-		Lobby.send(self, sender, &"_spawn_player", [existing.peer_id, existing.display_name, existing.global_position, existing.model_id])
+		Lobby.send(self, sender, &"_spawn_player", [existing.peer_id, existing.display_name, existing.spawn_position, existing.model_id, existing.spawn_face])
 	ready_peers.append(sender)
 	_server_spawn(sender)
 	_broadcast_round()
@@ -196,19 +193,26 @@ func _server_spawn(id: int) -> void:
 	var point := points[ready_peers.find(id) % points.size()] as Node3D
 	var player_name: String = Lobby.players.get(id, NetCodec.DEFAULT_NAME)
 	var model: String = Lobby.characters.get(id, "")
-	_spawn_local(id, player_name, point.global_position, model)
+	var face: float = _face_centre(point.global_position)
+	_spawn_local(id, player_name, point.global_position, model, face)
 	for peer: int in ready_peers:
 		if peer != 1:
-			Lobby.send(self, peer, &"_spawn_player", [id, player_name, point.global_position, model])
+			Lobby.send(self, peer, &"_spawn_player", [id, player_name, point.global_position, model, face])
 	print("[arena] spawned %s (peer %d)" % [player_name, id])
 
 
 @rpc("authority", "call_remote", "reliable")
-func _spawn_player(id: int, player_name: String, pos: Vector3, model: String) -> void:
-	_spawn_local(id, player_name, pos, NetCodec.sanitize_model_id(model))
+func _spawn_player(id: int, player_name: String, pos: Vector3, model: String, face: float) -> void:
+	_spawn_local(id, player_name, pos, NetCodec.sanitize_model_id(model), face if is_finite(face) else 0.0)
 
 
-func _spawn_local(id: int, player_name: String, pos: Vector3, model: String) -> void:
+## Spawns face the arena's centre.
+static func _face_centre(pos: Vector3) -> float:
+	var to_centre := Vector3(-pos.x, 0.0, -pos.z)
+	return atan2(-to_centre.x, -to_centre.z) if to_centre.length_squared() > 0.01 else 0.0
+
+
+func _spawn_local(id: int, player_name: String, pos: Vector3, model: String, face: float) -> void:
 	if _players_root.has_node(str(id)):
 		return
 	var player := PLAYER_SCENE.instantiate() as Player
@@ -218,10 +222,7 @@ func _spawn_local(id: int, player_name: String, pos: Vector3, model: String) -> 
 	player.model_id = model
 	player.spawn_position = pos
 	player.position = pos
-	# Spawns face the arena's centre.
-	var to_centre := Vector3(-pos.x, 0.0, -pos.z)
-	if to_centre.length_squared() > 0.01:
-		player.spawn_face = atan2(-to_centre.x, -to_centre.z)
+	player.spawn_face = face
 	_players_root.add_child(player)
 
 
@@ -245,6 +246,8 @@ func _despawn_player(id: int) -> void:
 func _despawn_local(id: int) -> void:
 	var node: Node = _players_root.get_node_or_null(str(id))
 	if node != null:
+		# Free the name now, so a respawn with this id arriving in the same frame isn't skipped.
+		node.name = "gone_%d" % node.get_instance_id()
 		node.queue_free()
 
 
@@ -298,7 +301,7 @@ func resolve_hit(attacker: Player, m: MoveData) -> void:
 		var result: FighterSim.HitResult = outcome["result"]
 		if result == FighterSim.HitResult.IGNORED:
 			continue
-		result = _dummy_rules(attacker, target, result, m.hitstun, hp_before)
+		result = _dummy_rules(attacker, target, result, m.hitstun)
 		var dodged: bool = result == FighterSim.HitResult.DODGED or result == FighterSim.HitResult.PERFECT_DODGE
 		if result == FighterSim.HitResult.PERFECT_BLOCK:
 			FighterSim.apply_parried(attacker.fight, COMBAT)
@@ -311,8 +314,7 @@ func resolve_hit(attacker: Player, m: MoveData) -> void:
 		var swing: int = Player.swing_key(attacker.fight)
 		# Show the health actually lost: a finishing blow doesn't count its overkill.
 		var lost: int = clampi(hp_before - target.fight.hp, 0, int(outcome["damage"]))
-		if target.is_dummy() and _dummy_brain.get_setting(&"health") == DummyBrain.Health.INFINITE:
-			target.fight.hp = COMBAT.max_hp
+		_dummy_after_damage(attacker, target, lost)
 		_dummy_readout(attacker, target, result, before, front)
 		var args: Array = [attacker.peer_id, target.peer_id, int(result), lost, target.fight.hp, from_front, m.hitstop, swing]
 		print("[fight] t=%.2f %s hit %s: %s, %d damage, %d hp left (rewind %d ms)" % [Engine.get_physics_frames() / float(FighterSim.TICK_RATE),
@@ -443,7 +445,8 @@ func _rule_clash(a: Player, b: Player) -> void:
 	var lost_hp: int = lost.fight.hp
 	var outcome: Dictionary = FighterSim.apply_clash_loss(lost.fight, COMBAT)
 	lost.apply_knockback(won.global_position, COMBAT.clash_finisher, false)
-	var result: FighterSim.HitResult = _dummy_rules(won, lost, outcome["result"], COMBAT.clash_finisher.hitstun, lost_hp)
+	var result: FighterSim.HitResult = _dummy_rules(won, lost, outcome["result"], COMBAT.clash_finisher.hitstun)
+	_dummy_after_damage(won, lost, maxi(0, lost_hp - lost.fight.hp))
 	var args: Array = [won.peer_id, lost.peer_id, int(result), int(outcome["damage"]), lost.fight.hp, true, COMBAT.clash_finisher.hitstop, -1]
 	print("[fight] %s won the clash: %d damage, %d hp left" % [won.display_name, outcome["damage"], lost.fight.hp])
 	_broadcast_hit(args)
@@ -653,15 +656,12 @@ func spawn_dummy() -> void:
 		pos = me.global_position + Basis(Vector3.UP, me.facing_yaw()) * Vector3(0, 0, -3.0)
 		pos.y = me.global_position.y
 	var model: String = _dummy_model(me.model_id if me != null else "")
-	_spawn_local(Player.DUMMY_ID, "Dummy", pos, model)
-	var dummy: Player = get_dummy()
-	dummy.brain = _dummy_brain
-	if me != null:
-		var to: Vector3 = me.global_position - pos
-		dummy.spawn_face = atan2(-to.x, -to.z)
+	var face: float = me.facing_yaw() + PI if me != null else 0.0
+	_spawn_local(Player.DUMMY_ID, "Dummy", pos, model, wrapf(face, -PI, PI))
+	get_dummy().brain = _dummy_brain
 	for peer: int in ready_peers:
 		if peer != 1:
-			Lobby.send(self, peer, &"_spawn_player", [Player.DUMMY_ID, "Dummy", pos, model])
+			Lobby.send(self, peer, &"_spawn_player", [Player.DUMMY_ID, "Dummy", pos, model, wrapf(face, -PI, PI)])
 	_dummy_revive_at = -1.0
 	_menu.dummy_page.set_spawned(true)
 	print("[arena] training dummy spawned")
@@ -689,21 +689,31 @@ static func _dummy_model(host_model: String) -> String:
 ## Host: dummy fights never end a round. The dummy gets back up after a knockout, and a
 ## blow from the dummy that would knock a player out leaves them on 1 hp. Returns the
 ## result to show.
-func _dummy_rules(attacker: Player, target: Player, result: FighterSim.HitResult, hitstun: int, hp_before: int) -> FighterSim.HitResult:
+func _dummy_rules(attacker: Player, target: Player, result: FighterSim.HitResult, hitstun: int) -> FighterSim.HitResult:
 	var lands: bool = result == FighterSim.HitResult.HIT or result == FighterSim.HitResult.KO \
 		or result == FighterSim.HitResult.BLOCKED or result == FighterSim.HitResult.GUARD_BROKEN
 	if target.is_dummy() and lands:
 		_dummy_hurt_at = clock
 		if result == FighterSim.HitResult.KO:
-			_dummy_revive_at = clock + DUMMY_REVIVE_S
+			_dummy_revive_at = clock + DummyBrain.TUNING.revive_s
 	elif attacker.is_dummy() and lands:
-		var entry: Dictionary = _dummy_victims.get(target.peer_id, {"hp": hp_before})
-		entry["at"] = clock
-		_dummy_victims[target.peer_id] = entry
 		if result == FighterSim.HitResult.KO:
 			FighterSim.survive_ko(target.fight, hitstun)
 			return FighterSim.HitResult.HIT
 	return result
+
+
+## Host, after a hit: Infinite health keeps the dummy full, and damage the dummy deals is
+## noted so it can be given back.
+func _dummy_after_damage(attacker: Player, target: Player, lost: int) -> void:
+	if target.is_dummy() and _dummy_brain.get_setting(&"health") == DummyBrain.Health.INFINITE \
+			and target.fight.action != FighterState.Action.KO:
+		target.fight.hp = COMBAT.max_hp
+	elif attacker.is_dummy() and not target.is_dummy():
+		var entry: Dictionary = _dummy_victims.get(target.peer_id, {"dealt": 0})
+		entry["dealt"] = int(entry["dealt"]) + lost
+		entry["at"] = clock
+		_dummy_victims[target.peer_id] = entry
 
 
 ## Host, every tick: dummy health refills, getting back up, and late-press readouts.
@@ -714,7 +724,7 @@ func _update_dummy() -> void:
 			_dummy_revive_at = -1.0
 			FighterSim.reset(dummy.fight, COMBAT)
 		elif _dummy_brain.get_setting(&"health") == DummyBrain.Health.REFILL and dummy.fight.action != FighterState.Action.KO \
-				and dummy.fight.hp < COMBAT.max_hp and clock - _dummy_hurt_at > DUMMY_REFILL_S:
+				and dummy.fight.hp < COMBAT.max_hp and clock - _dummy_hurt_at > DummyBrain.TUNING.refill_s:
 			dummy.fight.hp = COMBAT.max_hp
 		# The dummy never runs dry, so its pattern stays the same all session.
 		dummy.fight.stamina = CombatTuning.stamina_units(COMBAT.max_stamina)
@@ -723,13 +733,15 @@ func _update_dummy() -> void:
 		var p: Player = get_player(peer)
 		if p == null:
 			_dummy_victims.erase(peer)
-		elif clock - float(entry["at"]) > DUMMY_REFILL_S and not p.fight.is_stunned():
-			p.fight.hp = maxi(p.fight.hp, int(entry["hp"]))
+		elif p.fight.action == FighterState.Action.KO or _round_over:
+			_dummy_victims.erase(peer)  # knocked out by someone else: nothing to give back
+		elif clock - float(entry["at"]) > DummyBrain.TUNING.refill_s and not p.fight.is_stunned():
+			p.fight.hp = mini(COMBAT.max_hp, p.fight.hp + int(entry["dealt"]))
 			_dummy_victims.erase(peer)
 	for peer: int in _late_watch.keys():
 		var p: Player = get_player(peer)
 		var tick: int = _late_watch[peer]
-		if p == null or p.sim_ticks - tick > LATE_WINDOW:
+		if p == null or p.sim_ticks - tick > DummyBrain.TUNING.late_window:
 			_late_watch.erase(peer)
 			continue
 		var press: int = maxi(p.last_guard_press, p.last_dash_press)
@@ -743,21 +755,23 @@ func _update_dummy() -> void:
 func _dummy_readout(attacker: Player, target: Player, result: FighterSim.HitResult, before: FighterState, front: bool) -> void:
 	if not attacker.is_dummy() or target.is_dummy():
 		return
-	var window_dash: int = COMBAT.perfect_dash_frames - 1
+	# The dash's perfect frames are its i-frames before perfect_dash_frames; count them from 1.
+	var dash_first: int = COMBAT.dash_iframe_start
+	var dash_window: int = COMBAT.perfect_dash_frames - dash_first
 	var args: Array = []
 	match result:
 		FighterSim.HitResult.PERFECT_BLOCK:
 			args = ["PERFECT BLOCK", true, before.guard_age, before.parry_window]
 		FighterSim.HitResult.BLOCKED, FighterSim.HitResult.GUARD_BROKEN:
 			var word: String = "BLOCK" if result == FighterSim.HitResult.BLOCKED else "GUARD BROKEN"
-			if before.is_guarding() and front:
+			if before.is_guarding() and front and before.guard_age > 0:
 				args = [word, false, -(before.guard_age - before.parry_window), 0]
 			else:
 				args = [word, false, 0, 0]
 		FighterSim.HitResult.PERFECT_DODGE:
-			args = ["PERFECT DASH", true, before.frame, window_dash]
+			args = ["PERFECT DASH", true, before.frame - dash_first + 1, dash_window]
 		FighterSim.HitResult.DODGED:
-			args = ["DASH", false, -(before.frame - window_dash), 0]
+			args = ["DASH", false, -(before.frame - COMBAT.perfect_dash_frames + 1), 0]
 		FighterSim.HitResult.HIT, FighterSim.HitResult.KO:
 			args = ["HIT", false, 0, 0]
 			if not before.is_guarding():

@@ -112,6 +112,9 @@ func set_spawned(spawned: bool) -> void:
 ## Only the host spawns dummies; a client sees the page greyed with a note.
 func set_host(is_host: bool) -> void:
 	_spawn.disabled = not is_host
+	for r: DummyRow in _rows:
+		r.disabled = not is_host
+		r.modulate.a = 1.0 if is_host else 0.5
 	if not is_host:
 		_note.text = "Only the host can spawn a dummy."
 

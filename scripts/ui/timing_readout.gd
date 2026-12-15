@@ -61,7 +61,7 @@ func _draw() -> void:
 	# Pop in: a quick overshoot on the first 0.12 s.
 	var pop: float = 1.0 + 0.25 * maxf(0.0, 1.0 - _age / 0.12)
 	var font: Font = get_theme_default_font()
-	var centre := Vector2(size.x * 0.5, size.y * 0.15)
+	var centre := Vector2(size.x * 0.5, size.y * 0.17)
 	var main_size: int = int(40 * pop)
 	var col: Color = GOLD if _perfect else PAPER
 	var w: float = font.get_string_size(_word, HORIZONTAL_ALIGNMENT_LEFT, -1, main_size).x
