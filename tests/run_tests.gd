@@ -160,8 +160,9 @@ func _test_updater_helpers() -> void:
 	var releases: Array = [
 		{"tag_name": "v1", "draft": false},
 		{"tag_name": "playtest-draft", "draft": true},
-		{"tag_name": "playtest-abc1234", "draft": false, "assets": [{"name": "notes.txt"}, {"name": "StandGame-abc1234.zip", "url": "u"}]},
-		{"tag_name": "playtest-old", "draft": false},
+		{"tag_name": "playtest-old", "draft": false, "published_at": "2026-12-15T12:44:43Z"},
+		{"tag_name": "playtest-abc1234", "draft": false, "published_at": "2026-12-15T13:40:49Z", "assets": [{"name": "notes.txt"}, {"name": "StandGame-abc1234.zip", "url": "u"}]},
+		{"tag_name": "playtest-older", "draft": false, "published_at": "2026-12-14T12:18:36Z"},
 	]
 	var latest: Dictionary = U.pick_latest_playtest(releases)
 	_check(latest.get("tag_name") == "playtest-abc1234", "picks the newest non-draft playtest release")

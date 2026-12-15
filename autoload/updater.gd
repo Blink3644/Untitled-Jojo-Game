@@ -34,6 +34,8 @@ func _ready() -> void:
 func can_update() -> bool:
 	if OS.has_feature("editor") or DisplayServer.get_name() == "headless":
 		return false
+	if not CrashReporter.helper_mode.is_empty():
+		return false
 	return CrashReporter.build_version().begins_with(TAG_PREFIX)
 
 
@@ -108,10 +110,14 @@ func _finish(message: String) -> void:
 static func pick_latest_playtest(releases: Variant) -> Dictionary:
 	if typeof(releases) != TYPE_ARRAY:
 		return {}
+	# GitHub doesn't list releases newest-first, so pick by publish time (ISO 8601 UTC
+	# strings compare correctly as text). Taking the first entry downgraded builds.
+	var best: Dictionary = {}
 	for r: Variant in releases:
 		if typeof(r) == TYPE_DICTIONARY and str(r.get("tag_name", "")).begins_with(TAG_PREFIX) and not r.get("draft", false):
-			return r
-	return {}
+			if best.is_empty() or str(r.get("published_at", "")) > str(best.get("published_at", "")):
+				best = r
+	return best
 
 
 static func pick_zip_asset(release: Dictionary) -> Dictionary:
