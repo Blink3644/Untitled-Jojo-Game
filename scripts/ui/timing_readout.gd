@@ -25,11 +25,14 @@ func _init() -> void:
 
 
 ## `frames` < 0 = early, > 0 = late, 0 with perfect = inside the window.
-func show_result(word: String, perfect: bool, frames: int = 0, window: int = 0) -> void:
+## `replace`: corrects the last result (a late press found after the hit).
+func show_result(word: String, perfect: bool, frames: int = 0, window: int = 0, replace: bool = false) -> void:
 	_word = word
 	_perfect = perfect
 	if perfect:
 		_detail = "frame %d of %d" % [frames, window] if window > 0 else ""
+	elif frames < -30:
+		_detail = "guard was already up"
 	elif frames < 0:
 		_detail = "%d frame%s early" % [-frames, "" if frames == -1 else "s"]
 	elif frames > 0:
@@ -37,6 +40,8 @@ func show_result(word: String, perfect: bool, frames: int = 0, window: int = 0) 
 	else:
 		_detail = ""
 	_age = 0.0
+	if replace and not _history.is_empty():
+		_history.pop_back()
 	_history.append(perfect)
 	if _history.size() > 8:
 		_history.pop_front()
@@ -56,7 +61,7 @@ func _draw() -> void:
 	# Pop in: a quick overshoot on the first 0.12 s.
 	var pop: float = 1.0 + 0.25 * maxf(0.0, 1.0 - _age / 0.12)
 	var font: Font = get_theme_default_font()
-	var centre := Vector2(size.x * 0.5, size.y * 0.24)
+	var centre := Vector2(size.x * 0.5, size.y * 0.15)
 	var main_size: int = int(40 * pop)
 	var col: Color = GOLD if _perfect else PAPER
 	var w: float = font.get_string_size(_word, HORIZONTAL_ALIGNMENT_LEFT, -1, main_size).x
@@ -84,7 +89,7 @@ func _draw() -> void:
 	var x0: float = centre.x - (n * 20.0) * 0.5
 	for i: int in n:
 		var x: float = x0 + i * 20.0
-		var y: float = centre.y + 52
+		var y: float = centre.y + 48
 		var tick := PackedVector2Array([Vector2(x + 6, y), Vector2(x + 16, y), Vector2(x + 10, y + 18), Vector2(x, y + 18)])
 		var outline := tick.duplicate()
 		outline.append(tick[0])
