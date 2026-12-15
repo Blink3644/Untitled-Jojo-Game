@@ -288,6 +288,8 @@ extends Resource
 @export var head_snap_frames: float = 6.0
 ## Frames the hit pose holds at full strength before easing out.
 @export var hit_hold_frames: int = 3
+## Through a reaction's hold the pose keeps carrying this much further (fraction).
+@export var reaction_creep: float = 0.1
 ## Impact squash: the struck torso and head flatten along the hit (fraction of depth),
 ## bulge a little sideways, then rebound past rest and settle (a damped wobble).
 @export var hit_squash_torso: float = 0.2
@@ -300,3 +302,25 @@ extends Resource
 @export var stagger_catch_dip: float = 0.04
 ## Open hands only in relaxed, out-of-fight idle. Off: fists all the time.
 @export var open_hands_idle: bool = false
+
+@export_group("Motion between poses")
+## Strikes whip out on a fast spring instead of jumping to the pose (Hz at the hips; each
+## link down the chain is divided by 1 + whip_trail * its rank, so the fist trails).
+@export var whip_freq: float = 20.0
+@export var whip_trail: float = 0.18
+## Below 1 overshoots: the arm snaps a little past full reach and settles back.
+@export var whip_damping: float = 0.6
+## Arcs: in the strike, the upper arm swings out first and the elbow opens late, so the
+## fist travels a curve up and out of the chamber instead of a straight line (power on the
+## forearm's blend weight; 1 = no arc).
+@export var elbow_lag: float = 2.2
+## Moving hold in a wind-up: after reaching the chamber, keep coiling this much further
+## (fraction of the chamber pose) until the strike.
+@export var wind_creep: float = 0.12
+## Soft IK: over the last this-fraction of a leg's reach, the knee eases toward straight
+## instead of popping straight (the foot may stop a few mm short).
+@export var ik_soft: float = 0.08
+## Moving holds: a slow drift (degrees) on the chest, head and arms so a held pose never
+## freezes.
+@export var hold_drift: float = 1.5
+@export var hold_drift_hz: float = 0.35

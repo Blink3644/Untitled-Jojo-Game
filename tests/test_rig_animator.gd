@@ -213,7 +213,10 @@ func test_punch_snaps() -> void:
 	a.play_punch("l", false)
 	for i: int in a.tuning.jab_startup:
 		a.step(FRAME)
-	check(_rot(a, "arm_l").distance_to(a.target_rotation("arm_l")) < 0.01, "the extended arm is snapped, not smoothed")
+	# The strike whips out on a fast spring: on the active frame the arm has reached its
+	# pose (within a few degrees), not lagging like the slow body follow.
+	var gap: float = _rot(a, "arm_l").distance_to(a.target_rotation("arm_l"))
+	check(gap < 8.0, "the extended arm is out on the active frame (%.1f deg off)" % gap)
 
 
 func test_punch_ignored_while_busy() -> void:

@@ -177,10 +177,10 @@ heavy_chamber_pose = {
 "torso": Vector3(0, -28, 0)
 }
 punch_lead = {
-"arm": 0.0,
-"head": 1.0,
-"hips": 3.0,
-"torso": 2.0
+"arm": 1.5,
+"head": 2.5,
+"hips": 4.5,
+"torso": 3.5
 }
 follow_frames = 3
 heavy_follow_frames = 7

@@ -113,6 +113,9 @@ var _hit_heavy: bool = false
 var _hit_count: int = 0
 ## Impact squash clock (frames since the hit, -1 when idle) and its strength.
 var _squash_t: float = -1.0
+## A strike is whipping out: parts chase the pose on fast, springy follow (with overshoot
+## and the far end of each limb trailing) instead of jumping to it.
+var _whip: bool = false
 var _squash_amp: float = 1.0
 var _block_t: float = -1.0
 var _block_heavy: bool = false
@@ -407,6 +410,7 @@ func step(dt: float) -> void:
 	var pose: Dictionary = _base_pose(gait)
 	var snap: bool = false
 	_punch_stiff = false
+	_whip = false
 	if _airborne:
 		_apply_air(pose)
 	if _dash_t >= 0.0:
@@ -425,6 +429,7 @@ func step(dt: float) -> void:
 			_punch_side = ""
 		else:
 			snap = _apply_punch(pose)
+			_whip = snap
 	var new_barrage_punch: bool = false
 	if _barrage:
 		new_barrage_punch = _apply_barrage(pose)
@@ -432,6 +437,7 @@ func step(dt: float) -> void:
 			_lay(pose, tuning.clash_pose, 1.0)
 			_hips_offset += Vector3(0, -tuning.clash_drop, -tuning.clash_lean_in)
 		snap = true
+		_whip = false
 		_barrage_t += frames
 	if _deflect_t >= 0.0:
 		_apply_timed(pose, tuning.deflect_pose, _deflect_t, float(tuning.deflect_frames), tuning.deflect_hold_frames)
@@ -457,6 +463,7 @@ func step(dt: float) -> void:
 	if _hit_t >= 0.0:
 		_apply_hit(pose)
 		snap = true
+		_whip = false
 		_hit_t += frames
 		if _hit_t >= (tuning.hit_heavy_frames if _hit_heavy else tuning.hit_frames):
 			_hit_t = -1.0
@@ -465,6 +472,7 @@ func step(dt: float) -> void:
 		if _squash_t >= tuning.hit_squash_frames:
 			_squash_t = -1.0
 
+	_drift(pose)
 	_look_chest(pose, dt)
 	_target = pose
 	_follow(pose, snap, dt, gait)
@@ -497,9 +505,20 @@ func _follow(pose: Dictionary, snap: bool, dt: float, gait: float) -> void:
 		var goal: Vector3 = pose.get(key, Vector3.ZERO)
 		var cur: Vector3 = _cur.get(key, goal)
 		var vel: Vector3 = _cur_vel.get(key, Vector3.ZERO)
-		if snap or big_step:
+		if big_step or (snap and not _whip):
 			cur = goal
 			vel = Vector3.ZERO
+		elif snap and not key in LEGS:
+			# Whip: each link down the chain a little looser, so the fist trails the
+			# shoulder, then overshoots at full reach and settles.
+			var wf: float = t.whip_freq / (1.0 + t.whip_trail * _chain_rank(key))
+			var wres: Array = _spring(cur, vel, goal, wf, t.whip_damping, dt)
+			cur = wres[0]
+			vel = wres[1]
+			# Elbows never overshoot past straight (that reads as a broken arm).
+			if key.begins_with("forearm_") and cur.x < minf(goal.x, 0.0):
+				cur.x = minf(goal.x, 0.0)
+				vel.x = 0.0
 		elif key in LEGS:
 			cur = cur.lerp(goal, minf(leg_rate * dt, 1.0))
 			vel = Vector3.ZERO
@@ -516,9 +535,14 @@ func _follow(pose: Dictionary, snap: bool, dt: float, gait: float) -> void:
 	if rig.has("hips") and is_instance_valid(rig["hips"]):
 		var hips: Node3D = rig["hips"]
 		var goal_pos: Vector3 = _hips_offset
-		if snap or big_step:
+		if big_step or (snap and not _whip):
 			_hips_pos = goal_pos
 			_hips_pos_vel = Vector3.ZERO
+		elif snap:
+			# The body drives into a strike fast but not in one frame.
+			var hres: Array = _spring(_hips_pos, _hips_pos_vel, goal_pos, t.whip_freq * 0.6, 0.8, dt)
+			_hips_pos = hres[0]
+			_hips_pos_vel = hres[1]
 		else:
 			# The bob is part of the gait, so it follows as tightly as the legs.
 			_hips_pos = _hips_pos.lerp(goal_pos, minf(maxf(leg_rate, t.smooth_rate) * dt, 1.0))
@@ -867,11 +891,26 @@ func _apply_punch(pose: Dictionary) -> bool:
 	for key: String in keys:
 		var lead: float = float(t.punch_lead.get(_lead_group(key), 0.0))
 		var w: Vector2 = _punch_weights(_punch_t + lead)
+		# Coming back from the strike, a part that has a strike pose returns straight to
+		# rest instead of swinging back through the wind-up (no loop on the way home).
+		if out.has(key) and _punch_t + lead >= float(_p_startup + _p_active + _follow_frames()):
+			w.x = 0.0
 		var v: Vector3 = base.get(key, Vector3.ZERO)
 		if chamber.has(key):
 			v = v.lerp(chamber[key], w.x)
 		if out.has(key):
-			v = v.lerp(out[key], w.y)
+			var wy: float = w.y
+			# Arcs: on the way out the upper arm leads and the elbow opens late; on the way
+			# back the shoulder drops first and the elbow folds late, so the fist comes home
+			# low and level instead of looping up past the head.
+			var back: bool = _punch_t + lead >= float(_p_startup + _p_active + _follow_frames())
+			var lag_fore: float = 1.0 / sqrt(t.elbow_lag) if back else t.elbow_lag
+			var lag_arm: float = t.elbow_lag if back else 1.0 / sqrt(t.elbow_lag)
+			if key == "forearm_" + _punch_side:
+				wy = pow(wy, lag_fore)
+			elif key == "arm_" + _punch_side:
+				wy = pow(wy, lag_arm)
+			v = v.lerp(out[key], wy)
 		pose[key] = v
 	# The arm's own clock decides snapping and the stretch frame.
 	var f: float = _punch_t
@@ -956,9 +995,30 @@ func _reaction_k(key: String, f: float, total: float, hold: float) -> float:
 	var r: float = clampf((f - start) / maxf(total - start, 1.0), 0.0, 1.0)
 	r = pow(r, t.reaction_tail_warp)
 	var k: float = 1.0 - r * r * (3.0 - 2.0 * r)
+	# Moving hold: through the hold the reaction keeps carrying a little further, so the
+	# pose drifts instead of freezing, then eases home.
+	k *= 1.0 + t.reaction_creep * clampf(f / maxf(start, 1.0), 0.0, 1.0)
 	if key == "head" and t.head_snap_frames > 0.0:
 		k += t.head_snap_overshoot * sin(PI * clampf(f / t.head_snap_frames, 0.0, 1.0)) * k
 	return k
+
+
+## Moving hold: slow, out-of-step sways on the chest, head and upper arms, so no pose
+## ever freezes solid.
+func _drift(pose: Dictionary) -> void:
+	var t: RigAnimationTuning = tuning
+	if t.hold_drift <= 0.0:
+		return
+	var w: float = TAU * t.hold_drift_hz * _time
+	var a: float = t.hold_drift
+	var add: Dictionary = {
+		"torso": Vector3(sin(w) * 0.6, sin(w * 0.73 + 1.0), sin(w * 0.51 + 2.0) * 0.8) * a,
+		"head": Vector3(sin(w * 0.87 + 0.5), sin(w * 0.61 + 2.5) * 1.4, sin(w * 0.43 + 1.2)) * a,
+		"arm_l": Vector3(sin(w * 1.13 + 0.3), 0, sin(w * 0.79 + 1.7) * 0.6) * a,
+		"arm_r": Vector3(sin(w * 1.07 + 2.1), 0, sin(w * 0.83 + 0.4) * 0.6) * a,
+	}
+	for key: String in add:
+		pose[key] = (pose.get(key, Vector3.ZERO) as Vector3) + add[key]
 
 
 ## Impact squash: the struck torso and head flatten along the hit and bulge sideways, then
@@ -1010,10 +1070,13 @@ func _punch_weights(f: float) -> Vector2:
 		var share: float = t.heavy_wind_share if _punch_heavy else t.jab_wind_share
 		var wind: float = maxf(snap_start * share, 1.0)
 		var k: float = clampf(f / wind, 0.0, 1.0)
-		return Vector2(1.0 - (1.0 - k) * (1.0 - k), 0.0)
+		# Moving hold: once wound up, keep coiling a little deeper until the snap, so the
+		# held anticipation never freezes.
+		var creep: float = t.wind_creep * clampf((f - wind) / maxf(snap_start - wind, 1.0), 0.0, 1.0)
+		return Vector2(1.0 - (1.0 - k) * (1.0 - k) + creep, 0.0)
 	if f < startup:
 		var k: float = (f - snap_start) / maxf(startup - snap_start, 1.0)
-		return Vector2(1.0, k * k)
+		return Vector2(1.0 + t.wind_creep * (1.0 - k), k * k)
 	if f < hold_end:
 		return Vector2(1.0, 1.0)
 	var r: float = clampf((f - hold_end) / maxf(float(_frames_total()) - hold_end, 1.0), 0.0, 1.0)
@@ -1403,7 +1466,14 @@ func _solve_leg(side: String, target: Vector3, flat_w: float, foot_yaw: float) -
 	var lcb: float = (c - b).length()
 	if lab < 0.001 or lcb < 0.001:
 		return
-	var lat: float = clampf((target - a).length(), absf(lab - lcb) + 0.001, (lab + lcb) * 0.999)
+	# Soft IK: near full reach the leg eases toward straight instead of snapping there
+	# (a two-bone chain's knee angle races as it nears straight, which reads as a pop).
+	var reach: float = lab + lcb
+	var d: float = (target - a).length()
+	var soft: float = reach * tuning.ik_soft
+	if soft > 0.0 and d > reach - soft:
+		d = reach - soft + soft * (1.0 - exp(-(d - (reach - soft)) / soft))
+	var lat: float = clampf(d, absf(lab - lcb) + 0.001, reach * 0.999)
 	# Knee: interior angle now and wanted, turned about the shin's hinge (its X axis).
 	var v1: Vector3 = (a - b).normalized()
 	var v2: Vector3 = (c - b).normalized()
