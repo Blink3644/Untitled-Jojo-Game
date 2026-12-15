@@ -38,6 +38,7 @@ func _init() -> void:
 	test_hit_shows_during_hitstop()
 	test_barrage_punches_spread()
 	test_fists_close_to_fight()
+	test_hit_squashes_torso()
 	test_looks_at_target()
 	test_fight_stance_is_side_on()
 	test_strafe_leans_into_step()
@@ -324,6 +325,10 @@ func test_fists_close_to_fight() -> void:
 		var hand: Node3D = a.rig["hand_" + side]
 		return (hand.get_node("Fist") as Node3D).visible and not (hand.get_node("Mesh") as Node3D).visible
 	a.step(FRAME)
+	check(closed.call("l") and closed.call("r"), "by default the hands stay fists, even standing")
+	a.tuning = a.tuning.duplicate()
+	a.tuning.open_hands_idle = true
+	a.step(FRAME)
 	check(not closed.call("l") and not closed.call("r"), "hands are open standing")
 	a.set_guard(true)
 	a.step(FRAME)
@@ -339,6 +344,25 @@ func test_fists_close_to_fight() -> void:
 	a.start_barrage()
 	a.step(FRAME)
 	check(closed.call("l") and closed.call("r"), "a barrage closes both fists")
+	a.stop_barrage()
+	_run(a, 1.0)
+	a.hit_by(true, false)
+	a.step(FRAME)
+	check(closed.call("l") and closed.call("r"), "a hit reaction keeps fists")
+
+
+func test_hit_squashes_torso() -> void:
+	var a := _make()
+	var mesh := Node3D.new()
+	mesh.name = "Mesh"
+	mesh.position = Vector3(0, 0.3, 0.05)
+	(a.rig["torso"] as Node3D).add_child(mesh)
+	a.hit_by(true, true)
+	a.step(FRAME)
+	check(mesh.scale.z < 0.9 and mesh.scale.x > 1.0, "a hit flattens the torso along the blow (z %.2f, x %.2f)" % [mesh.scale.z, mesh.scale.x])
+	check(mesh.position.is_equal_approx(Vector3(0, 0.3, 0.05) * mesh.scale), "the squash keeps the torso joint in place")
+	_run(a, 1.0)
+	check(is_equal_approx(mesh.scale.z, 1.0) and mesh.position.is_equal_approx(Vector3(0, 0.3, 0.05)), "the torso is back to rest after the hit")
 
 
 func test_looks_at_target() -> void:

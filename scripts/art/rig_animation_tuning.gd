@@ -267,7 +267,34 @@ extends Resource
 @export var knee_chamber_pose: Dictionary = {}
 @export var knee_pose: Dictionary = {}
 @export var knee_hop: float = 0.1
+## The crouch before the knee leaves the ground (metres the hips sink in the chamber).
+@export var knee_dip: float = 0.05
 ## Barrage clash: braced legs and a lean into the other barrage, laid over the barrage.
 @export var clash_pose: Dictionary = {}
 @export var clash_drop: float = 0.08
 @export var clash_lean_in: float = 0.06
+
+@export_group("Weight")
+## Successive breaking: as a reaction settles, each link down the chain (hips, torso,
+## arms, head and forearms, hands) lets go this many frames after the one before, so
+## parts never all settle together.
+@export var overlap_frames: float = 1.2
+## Ease-out warp (<1): reactions leave fast and settle slowly.
+@export var reaction_tail_warp: float = 0.6
+## The head snaps past its pose after the body stops, then settles (fraction of the pose).
+@export var head_snap_overshoot: float = 0.3
+@export var head_snap_frames: float = 6.0
+## Frames the hit pose holds at full strength before easing out.
+@export var hit_hold_frames: int = 3
+## Impact squash: the struck torso and head flatten along the hit (fraction of depth),
+## bulge a little sideways, then rebound past rest and settle (a damped wobble).
+@export var hit_squash_torso: float = 0.2
+@export var hit_squash_head: float = 0.12
+@export var hit_squash_heavy_scale: float = 1.5
+@export var hit_squash_bulge: float = 0.4
+@export var hit_squash_frames: float = 14.0
+@export var hit_squash_wobble_hz: float = 5.0
+## Stagger: a quick catch step back with the rear foot (metres the hips sink on the catch).
+@export var stagger_catch_dip: float = 0.04
+## Open hands only in relaxed, out-of-fight idle. Off: fists all the time.
+@export var open_hands_idle: bool = false

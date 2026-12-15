@@ -111,6 +111,9 @@ var _hit_t: float = -1.0
 var _hit_sign: float = 1.0
 var _hit_heavy: bool = false
 var _hit_count: int = 0
+## Impact squash clock (frames since the hit, -1 when idle) and its strength.
+var _squash_t: float = -1.0
+var _squash_amp: float = 1.0
 var _block_t: float = -1.0
 var _block_heavy: bool = false
 var _dash_t: float = -1.0
@@ -340,6 +343,8 @@ func hit_by(from_front: bool, heavy: bool) -> void:
 	_hit_heavy = heavy
 	_hit_count += 1
 	_block_t = -1.0
+	_squash_t = 0.0
+	_squash_amp = tuning.hit_squash_heavy_scale if (heavy and tuning != null) else 1.0
 
 
 ## A blocked hit: the guard is shoved back a little.
@@ -385,10 +390,11 @@ func step(dt: float) -> void:
 	var frames: float = dt * FPS
 	if _freeze_left > 0.0:
 		_freeze_left -= dt
-		if _hit_t != 0.0:
+		if _hit_t != 0.0 and _deflect_t != 0.0 and _stagger_t != 0.0:
 			_hitstop_shake()
 			return
-		# A fresh hit shows its recoil at once; then hitstop holds it.
+		# A fresh hit, deflect or stagger shows at once (the contact pose is what hitstop
+		# holds); the clocks wait until it ends.
 		frames = 0.0
 	else:
 		_time += dt
@@ -435,7 +441,10 @@ func step(dt: float) -> void:
 			_deflect_t = -1.0
 	if _stagger_t >= 0.0:
 		_apply_timed(pose, tuning.stagger_pose, _stagger_t, _stagger_frames, tuning.stagger_hold_frames)
-		_hips_offset += Vector3(0, -tuning.stagger_push.y, tuning.stagger_push.x) * clampf(1.0 - _stagger_t / _stagger_frames, 0.0, 1.0)
+		var sk: float = _reaction_k("hips", _stagger_t, _stagger_frames, float(tuning.stagger_hold_frames))
+		# Thrown back, then the weight lands on the catch step: the hips sink mid-stagger.
+		var catch: float = sin(PI * clampf(_stagger_t / maxf(_stagger_frames * 0.6, 1.0), 0.0, 1.0))
+		_hips_offset += Vector3(0, -tuning.stagger_push.y * sk - tuning.stagger_catch_dip * catch, tuning.stagger_push.x * sk)
 		_punch_stiff = _stagger_t < 4.0
 		_stagger_t += frames
 		if _stagger_t >= _stagger_frames:
@@ -451,6 +460,10 @@ func step(dt: float) -> void:
 		_hit_t += frames
 		if _hit_t >= (tuning.hit_heavy_frames if _hit_heavy else tuning.hit_frames):
 			_hit_t = -1.0
+	if _squash_t >= 0.0:
+		_squash_t += frames
+		if _squash_t >= tuning.hit_squash_frames:
+			_squash_t = -1.0
 
 	_look_chest(pose, dt)
 	_target = pose
@@ -460,9 +473,12 @@ func step(dt: float) -> void:
 	_plant_feet(dt, gait)
 	_turn_joint_fillers()
 	_drop_streak()
+	_apply_squash()
 
-	# Fists close to fight (guard, punches, barrage, dash) and open otherwise.
-	_set_fists(_guard or _punch_side != "" or _barrage or _dash_t >= 0.0)
+	# Fists, except (when tuning allows open hands) in a relaxed idle out of any fight.
+	var fighting: bool = fight_stance or _guard or _punch_side != "" or _barrage or _dash_t >= 0.0 \
+			or _hit_t >= 0.0 or _block_t >= 0.0 or _deflect_t >= 0.0 or _stagger_t >= 0.0
+	_set_fists(fighting or not tuning.open_hands_idle)
 
 	_age_afterimages(frames)
 	if new_barrage_punch:
@@ -871,7 +887,7 @@ func _apply_punch(pose: Dictionary) -> bool:
 	var wind: Vector2 = t.heavy_wind_shift if _punch_heavy else t.jab_wind_shift
 	_hips_offset += Vector3(0, -shift.y, -shift.x) * wb.y
 	if _move_kind == "knee":
-		_hips_offset.y += t.knee_hop * wb.y
+		_hips_offset.y += t.knee_hop * wb.y - t.knee_dip * wb.x * (1.0 - wb.y)
 	_hips_offset += Vector3(0, -wind.y, wind.x) * wb.x * (1.0 - wb.y)
 	return snap
 
@@ -908,12 +924,68 @@ func _follow_frames() -> int:
 	return tuning.heavy_follow_frames if _punch_heavy else tuning.follow_frames
 
 
-## Lays a reaction pose over the pose: snaps in, holds `hold` frames, then eases out by
-## `total` frames.
+## Lays a reaction pose over the pose with overlap: see `_reaction_k`.
 func _apply_timed(pose: Dictionary, over: Dictionary, f: float, total: float, hold: int) -> void:
-	var h: float = float(hold)
-	var k: float = 1.0 if f < h else 1.0 - clampf((f - h) / maxf(total - h, 1.0), 0.0, 1.0)
-	_lay(pose, over, k * k * (3.0 - 2.0 * k))
+	for key: String in over:
+		var k: float = _reaction_k(key, f, total, float(hold))
+		pose[key] = (pose.get(key, Vector3.ZERO) as Vector3).lerp(over[key], k)
+
+
+## How far down the body's chain a part is: hips and legs drive (0), then the chest, the
+## upper arms, the head and forearms, the hands last.
+static func _chain_rank(key: String) -> float:
+	if key == "torso":
+		return 1.0
+	if key.begins_with("arm_"):
+		return 2.0
+	if key == "head" or key.begins_with("forearm_"):
+		return 3.0
+	if key.begins_with("hand_"):
+		return 4.0
+	return 0.0
+
+
+## Weight (0..1, a little over for the head snap) of a reaction pose on one part at frame
+## f. The reaction lands on the whole body at once (the contact pose is what hitstop
+## holds), then every part holds, leaves fast and settles slowly, each link down the chain
+## `overlap_frames` later than the one before, so the arms and head drag behind the hips.
+## The head whips past its pose as the body stops, then settles.
+func _reaction_k(key: String, f: float, total: float, hold: float) -> float:
+	var t: RigAnimationTuning = tuning
+	var start: float = hold + t.overlap_frames * _chain_rank(key)
+	var r: float = clampf((f - start) / maxf(total - start, 1.0), 0.0, 1.0)
+	r = pow(r, t.reaction_tail_warp)
+	var k: float = 1.0 - r * r * (3.0 - 2.0 * r)
+	if key == "head" and t.head_snap_frames > 0.0:
+		k += t.head_snap_overshoot * sin(PI * clampf(f / t.head_snap_frames, 0.0, 1.0)) * k
+	return k
+
+
+## Impact squash: the struck torso and head flatten along the hit and bulge sideways, then
+## rebound past rest (a damped wobble). Only the meshes scale, about their joints, so the
+## limbs hanging off them stay put.
+func _apply_squash() -> void:
+	var t: RigAnimationTuning = tuning
+	var a: float = 0.0
+	if _squash_t >= 0.0:
+		var u: float = _squash_t / maxf(t.hit_squash_frames, 1.0)
+		a = _squash_amp * exp(-3.0 * u) * cos(TAU * t.hit_squash_wobble_hz * _squash_t / FPS) * (1.0 - u)
+	_squash_part("torso", a * t.hit_squash_torso)
+	_squash_part("head", a * t.hit_squash_head)
+
+
+func _squash_part(part: String, a: float) -> void:
+	if not rig.has(part) or not is_instance_valid(rig[part]):
+		return
+	var mesh: Node3D = (rig[part] as Node3D).get_node_or_null("Mesh") as Node3D
+	if mesh == null:
+		return
+	if not mesh.has_meta("rest_position"):
+		mesh.set_meta("rest_position", mesh.position)
+	var rest: Vector3 = mesh.get_meta("rest_position")
+	var s := Vector3(1.0 + tuning.hit_squash_bulge * a, 1.0, 1.0 - a)
+	mesh.scale = s
+	mesh.position = rest * s
 
 
 ## Which lead group a part is in (punch_lead keys: hips, torso, head, arm).
@@ -1002,17 +1074,17 @@ func _apply_barrage(pose: Dictionary) -> bool:
 func _apply_hit(pose: Dictionary) -> void:
 	var t: RigAnimationTuning = tuning
 	var frames: float = float(t.hit_heavy_frames if _hit_heavy else t.hit_frames)
-	var k: float = 1.0 - clampf(_hit_t / frames, 0.0, 1.0)
-	k = k * k * (3.0 - 2.0 * k)  # smoothstep: holds the recoil, then settles
+	var hold: float = float(t.hit_hold_frames)
+	var k: float = _reaction_k("hips", _hit_t, frames, hold)
 	var size: float = t.hit_heavy_scale if _hit_heavy else 1.0
 	# Alternate a twist so a string of hits doesn't repeat the same pose.
 	var twist: float = t.hit_twist * (1.0 if _hit_count % 2 == 0 else -1.0)
 	for key: String in t.hit_pose:
 		var add: Vector3 = t.hit_pose[key]
 		add.x *= _hit_sign
-		pose[key] = (pose.get(key, Vector3.ZERO) as Vector3) + add * k * size
-	pose["torso"] = (pose.get("torso", Vector3.ZERO) as Vector3) + Vector3(0, twist, twist * 0.3) * k
-	pose["head"] = (pose.get("head", Vector3.ZERO) as Vector3) + Vector3(0, twist * 0.6, 0) * k
+		pose[key] = (pose.get(key, Vector3.ZERO) as Vector3) + add * _reaction_k(key, _hit_t, frames, hold) * size
+	pose["torso"] = (pose.get("torso", Vector3.ZERO) as Vector3) + Vector3(0, twist, twist * 0.3) * _reaction_k("torso", _hit_t, frames, hold)
+	pose["head"] = (pose.get("head", Vector3.ZERO) as Vector3) + Vector3(0, twist * 0.6, 0) * _reaction_k("head", _hit_t, frames, hold)
 	# The hips are shoved back (forward when hit from behind) and down.
 	var push: Vector2 = t.hit_heavy_push if _hit_heavy else t.hit_push
 	_hips_offset += Vector3(0, -push.y, push.x * _hit_sign) * k
