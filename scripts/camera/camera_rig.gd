@@ -52,7 +52,7 @@ func _unhandled_input(event: InputEvent) -> void:
 func _process(delta: float) -> void:
 	if _target == null:
 		return
-	if lock_target != null and not is_instance_valid(lock_target):
+	if not is_instance_valid(lock_target):
 		lock_target = null
 	var stick: Vector2 = Input.get_vector(&"look_left", &"look_right", &"look_up", &"look_down")
 	if lock_target != null and is_instance_valid(lock_target):

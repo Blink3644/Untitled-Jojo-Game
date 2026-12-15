@@ -283,7 +283,7 @@ func _gather_input(delta: float) -> NetCodec.InputFrame:
 ## --bot: locks on, closes in and throws a scripted mix of every move, so a headless
 ## host + client run exercises the whole fight loop. Deterministic per input number.
 func _bot_input(f: NetCodec.InputFrame) -> void:
-	if lock_target == null or not is_instance_valid(lock_target):
+	if not is_instance_valid(lock_target) or lock_target.is_queued_for_deletion():
 		lock_target = _find_opponent()
 	var t: int = _seq
 	if lock_target == null:
@@ -336,7 +336,8 @@ func _use_buffers(r: FighterSim.StepResult) -> void:
 # --- Lock-on ---------------------------------------------------------------------
 
 func _update_lock_on() -> void:
-	if lock_target != null and not is_instance_valid(lock_target):
+	# A freed target compares equal to null in Godot 4, so check validity directly.
+	if not is_instance_valid(lock_target) or lock_target.is_queued_for_deletion():
 		lock_target = null
 	if not Lobby.bot_mode and Input.is_action_just_pressed(&"lock_on"):
 		lock_target = null if lock_target != null else _find_opponent()
