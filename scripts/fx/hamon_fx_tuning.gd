@@ -2,6 +2,19 @@ class_name HamonFxTuning
 extends Resource
 ## Look of the Hamon effect (HamonFx). Sizes in metres, times in seconds.
 
+## SMOOTH: soft ribbons and glows. VOXEL: bolts, sparks, ripples and debris made of
+## small glowing cubes on one grid, to match the voxel characters.
+@export_enum("Smooth", "Voxel") var style: int = 0
+## How far past white the glowing parts go, so they bloom (needs glow in the
+## WorldEnvironment). Voxel cubes are opaque, so they need less.
+@export var glow_energy: float = 2.6
+@export var voxel_energy: float = 1.8
+## Cube size for the voxel look (the characters' voxels are 0.015-0.03 m).
+@export var voxel_size: float = 0.025
+## Most cubes drawn at once per set (bolts, and rings + trail).
+@export var voxel_max_cubes: int = 3000
+@export var voxel_fist_cubes: int = 10
+
 @export_group("Stages")
 ## Charge (0..1) at which the strike is ready; below it the fists glow faintly in
 ## proportion, up to pre_glow.
@@ -29,14 +42,16 @@ extends Resource
 @export var fist_sparks: int = 18
 @export var fist_spark_speed: float = 1.6
 @export var spark_size: float = 0.06
-## Seconds between ripple rings off a charged fist (0 = none).
-@export var fist_ring_period: float = 0.0
-@export var fist_ring_radius: float = 0.3
-@export var fist_ring_time: float = 0.45
+## Gold light from each charged fist onto the body (no shadows).
+@export var fist_light_energy: float = 2.2
+@export var fist_light_range: float = 1.3
+@export var chest_light_energy: float = 1.2
 @export var fist_arcs: int = 5
 ## Chance a bolt forks.
 @export var arc_fork_chance: float = 0.45
-@export var arc_width: float = 0.018
+@export var arc_width: float = 0.014
+## Midpoint-displacement passes per bolt: 3 gives 9 points, 4 gives 17.
+@export var arc_detail: int = 4
 @export var arc_redraw_time: float = 0.05
 
 @export_group("Full charge")
@@ -61,5 +76,13 @@ extends Resource
 ## How far toward the attacker the burst sits from the hit point (on the body's surface).
 @export var impact_surface_offset: float = 0.25
 @export var impact_spark_speed: float = 5.0
+## Light burst on the hit.
+@export var impact_light_energy: float = 6.0
+@export var impact_light_range: float = 3.0
+@export var impact_light_time: float = 0.3
+## Heat-haze ring that bends the picture behind the hit.
+@export var shockwave_radius: float = 1.1
+@export var shockwave_time: float = 0.4
+@export var shockwave_strength: float = 0.04
 ## The special's burst is this much bigger.
 @export var impact_scale_special: float = 1.6
