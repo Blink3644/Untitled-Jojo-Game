@@ -28,6 +28,8 @@ var _banner_count: Label
 var _lock_dot: LockDot
 var _stamina_bar: HealthBar
 var _fight_left: float = 0.0
+## When the current knockout's banner was first due (s), or -1.
+var _ko_at: float = -1.0
 var _last_round: int = 1
 
 
@@ -65,13 +67,14 @@ func _build() -> void:
 		_names.append(label)
 	_score = _centered(_outlined(34, 3), 14, 44)
 	_round = _centered(_outlined(14, 1), 58, 20)
-	_banner = _centered(_outlined(150, 10), 200, 180)
+	# High and a little smaller, so a knocked-out body near the middle stays in view.
+	_banner = _centered(_outlined(110, 8), 78, 136)
 	_banner.add_theme_color_override(&"font_color", KO_PINK)
 	_banner.add_theme_color_override(&"font_outline_color", Color(0.1, 0.0, 0.06))
-	_banner.pivot_offset = Vector2(640, 90)
+	_banner.pivot_offset = Vector2(640, 68)
 	_banner.rotation = deg_to_rad(-6.0)
-	_banner_sub = _centered(_outlined(32, 3), 430, 44)
-	_banner_count = _centered(_outlined(18, 2), 480, 28)
+	_banner_sub = _centered(_outlined(28, 3), 214, 40)
+	_banner_count = _centered(_outlined(18, 2), 254, 28)
 	_lock_dot = LockDot.new()
 	_lock_dot.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_lock_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -157,7 +160,17 @@ func _on_round_changed() -> void:
 
 
 func _update_banner() -> void:
-	if _arena.round_winner != 0:
+	# The K.O. banner waits a moment so you see the body land first.
+	var now: float = _arena.clock
+	if _arena.round_winner == 0:
+		_ko_at = -1.0
+	elif _ko_at < 0.0:
+		_ko_at = now
+	if _arena.round_winner != 0 and now - _ko_at < HitFx.tuning().ko_banner_delay:
+		_banner.visible = false
+		_banner_sub.visible = false
+		_banner_count.visible = false
+	elif _arena.round_winner != 0:
 		_banner.visible = true
 		_banner.text = "K.O."
 		_banner_sub.visible = true

@@ -29,3 +29,31 @@ extends Resource
 @export var shake: float = 0.035
 ## Both fighters hold where they are drawn for the hitstop, then catch up.
 @export var hold_position: bool = true
+
+@export_group("Numbers")
+## Hits on the same fighter this close together (s) add into one number.
+@export var combo_window: float = 0.7
+## How long the number stays after the last hit, then how long it fades (s).
+@export var number_hold: float = 0.5
+@export var number_fade: float = 0.4
+## Height above the fighter's feet (m): the same as the name tag.
+@export var number_height: float = 2.2
+## Screen pixels the number sits above the name tag (tags go twice as high).
+@export var number_lift_px: float = 50.0
+## Size pop on each new hit (1 = none).
+@export var number_pop: float = 1.35
+
+@export_group("Impact frame")
+## How long the two-tone impact frame shows on big Hamon hits (s).
+@export var impact_frame_time: float = 0.2
+
+@export_group("Knockout")
+## The knockout blow holds this long (s), longer than any normal hit.
+@export var ko_hold: float = 0.35
+## The loser is thrown up and back down: peak height (m), flight time (s), and a
+## smaller bounce after landing.
+@export var ko_hop_height: float = 0.55
+@export var ko_hop_time: float = 0.45
+@export var ko_bounce: float = 0.15
+## The K.O. banner waits this long so you see the body land first (s).
+@export var ko_banner_delay: float = 0.7

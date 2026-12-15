@@ -62,6 +62,10 @@ var _hold_total: float = 0.0
 var _hold_shake: bool = false
 var _shake_flip: float = 1.0
 var _hold_started_ms: int = -100000
+## Knockout hop: seconds since the knockout (-1 once it has landed), and whether we've
+## seen this knockout yet.
+var _ko_t: float = -1.0
+var _ko_seen: bool = false
 ## Newest host state for our own player, applied at the start of the next physics tick.
 ## Replays must run inside a physics tick: outside one, move_and_slide() uses the render
 ## frame's delta instead of the physics delta, which threw replays off by about a frame.
@@ -171,7 +175,7 @@ func _process(delta: float) -> void:
 		_update_lock_on()
 	_visual_offset *= exp(-net.correction_decay * delta)
 	_apply_hold(delta)
-	_visual.position = _visual_offset
+	_visual.position = _visual_offset + Vector3.UP * _ko_hop(delta)
 	_turn_body(delta)
 	_animate(delta)
 	if is_local() and not multiplayer.is_server():
@@ -443,6 +447,12 @@ func face_spawn_direction() -> void:
 
 
 ## Host: back to the spawn for a new round.
+## The drawn body (feet origin): where the player looks to be, which can trail the
+## simulated position during hitstop holds, corrections and the knockout hop.
+func body() -> Node3D:
+	return _visual
+
+
 func reset_for_round() -> void:
 	FighterSim.reset(fight, combat)
 	global_position = spawn_position
@@ -711,9 +721,10 @@ func _start_animation(s: FighterState) -> void:
 
 
 ## Every peer: the host says this player was hit. Recoil, flash and hitstop.
-func show_hit(result: FighterSim.HitResult, from_front: bool, hitstop: float) -> void:
+## `ko`: the knockout blow, which always holds (even right after a predicted hold).
+func show_hit(result: FighterSim.HitResult, from_front: bool, hitstop: float, ko: bool = false) -> void:
 	_animator.freeze(hitstop)
-	hold_for_hitstop(hitstop, result != FighterSim.HitResult.BLOCKED, true)
+	hold_for_hitstop(hitstop, result != FighterSim.HitResult.BLOCKED, not ko)
 	# Heavier hits (longer hitstop) throw the body further.
 	var heavy: bool = hitstop >= HitFx.tuning().heavy_hitstop
 	if result != FighterSim.HitResult.BLOCKED:
@@ -768,7 +779,7 @@ func show_hamon_impact(at: Vector3) -> void:
 	if big:
 		var arena: Arena = _arena()
 		if arena != null:
-			arena.impact_frame(0.1)
+			arena.impact_frame(HitFx.tuning().impact_frame_time, at)
 
 
 ## Arena: the host ruled on our swing `key`. True if we already showed its impact.
@@ -815,6 +826,31 @@ func _apply_hold(delta: float) -> void:
 		_shake_flip = -_shake_flip
 		offset += side * amp * _shake_flip
 	_visual_offset = offset
+
+
+## Knocked out: the body is thrown up and lands with a small bounce (drawn only; the
+## simulation's knockback still carries it back). Returns the height for this frame.
+func _ko_hop(delta: float) -> float:
+	var knocked: bool = display_fight.action == A.KO
+	if knocked and not _ko_seen:
+		_ko_t = 0.0
+	_ko_seen = knocked
+	if not knocked or _ko_t < 0.0:
+		return 0.0
+	if _hold_left > 0.0:
+		return 0.0  # the knockout blow's hitstop holds first
+	var t: HitFxTuning = HitFx.tuning()
+	_ko_t += delta
+	var fly: float = t.ko_hop_time
+	var bounce: float = fly * 0.45
+	if _ko_t < fly:
+		var u: float = _ko_t / fly
+		return t.ko_hop_height * 4.0 * u * (1.0 - u)
+	if _ko_t < fly + bounce:
+		var v: float = (_ko_t - fly) / bounce
+		return t.ko_bounce * 4.0 * v * (1.0 - v)
+	_ko_t = -1.0
+	return 0.0
 
 
 func _flash(color: Color, seconds: float = 0.12) -> void:

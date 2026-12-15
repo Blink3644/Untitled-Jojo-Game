@@ -7,7 +7,6 @@ extends Node3D
 const PLAYER_SCENE: PackedScene = preload("res://scenes/player/player.tscn")
 const COMBAT: CombatTuning = preload("res://data/combat/combat_tuning.tres")
 const NET: NetTuning = preload("res://data/net_tuning.tres")
-const DAMAGE_LABEL_RISE: float = 0.8
 
 ## A hit landed (every peer): for the HUD.
 signal hit_shown(attacker_id: int, target_id: int, result: FighterSim.HitResult, damage: int)
@@ -25,6 +24,13 @@ var round_winner: int = 0
 var reset_left: float = 0.0
 var _round_over: bool = false
 var _impact_frame: ImpactFrame
+## Damage numbers that add up a combo, by target peer id: {label, total, hits, last, target}.
+## Game-time seconds since the arena started. Follows Engine.time_scale, so
+## combo windows and banner delays stay right in slowed-down recordings.
+var clock: float = 0.0
+var _combos: Dictionary = {}
+## The latest BLOCK / DODGE word over each fighter, by peer id.
+var _tags: Dictionary = {}
 
 @onready var _players_root: Node3D = $Players
 @onready var _spawn_points: Node3D = $SpawnPoints
@@ -148,6 +154,7 @@ func resolve_hit(attacker: Player, m: MoveData) -> void:
 			continue
 		# The whole ruling uses where the attacker saw the target.
 		var front: bool = FighterSim.is_in_front(seen_at, target.facing_yaw(), attacker.global_position, COMBAT.guard_angle_deg)
+		var hp_before: int = target.fight.hp
 		var outcome: Dictionary = FighterSim.apply_hit(target.fight, m, front, COMBAT)
 		var result: FighterSim.HitResult = outcome["result"]
 		if result == FighterSim.HitResult.IGNORED:
@@ -157,7 +164,9 @@ func resolve_hit(attacker: Player, m: MoveData) -> void:
 		var from_front: bool = FighterSim.is_in_front(seen_at, target.facing_yaw(), attacker.global_position, 90.0)
 		# The swing's id (serial and frame), so the attacker can match it to the impact it predicted.
 		var swing: int = Player.swing_key(attacker.fight)
-		var args: Array = [attacker.peer_id, target.peer_id, int(result), int(outcome["damage"]), target.fight.hp, from_front, m.hitstop, swing]
+		# Show the health actually lost: a finishing blow doesn't count its overkill.
+		var lost: int = clampi(hp_before - target.fight.hp, 0, int(outcome["damage"]))
+		var args: Array = [attacker.peer_id, target.peer_id, int(result), lost, target.fight.hp, from_front, m.hitstop, swing]
 		print("[fight] %s hit %s: %s, %d damage, %d hp left (rewind %d ms)" % [
 			attacker.display_name, target.display_name, FighterSim.HitResult.keys()[result], outcome["damage"], target.fight.hp, roundi(rewind * 1000.0)])
 		_show_hit(args)
@@ -187,8 +196,12 @@ func _show_hit(args: Array) -> void:
 	# Clients learn health from state updates too; this shows it without waiting.
 	target.fight.hp = int(args[4])
 	var predicted: bool = attacker != null and attacker.consume_predicted_hit(int(args[7]))
+	# The knockout blow holds longer, so the finish lands with weight.
+	var ko: bool = target.fight.hp <= 0 and result != FighterSim.HitResult.BLOCKED and result != FighterSim.HitResult.DODGED
+	if ko:
+		hitstop = maxf(hitstop, HitFx.tuning().ko_hold)
 	if result == FighterSim.HitResult.DODGED:
-		_pop_label(target.global_position + Vector3(0.0, 2.1, 0.0), "DODGE", Color(0.8, 0.8, 0.8))
+		_show_tag(target, "DODGE", Color(0.8, 0.8, 0.8))
 		hit_shown.emit(int(args[0]), int(args[1]), result, 0)
 		return
 	var kind: HitFx.Kind = HitFx.Kind.BLOCK if result == FighterSim.HitResult.BLOCKED else \
@@ -201,26 +214,23 @@ func _show_hit(args: Array) -> void:
 			if result != FighterSim.HitResult.BLOCKED:
 				attacker.show_hamon_impact(contact_point(attacker, target))
 			attacker.show_landed(hitstop)
-	target.show_hit(result, bool(args[5]), hitstop)
-	var text: String = str(damage) if damage > 0 else ""
-	var color := Color.WHITE
-	match result:
-		FighterSim.HitResult.BLOCKED:
-			text = "BLOCK" if damage == 0 else "BLOCK %d" % damage
-			color = Color(0.6, 0.8, 1.0)
-		FighterSim.HitResult.GUARD_BROKEN:
-			text = "GUARD BREAK" if damage == 0 else "GUARD BREAK %d" % damage
-			color = Color(1.0, 0.83, 0.3)
-	_pop_label(target.global_position + Vector3(randf_range(-0.3, 0.3), 2.1, 0.0), text, color)
+	if ko and attacker != null:
+		attacker.hold_for_hitstop(hitstop, false)
+	target.show_hit(result, bool(args[5]), hitstop, ko)
+	_show_damage(target, damage, result)
 	hit_shown.emit(int(args[0]), int(args[1]), result, damage)
 
 
-## The 3-tone impact frame over the whole screen for `seconds` (big Hamon hits).
-func impact_frame(seconds: float) -> void:
+## The impact frame for `seconds` (big Hamon hits): a flat two-tone field with speed
+## lines from `at`, and every fighter as a solid silhouette.
+func impact_frame(seconds: float, at: Vector3 = Vector3.INF) -> void:
 	if _impact_frame == null:
 		_impact_frame = ImpactFrame.new()
 		add_child(_impact_frame)
-	_impact_frame.flash(seconds)
+	var bodies: Array[Node3D] = []
+	for p: Player in get_players():
+		bodies.append(p.body())
+	_impact_frame.flash(seconds, bodies, at)
 
 
 ## Where a blow from `attacker` lands on `target`: its chest, on the attacker's side.
@@ -232,25 +242,100 @@ static func contact_point(attacker: Player, target: Player) -> Vector3:
 	return chest + (to.normalized() * 0.35 if to.length_squared() > 0.0001 else Vector3.ZERO)
 
 
-func _pop_label(pos: Vector3, text: String, color: Color) -> void:
-	if text.is_empty():
+## One number per fighter that adds up a string of hits (it pops on each), instead of a
+## stack of numbers. Blocks and guard breaks get a short word above it.
+func _show_damage(target: Player, damage: int, result: FighterSim.HitResult) -> void:
+	match result:
+		FighterSim.HitResult.BLOCKED:
+			_show_tag(target, "BLOCK", Color(0.6, 0.8, 1.0))
+		FighterSim.HitResult.GUARD_BROKEN:
+			_show_tag(target, "GUARD BREAK", Color(1.0, 0.83, 0.3))
+	if damage <= 0:
 		return
-	var label := Label3D.new()
+	var t: HitFxTuning = HitFx.tuning()
+	var now: float = clock
+	var combo: Dictionary = _combos.get(target.peer_id, {})
+	var label_ref: Variant = combo.get("label")
+	var label: Label3D = null
+	if is_instance_valid(label_ref) and now - float(combo.get("last", -INF)) <= t.combo_window:
+		label = label_ref as Label3D
+	else:
+		if is_instance_valid(label_ref):
+			(label_ref as Node).queue_free()
+		label = _make_label(60, Color.WHITE)
+		label.offset = Vector2(0, t.number_lift_px)
+		add_child(label)
+		combo = {"label": label, "total": 0, "hits": 0}
+	combo["total"] = int(combo["total"]) + damage
+	combo["hits"] = int(combo["hits"]) + 1
+	combo["last"] = now
+	combo["target"] = target
+	_combos[target.peer_id] = combo
+	label.text = str(combo["total"])
+	label.modulate = Color(1.0, 0.95, 0.75) if int(combo["hits"]) > 1 else Color.WHITE
+	label.scale = Vector3.ONE * t.number_pop
+	var pop := label.create_tween()
+	pop.tween_property(label, "scale", Vector3.ONE, 0.12).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
+
+
+## A short word (BLOCK, DODGE...) just above a fighter's number. One at a time each.
+func _show_tag(target: Player, text: String, color: Color) -> void:
+	var old: Variant = _tags.get(target.peer_id)
+	if is_instance_valid(old):
+		(old as Node).queue_free()
+	var label: Label3D = _make_label(40, color)
 	label.text = text
+	label.position = target.global_position + Vector3.UP * HitFx.tuning().number_height
+	label.offset = Vector2(0, HitFx.tuning().number_lift_px * 2.0)
+	add_child(label)
+	_tags[target.peer_id] = label
+	var tween := label.create_tween()
+	tween.tween_property(label, "modulate:a", 0.0, 0.4).set_delay(0.45)
+	tween.tween_callback(label.queue_free)
+
+
+func _make_label(size: int, color: Color) -> Label3D:
+	var label := Label3D.new()
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.no_depth_test = true
 	label.fixed_size = true
 	label.pixel_size = 0.0008
-	label.font_size = 60
+	label.font_size = size
 	label.outline_size = 14
 	label.modulate = color
-	label.position = pos
-	add_child(label)
-	var tween := label.create_tween()
-	tween.set_parallel()
-	tween.tween_property(label, "position:y", pos.y + DAMAGE_LABEL_RISE, 0.7).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
-	tween.tween_property(label, "modulate:a", 0.0, 0.7).set_delay(0.25)
-	tween.chain().tween_callback(label.queue_free)
+	return label
+
+
+## Keeps each combo number over its fighter, then fades it once the combo ends.
+func _update_combos() -> void:
+	var t: HitFxTuning = HitFx.tuning()
+	var now: float = clock
+	for id: int in _combos.keys():
+		var combo: Dictionary = _combos[id]
+		# Check validity before casting: casting a freed object is an error.
+		var label_ref: Variant = combo.get("label")
+		var target_ref: Variant = combo.get("target")
+		var age: float = now - float(combo.get("last", now))
+		if not is_instance_valid(label_ref) or not is_instance_valid(target_ref) or age > t.number_hold + t.number_fade:
+			if is_instance_valid(label_ref):
+				(label_ref as Node).queue_free()
+			_combos.erase(id)
+			continue
+		var label: Label3D = label_ref as Label3D
+		var target: Player = target_ref as Player
+		label.position = target.global_position + Vector3.UP * t.number_height
+		label.modulate.a = 1.0 - clampf((age - t.number_hold) / maxf(t.number_fade, 0.01), 0.0, 1.0)
+	for id: int in _tags.keys():
+		if not is_instance_valid(_tags[id]):
+			_tags.erase(id)
+
+
+## A new round starts every damage number from zero.
+func _clear_combos() -> void:
+	for combo: Dictionary in _combos.values():
+		if is_instance_valid(combo.get("label")):
+			(combo["label"] as Node).queue_free()
+	_combos.clear()
 
 
 func _on_knockout(winner: int) -> void:
@@ -261,6 +346,11 @@ func _on_knockout(winner: int) -> void:
 	scores[winner] = scores.get(winner, 0) + 1
 	reset_left = COMBAT.round_reset_delay
 	_broadcast_round()
+
+
+func _process(delta: float) -> void:
+	clock += delta
+	_update_combos()
 
 
 func _physics_process(delta: float) -> void:
@@ -274,6 +364,7 @@ func _physics_process(delta: float) -> void:
 	for p: Player in get_players():
 		p.reset_for_round()
 	_face_local_player()
+	_clear_combos()
 	print("[fight] round %d" % round_number)
 	_broadcast_round()
 
@@ -294,6 +385,7 @@ func _round_state(score_list: Dictionary, number: int, winner: int, left: float)
 	reset_left = left
 	if new_round:
 		_face_local_player()
+		_clear_combos()
 	round_changed.emit()
 
 
