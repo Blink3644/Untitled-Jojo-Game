@@ -18,6 +18,8 @@ const MAX_SNAPSHOTS: int = 30
 const STATS_INTERVAL_S: float = 5.0
 ## Host: positions kept for lag compensation, one per physics tick (0.5 s).
 const HISTORY_SIZE: int = 30
+## Physics layer of walls and floors (players are layer 2), for lock-on sight checks.
+const WORLD_COLLISION_MASK: int = 1
 const A := FighterState.Action
 
 @export var movement: MovementTuning
@@ -48,6 +50,8 @@ var _heavy_buffer: float = 0.0
 var _dash_buffer: float = 0.0
 ## Where the local player last chose to face (kept while the stick is idle).
 var _input_face: float = 0.0
+## Seconds the lock-on target has been hidden behind a wall.
+var _lock_unseen: float = 0.0
 
 # Owning client: inputs sent but not yet confirmed by the host.
 var _seq: int = 0
@@ -145,6 +149,8 @@ func _physics_process(delta: float) -> void:
 		_server_tick(delta)
 	elif is_local():
 		_client_predict_tick(delta)
+	if is_local():
+		_track_lock_sight(delta)
 
 
 func _process(delta: float) -> void:
@@ -260,7 +266,7 @@ func _gather_input(delta: float) -> NetCodec.InputFrame:
 	_heavy_buffer = maxf(0.0, _heavy_buffer - delta)
 	_dash_buffer = maxf(0.0, _dash_buffer - delta)
 	# Face the lock-on target, else the way we move, else keep the last facing.
-	if lock_target != null and not is_instance_valid(lock_target):
+	if not is_instance_valid(lock_target):
 		lock_target = null
 	if lock_target != null:
 		var to: Vector3 = lock_target.global_position - global_position
@@ -333,10 +339,57 @@ func _update_lock_on() -> void:
 	# A freed target compares equal to null in Godot 4, so check validity directly.
 	if not is_instance_valid(lock_target) or lock_target.is_queued_for_deletion():
 		lock_target = null
+	var cam: CameraTuning = _camera_rig.tuning if _camera_rig != null else null
+	if lock_target != null and cam != null:
+		var too_far: bool = lock_target.global_position.distance_to(global_position) > cam.lock_break_distance
+		if too_far or _lock_unseen > cam.lock_lost_sight_seconds:
+			lock_target = null
 	if not Lobby.bot_mode and Input.is_action_just_pressed(&"lock_on"):
-		lock_target = null if lock_target != null else _find_opponent()
+		if lock_target != null:
+			lock_target = null
+		else:
+			lock_target = _acquire_lock_target()
+			# Nobody in range: swing the camera behind you instead, like Souls games.
+			if lock_target == null and _camera_rig != null:
+				_camera_rig.recenter(_facing_yaw)
+		_lock_unseen = 0.0
 	if _camera_rig != null:
 		_camera_rig.lock_target = lock_target
+
+
+## How long a wall has hidden the lock-on target. Physics-tick only, where raycasts are safe.
+func _track_lock_sight(delta: float) -> void:
+	if lock_target == null or not is_instance_valid(lock_target) or _camera_rig == null:
+		_lock_unseen = 0.0
+		return
+	var eye: Vector3 = _camera_rig.eye_position()
+	var chest: Vector3 = lock_target.global_position + Vector3.UP * _camera_rig.tuning.lock_aim_height
+	var query := PhysicsRayQueryParameters3D.create(eye, chest, WORLD_COLLISION_MASK)
+	var blocked: bool = not get_world_3d().direct_space_state.intersect_ray(query).is_empty()
+	_lock_unseen = _lock_unseen + delta if blocked else 0.0
+
+
+## The opponent to lock on to: in range, preferring whoever is nearest the middle of the
+## screen, then the closest. Null if nobody is in range.
+func _acquire_lock_target() -> Player:
+	var reach: float = _camera_rig.tuning.lock_acquire_distance if _camera_rig != null else INF
+	var forward: Vector3 = Basis(Vector3.UP, _camera_rig.yaw if _camera_rig != null else _facing_yaw) * Vector3.FORWARD
+	var best: Player = null
+	var best_score: float = INF
+	for sibling: Node in get_parent().get_children():
+		var p := sibling as Player
+		if p == null or p == self or p.is_queued_for_deletion():
+			continue
+		var to: Vector3 = p.global_position - global_position
+		var d: float = to.length()
+		if d > reach:
+			continue
+		var off_centre: float = forward.angle_to(Vector3(to.x, 0.0, to.z)) if d > 0.1 else 0.0
+		var score: float = off_centre + d / reach
+		if score < best_score:
+			best_score = score
+			best = p
+	return best
 
 
 ## The nearest other player, or null.

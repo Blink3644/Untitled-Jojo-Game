@@ -26,8 +26,23 @@ func _initialize() -> void:
 	_test_fight_state_packing()
 	_test_hit_geometry()
 	_test_model_ids()
+	_test_lock_on_framing()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures > 0 else 0)
+
+
+func _test_lock_on_framing() -> void:
+	var t: CameraTuning = load("res://data/camera_tuning.tres")
+	var drop: float = t.lock_aim_height - t.height
+	var near: float = CameraRig.lock_goal_pitch(Vector3(0.0, drop, -1.5), t)
+	var far: float = CameraRig.lock_goal_pitch(Vector3(0.0, drop, -10.0), t)
+	_check(near < far, "lock-on tilts down more when the opponent is close")
+	_check(near >= deg_to_rad(t.lock_pitch_min_deg) - 0.001, "lock-on tilt stays inside its limit")
+	_check(CameraRig.lock_goal_pitch(Vector3(0.0, 30.0, -1.0), t) <= deg_to_rad(t.lock_pitch_max_deg) + 0.001,
+		"lock-on never tilts up past its limit")
+	_check(is_equal_approx(CameraRig.lock_turn_scale(0.2, t), t.lock_near_turn_scale), "point-blank turn is slowest")
+	_check(is_equal_approx(CameraRig.lock_turn_scale(20.0, t), 1.0), "far turn is full speed")
+	_check(t.lock_break_distance > t.lock_acquire_distance, "lock breaks further out than it can start")
 
 
 func _check(condition: bool, label: String) -> void:
