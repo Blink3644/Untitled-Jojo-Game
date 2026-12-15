@@ -47,8 +47,8 @@ bank = 1.2
 bank_max = 8.0
 look_head_yaw = 70.0
 look_head_pitch = 35.0
-look_chest_share = 0.4
-look_chest_max = 25.0
+look_chest_share = 0.6
+look_chest_max = 35.0
 look_rate = 12.0
 look_fade = 4.0
 look_hit_weight = 0.3
@@ -58,13 +58,34 @@ plant_rate = 30.0
 release_rate = 20.0
 max_lock_stretch = 0.3
 step_distance = 0.2
-step_turn = 40.0
+step_turn = 30.0
 step_frames = 8
 step_height = 0.08
 drag_speed = 1.2
 breath_period = 3.5
 breath_degrees = 1.5
 arm_hang_out = 4.0
+stance_pose = {
+"arm_l": Vector3(40, 0, -8),
+"arm_r": Vector3(28, 0, 10),
+"foot_l": Vector3(4, 0, 0),
+"foot_r": Vector3(14, 0, 0),
+"forearm_l": Vector3(95, 0, 0),
+"forearm_r": Vector3(110, 0, 0),
+"hand_l": Vector3(-10, 0, 0),
+"hand_r": Vector3(-10, 0, 0),
+"hips": Vector3(0, -25, 0),
+"leg_l": Vector3(14, 18, 0),
+"leg_r": Vector3(-12, 18, 0),
+"shin_l": Vector3(-18, 0, 0),
+"shin_r": Vector3(-22, 0, 0),
+"torso": Vector3(-4, 14, 0)
+}
+stance_drop = 0.04
+stance_fade = 4.0
+stance_arm_swing = 0.3
+strafe_lean = 1.2
+strafe_lean_max = 6.0
 guard_pose = {
 "arm_l": Vector3(50, 0, -10),
 "arm_r": Vector3(35, 0, 12),
@@ -157,10 +178,10 @@ afterimage_life = 12
 afterimage_max = 4
 afterimage_alpha = 0.55
 hit_pose = {
-"arm_l": Vector3(-30, 0, -20),
-"arm_r": Vector3(-30, 0, 20),
-"forearm_l": Vector3(-40, 0, 0),
-"forearm_r": Vector3(-40, 0, 0),
+"arm_l": Vector3(-25, 0, -6),
+"arm_r": Vector3(-25, 0, 6),
+"forearm_l": Vector3(-20, 0, 0),
+"forearm_r": Vector3(-20, 0, 0),
 "head": Vector3(20, 0, 0),
 "hips": Vector3(6, 0, 0),
 "leg_l": Vector3(12, 0, 0),
@@ -217,8 +238,8 @@ dash_frames = 16
 dash_skid_frames = 10
 dash_drop = 0.0
 air_rise_pose = {
-"arm_l": Vector3(40, 0, -35),
-"arm_r": Vector3(-30, 0, 35),
+"arm_l": Vector3(45, 0, -12),
+"arm_r": Vector3(-10, 0, 14),
 "foot_l": Vector3(-15, 0, 0),
 "foot_r": Vector3(-30, 0, 0),
 "forearm_l": Vector3(70, 0, 0),
@@ -231,8 +252,8 @@ air_rise_pose = {
 "torso": Vector3(-8, 0, 0)
 }
 air_fall_pose = {
-"arm_l": Vector3(10, 0, -25),
-"arm_r": Vector3(10, 0, 25),
+"arm_l": Vector3(20, 0, -12),
+"arm_r": Vector3(15, 0, 12),
 "foot_l": Vector3(-10, 0, 0),
 "foot_r": Vector3(-20, 0, 0),
 "forearm_l": Vector3(30, 0, 0),

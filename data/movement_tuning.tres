@@ -11,5 +11,7 @@ air_accel = 15.0
 jump_velocity = 6.5
 gravity = 20.0
 turn_speed = 14.0
+lock_turn_speed = 7.0
+turn_max_speed_deg = 480.0
 input_buffer_time = 0.1
 fall_respawn_y = -20.0

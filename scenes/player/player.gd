@@ -162,7 +162,7 @@ func _process(delta: float) -> void:
 		_update_lock_on()
 	_visual_offset *= exp(-net.correction_decay * delta)
 	_visual.position = _visual_offset
-	_visual.rotation.y = lerp_angle(_visual.rotation.y, _facing_yaw, 1.0 - exp(-movement.turn_speed * delta))
+	_turn_body(delta)
 	_animate(delta)
 	if is_local() and not multiplayer.is_server():
 		_update_stats(delta)
@@ -644,6 +644,18 @@ func _animate(delta: float) -> void:
 ## Locked on, the fighters look at each other (head, and the chest a little). Our own
 ## player follows our lock-on; other players' lock-on isn't sent, so they look at their
 ## nearest opponent when close enough to be fighting.
+## Turns the drawn body toward the facing at a capped speed. Locked on it turns slower
+## (the chest leads through the look-at and the feet step after), except when an attack
+## starts, which re-aims quickly.
+func _turn_body(delta: float) -> void:
+	var rate: float = movement.turn_speed
+	if _animator.look_enabled and not _animator.is_busy():
+		rate = movement.lock_turn_speed
+	var turn: float = angle_difference(_visual.rotation.y, _facing_yaw) * (1.0 - exp(-rate * delta))
+	var cap: float = deg_to_rad(movement.turn_max_speed_deg) * delta
+	_visual.rotation.y = wrapf(_visual.rotation.y + clampf(turn, -cap, cap), -PI, PI)
+
+
 func _update_look(s: FighterState) -> void:
 	var other: Player = null
 	if is_local():
@@ -653,6 +665,7 @@ func _update_look(s: FighterState) -> void:
 		other = _find_opponent()
 		if other != null and other.global_position.distance_to(global_position) > LOOK_RANGE:
 			other = null
+	_animator.fight_stance = other != null and s.action != A.KO
 	if other == null or s.action == A.KO:
 		_animator.stop_looking()
 		return
