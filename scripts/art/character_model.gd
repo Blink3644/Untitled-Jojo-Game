@@ -151,7 +151,48 @@ func _load_parts(vox_path: String) -> bool:
 			node.position -= _rest_position(parent)
 			parent.add_child(node)
 		parts[node.name] = node
+	_add_joint_fillers(info, size, nodes)
 	return true
+
+
+## Elbows and knees: rigid parts open a notch on the outside of a sharp bend. A copy of
+## the forearm's (shin's) end near the joint sits on the parent, and RigAnimator turns it
+## half as far as the forearm, so it bridges the notch like a knuckle.
+const JOINT_PARTS: PackedStringArray = ["forearm_l", "forearm_r", "shin_l", "shin_r"]
+## Radius of the copied end, metres.
+const JOINT_RADIUS: float = 0.07
+
+
+func _add_joint_fillers(info: Dictionary, size: float, nodes: Dictionary) -> void:
+	for part: String in JOINT_PARTS:
+		if not nodes.has(part) or not (info[part] as Dictionary).has("path"):
+			continue
+		var model: Dictionary = VoxLoader.read_vox(info[part]["path"])
+		if model.is_empty():
+			continue
+		var pivot: Vector3 = info[part]["pivot"]
+		var msize: Vector3i = model["size"]
+		var centre := Vector3(msize.x * 0.5, msize.y * 0.5, 0.0)
+		var src: PackedByteArray = model["voxels"]
+		var keep := PackedByteArray()
+		for i: int in src.size() / 4:
+			var v := Vector3(src[i * 4] + 0.5, src[i * 4 + 1] + 0.5, src[i * 4 + 2] + 0.5) - centre
+			var at: Vector3 = Vector3(-v.y, v.z, -v.x) * size
+			if at.distance_to(pivot) <= JOINT_RADIUS:
+				keep.append_array(src.slice(i * 4, i * 4 + 4))
+		if keep.is_empty():
+			continue
+		var mi := MeshInstance3D.new()
+		mi.name = "Mesh"
+		mi.mesh = VoxLoader.build_mesh({"size": msize, "voxels": keep, "palette": model["palette"]}, size)
+		mi.position = -pivot
+		var child: Node3D = nodes[part]
+		var joint := Node3D.new()
+		joint.name = "Joint" + child.name
+		joint.position = child.position
+		joint.add_child(mi)
+		child.get_parent().add_child(joint)
+		child.set_meta("joint", joint)
 
 
 ## A part node's joint position in this model's space, at rest.
@@ -278,6 +319,20 @@ static func resolve_path(id: String) -> String:
 
 ## The name to show for a model: "display_name" in its sidecar, else the id in words
 ## ("star_platinum" -> "Star Platinum").
+## How this character blocks: "chin" (fists up at the chin, the default) or "cross"
+## (forearms crossed in front of the face). Set per model with "block_style" in its
+## <id>.json sidecar.
+static func block_style_of(id: String) -> String:
+	var path: String = resolve_path(id)
+	if not path.is_empty():
+		var side: String = path.get_basename() + ".json"
+		if FileAccess.file_exists(side):
+			var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(side))
+			if data is Dictionary and str((data as Dictionary).get("block_style", "")) == "cross":
+				return "cross"
+	return "chin"
+
+
 static func display_name_of(id: String) -> String:
 	var path: String = resolve_path(id)
 	if not path.is_empty():

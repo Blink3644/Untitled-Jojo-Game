@@ -182,6 +182,10 @@ func _process(delta: float) -> bool:
 	if frame == 2:
 		ha.setup_from_model(hero)
 		fa.setup_from_model(foe)
+		# CLIP_BLOCK_STYLE=cross shows the crossed-arms block; CLIP_CLOSE=1 frames the
+		# hero's upper body (for checking block poses and joints).
+		if OS.get_environment("CLIP_BLOCK_STYLE") != "" and "guard_style" in ha:
+			ha.set("guard_style", OS.get_environment("CLIP_BLOCK_STYLE"))
 	# The animators posed last frame after this script ran, so measure that pose now,
 	# before anything moves.
 	if frame > 3:
@@ -320,6 +324,10 @@ func _process(delta: float) -> bool:
 	close = clampf(close, 0.0, 1.0)
 	cam.position = cam_focus + Vector3(0.8, 2.1, 5.2).lerp(Vector3(0.6, 1.6, 3.9), close)
 	cam.look_at(cam_focus + Vector3(0.4, 1.0, 0), Vector3.UP)
+	if OS.get_environment("CLIP_CLOSE") != "" and ha.rig.has("torso"):
+		var c: Vector3 = (ha.rig["torso"] as Node3D).global_position
+		cam.position = c + Vector3(1.9, 0.35, 1.5)
+		cam.look_at(c + Vector3(0.25, 0.1, 0), Vector3.UP)
 	if frame == 179 and OS.get_environment("CLIP_PROBE") != "":
 		print("hero x at string: ", hero_pivot.position.x)
 		return true

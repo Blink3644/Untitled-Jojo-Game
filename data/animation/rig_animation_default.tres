@@ -90,23 +90,40 @@ stance_bob_arms = 3.0
 strafe_lean = 1.2
 strafe_lean_max = 6.0
 guard_pose = {
-"arm_l": Vector3(50, 0, -10),
-"arm_r": Vector3(35, 0, 12),
+"arm_l": Vector3(95, 0, 45),
+"arm_r": Vector3(95, 0, -45),
 "foot_l": Vector3(5, -10, 0),
 "foot_r": Vector3(20, -10, 0),
-"forearm_l": Vector3(100, 0, 0),
-"forearm_r": Vector3(120, 0, 0),
+"forearm_l": Vector3(90, 0, 20),
+"forearm_r": Vector3(90, 0, -20),
 "hand_l": Vector3(-10, 0, 0),
 "hand_r": Vector3(-10, 0, 0),
-"head": Vector3(-5, 15, 0),
-"hips": Vector3(0, -20, 0),
-"leg_l": Vector3(20, 14, 0),
-"leg_r": Vector3(-15, 14, 0),
-"shin_l": Vector3(-25, 0, 0),
-"shin_r": Vector3(-25, 0, 0),
-"torso": Vector3(-8, 5, 0)
+"head": Vector3(-14, 0, 0),
+"hips": Vector3(0, -15, 0),
+"leg_l": Vector3(20, 12, 0),
+"leg_r": Vector3(-15, 12, 0),
+"shin_l": Vector3(-30, 0, 0),
+"shin_r": Vector3(-30, 0, 0),
+"torso": Vector3(-12, 8, 0)
 }
-guard_drop = 0.06
+guard_cross_pose = {
+"arm_l": Vector3(105, 0, 55),
+"arm_r": Vector3(115, 0, -50),
+"foot_l": Vector3(5, -10, 0),
+"foot_r": Vector3(20, -10, 0),
+"forearm_l": Vector3(45, 0, 25),
+"forearm_r": Vector3(35, 0, -10),
+"hand_l": Vector3(-15, 0, 0),
+"hand_r": Vector3(-15, 0, 0),
+"head": Vector3(-12, 0, 0),
+"hips": Vector3(0, -15, 0),
+"leg_l": Vector3(20, 12, 0),
+"leg_r": Vector3(-15, 12, 0),
+"shin_l": Vector3(-30, 0, 0),
+"shin_r": Vector3(-30, 0, 0),
+"torso": Vector3(-10, 8, 0)
+}
+guard_drop = 0.08
 jab_startup = 5
 jab_active = 3
 jab_recovery = 12
@@ -211,10 +228,10 @@ hit_push = Vector2(0.06, 0.02)
 hit_heavy_push = Vector2(0.14, 0.06)
 hitstop_shake = 0.012
 block_pose = {
-"arm_l": Vector3(-18, 0, 0),
-"arm_r": Vector3(-18, 0, 0),
-"forearm_l": Vector3(12, 0, 0),
-"forearm_r": Vector3(12, 0, 0),
+"arm_l": Vector3(-6, 0, 0),
+"arm_r": Vector3(-6, 0, 0),
+"forearm_l": Vector3(10, 0, 0),
+"forearm_r": Vector3(10, 0, 0),
 "head": Vector3(6, 0, 0),
 "torso": Vector3(7, 0, 0)
 }
