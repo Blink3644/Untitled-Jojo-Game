@@ -68,6 +68,8 @@ var _history: Array = []
 # Other clients: recent host states, for interpolation.
 var _snapshots: Array[Dictionary] = []
 var _remote_speed: float = 0.0
+## Other players look at an opponent this close (m); see _update_look.
+const LOOK_RANGE: float = 12.0
 ## Drawn horizontal velocity (smoothed) and vertical speed, for the animator.
 var _draw_vel: Vector3 = Vector3.ZERO
 var _draw_vy: float = 0.0
@@ -632,9 +634,32 @@ func _animate(delta: float) -> void:
 	_animator.plant_feet = s.action != A.KO
 	_animator.set_world_velocity(Vector3.ZERO if s.action == A.KO else _draw_vel)
 	_animator.set_airborne(_draw_air, _draw_vy)
+	_update_look(s)
 	# A knockout lays the body down on its back.
 	var lie: float = PI * 0.5 if s.action == A.KO else 0.0
 	_visual.rotation.x = lerpf(_visual.rotation.x, lie, 1.0 - exp(-8.0 * delta))
+
+
+## Locked on, the fighters look at each other (head, and the chest a little). Our own
+## player follows our lock-on; other players' lock-on isn't sent, so they look at their
+## nearest opponent when close enough to be fighting.
+func _update_look(s: FighterState) -> void:
+	var other: Player = null
+	if is_local():
+		if lock_target != null and is_instance_valid(lock_target):
+			other = lock_target
+	else:
+		other = _find_opponent()
+		if other != null and other.global_position.distance_to(global_position) > LOOK_RANGE:
+			other = null
+	if other == null or s.action == A.KO:
+		_animator.stop_looking()
+		return
+	var eye: Vector3 = other.global_position + Vector3(0, 1.55, 0)
+	var head: Node3D = other._animator.rig.get("head", null) as Node3D
+	if head != null and is_instance_valid(head) and head.is_inside_tree():
+		eye = head.global_position + Vector3(0, 0.08, 0)
+	_animator.look_at_point(eye)
 
 
 func _start_animation(s: FighterState) -> void:

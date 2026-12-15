@@ -298,6 +298,10 @@ func _process(delta: float) -> bool:
 			fa.hit(true)
 		foe_push += 0.03
 
+	# Lock-on: each looks at the other's head (animators that can).
+	if ha.has_method("look_at_point") and ha.rig.has("head") and fa.rig.has("head"):
+		ha.call("look_at_point", (fa.rig["head"] as Node3D).global_position + Vector3(0, 0.08, 0))
+		fa.call("look_at_point", (ha.rig["head"] as Node3D).global_position + Vector3(0, 0.08, 0))
 	_feed(ha, hero_pivot, hero_last, delta, true)
 	_feed(fa, foe_pivot, foe_last, delta, false)
 	hero_last = hero_pivot.position

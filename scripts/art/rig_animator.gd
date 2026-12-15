@@ -32,6 +32,12 @@ const SIDES: PackedStringArray = ["l", "r"]
 @export var treadmill: bool = false
 ## Off: feet follow the keyed pose and never lock to the ground (a body lying down).
 var plant_feet: bool = true
+## Lock-on look: the head (and the chest, a little) turns to this world point.
+var look_target: Vector3 = Vector3.ZERO
+var look_enabled: bool = false
+var _look_w: float = 0.0
+var _look_yaw: float = 0.0
+var _look_pitch: float = 0.0
 
 ## Part key (VoxelParts.PART_NAMES) -> Node3D. Missing parts are skipped.
 var rig: Dictionary = {}
@@ -376,8 +382,10 @@ func step(dt: float) -> void:
 		if _hit_t >= (tuning.hit_heavy_frames if _hit_heavy else tuning.hit_frames):
 			_hit_t = -1.0
 
+	_look_chest(pose, dt)
 	_target = pose
 	_follow(pose, snap, dt, gait)
+	_look_head()
 	_apply_smear(frames)
 	_plant_feet(dt, gait)
 
@@ -923,6 +931,57 @@ static func _key(keys: PackedFloat32Array, u: float) -> float:
 	var p2: float = keys[(i + 1) % n]
 	var p3: float = keys[(i + 2) % n]
 	return 0.5 * ((2.0 * p1) + (-p0 + p2) * f + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * f * f + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * f * f * f)
+
+
+# --- Look at the opponent ----------------------------------------------------------
+
+## Points the head at `look_target` (world), whatever the body is doing.
+func look_at_point(world_point: Vector3) -> void:
+	look_target = world_point
+	look_enabled = true
+
+
+func stop_looking() -> void:
+	look_enabled = false
+
+
+## Fades the look in and out, smooths where it points, and turns the chest part of the
+## way (laid into the pose, so the spring smooths it).
+func _look_chest(pose: Dictionary, dt: float) -> void:
+	var t: RigAnimationTuning = tuning
+	var want: float = 0.0
+	if look_enabled and _rig_root != null:
+		want = t.look_hit_weight if _hit_t >= 0.0 else 1.0
+	_look_w = move_toward(_look_w, want, t.look_fade * dt)
+	if _look_w <= 0.0 or _rig_root == null:
+		return
+	var local: Vector3 = _world_xf().affine_inverse() * look_target
+	var head_y: float = (_in_rig(rig["head"]).origin.y if rig.has("head") else 1.6)
+	var yaw: float = rad_to_deg(atan2(-local.x, -local.z))  # + = to the left (+Y turns left)
+	var flat: float = Vector2(local.x, local.z).length()
+	var pitch: float = rad_to_deg(atan2(local.y - head_y, maxf(flat, 0.01)))
+	var k: float = minf(t.look_rate * dt, 1.0)
+	_look_yaw = lerpf(_look_yaw, yaw, k)
+	_look_pitch = lerpf(_look_pitch, pitch, k)
+	var chest: float = clampf(_look_yaw * t.look_chest_share, -t.look_chest_max, t.look_chest_max) * _look_w
+	pose["torso"] = (pose.get("torso", Vector3.ZERO) as Vector3) + Vector3(0, chest, 0)
+
+
+## After posing: turn the head so it faces the target from wherever the chest ended up
+## (punch twists, strafing, recoil), within its neck limits.
+func _look_head() -> void:
+	var t: RigAnimationTuning = tuning
+	if _look_w <= 0.0 or not rig.has("head") or not is_instance_valid(rig["head"]):
+		return
+	var head: Node3D = rig["head"]
+	# The smoothed look direction, in rig space, then in the chest's frame.
+	var dir_rig: Vector3 = Basis(Vector3.UP, deg_to_rad(_look_yaw)) * Basis(Vector3.RIGHT, deg_to_rad(_look_pitch)) * Vector3.FORWARD
+	var parent: Basis = _parent_rig_basis(head)
+	var d: Vector3 = parent.inverse() * dir_rig
+	var yaw: float = clampf(rad_to_deg(atan2(-d.x, -d.z)), -t.look_head_yaw, t.look_head_yaw)
+	var pitch: float = clampf(rad_to_deg(atan2(d.y, Vector2(d.x, d.z).length())), -t.look_head_pitch, t.look_head_pitch)
+	var cur: Vector3 = head.rotation_degrees
+	head.rotation_degrees = cur.lerp(Vector3(pitch, yaw, cur.z), _look_w)
 
 
 # --- Feet: planting, stepping, leg IK -------------------------------------------------

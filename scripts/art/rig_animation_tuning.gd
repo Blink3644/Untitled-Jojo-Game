@@ -83,6 +83,19 @@ extends Resource
 @export var bank: float = 1.2
 @export var bank_max: float = 8.0
 
+@export_group("Look")
+## Lock-on look: the head turns to the opponent up to these limits from the chest
+## (degrees); the chest adds look_chest_share of the turn, up to look_chest_max.
+@export var look_head_yaw: float = 70.0
+@export var look_head_pitch: float = 35.0
+@export var look_chest_share: float = 0.4
+@export var look_chest_max: float = 25.0
+## How fast the look follows (per second), fades in and out (per second), and how much
+## of it is kept while recoiling from a hit.
+@export var look_rate: float = 12.0
+@export var look_fade: float = 4.0
+@export var look_hit_weight: float = 0.3
+
 @export_group("Feet")
 ## A walking foot locks when its ankle is this close to the ground (m) and lets go
 ## above release_height.
