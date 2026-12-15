@@ -24,6 +24,7 @@ var round_winner: int = 0
 ## Seconds until the next round starts, while it's over.
 var reset_left: float = 0.0
 var _round_over: bool = false
+var _impact_frame: ImpactFrame
 
 @onready var _players_root: Node3D = $Players
 @onready var _spawn_points: Node3D = $SpawnPoints
@@ -196,6 +197,8 @@ func _show_hit(args: Array) -> void:
 	if not predicted:
 		HitFx.impact(self, contact_point(attacker, target), kind)
 		if attacker != null:
+			if result != FighterSim.HitResult.BLOCKED:
+				attacker.show_hamon_impact(contact_point(attacker, target))
 			attacker.show_landed(hitstop)
 	target.show_hit(result, bool(args[5]), hitstop)
 	var text: String = str(damage) if damage > 0 else ""
@@ -209,6 +212,14 @@ func _show_hit(args: Array) -> void:
 			color = Color(1.0, 0.83, 0.3)
 	_pop_label(target.global_position + Vector3(randf_range(-0.3, 0.3), 2.1, 0.0), text, color)
 	hit_shown.emit(int(args[0]), int(args[1]), result, damage)
+
+
+## The 3-tone impact frame over the whole screen for `seconds` (big Hamon hits).
+func impact_frame(seconds: float) -> void:
+	if _impact_frame == null:
+		_impact_frame = ImpactFrame.new()
+		add_child(_impact_frame)
+	_impact_frame.flash(seconds)
 
 
 ## Where a blow from `attacker` lands on `target`: its chest, on the attacker's side.

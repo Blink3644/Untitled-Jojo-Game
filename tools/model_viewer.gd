@@ -45,6 +45,7 @@ func _ready() -> void:
 	model = CharacterModelScript.new()
 	add_child(model)
 	animator = RigAnimatorScript.new()
+	animator.treadmill = true  # walks in place; the feet plant as if moving
 	model.add_child(animator)
 	var ui := CanvasLayer.new()
 	add_child(ui)

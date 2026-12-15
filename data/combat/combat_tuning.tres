@@ -1,4 +1,4 @@
-[gd_resource type="Resource" script_class="CombatTuning" load_steps=8 format=3]
+[gd_resource type="Resource" script_class="CombatTuning" load_steps=10 format=3]
 
 [ext_resource type="Script" path="res://scripts/combat/combat_tuning.gd" id="1"]
 [ext_resource type="Resource" path="res://data/combat/jab_1.tres" id="2"]
@@ -7,6 +7,8 @@
 [ext_resource type="Resource" path="res://data/combat/heavy.tres" id="5"]
 [ext_resource type="Resource" path="res://data/combat/barrage.tres" id="6"]
 [ext_resource type="Script" path="res://scripts/combat/move_data.gd" id="7"]
+[ext_resource type="Resource" path="res://data/combat/hamon_strike.tres" id="8"]
+[ext_resource type="Resource" path="res://data/combat/hamon_special.tres" id="9"]
 
 [resource]
 script = ExtResource("1")
@@ -42,3 +44,13 @@ knockback_friction = 18.0
 block_knockback_scale = 0.4
 round_reset_delay = 3.0
 lag_comp_max = 0.15
+max_hamon = 100.0
+hamon_charge_per_second = 50.0
+hamon_fade_per_second = 3.0
+breath_max_frames = 150
+winded_frames = 60
+breathe_move_scale = 0.25
+hamon_strike = ExtResource("8")
+hamon_strike_cost = 35.0
+hamon_special = ExtResource("9")
+hamon_special_cost = 70.0

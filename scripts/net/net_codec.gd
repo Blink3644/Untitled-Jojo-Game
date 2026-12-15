@@ -10,6 +10,7 @@ const FLAG_HEAVY: int = 8
 const FLAG_DASH: int = 16
 const FLAG_BARRAGE: int = 32
 const FLAG_GUARD: int = 64
+const FLAG_BREATHE: int = 128
 const MAX_NAME_LENGTH: int = 16
 const DEFAULT_NAME: String = "Player"
 
@@ -21,12 +22,14 @@ class InputFrame:
 	var yaw: float = 0.0
 	var jump: bool = false
 	var sprint: bool = false
-	## Fight buttons: light, heavy and dash are buffered presses; barrage and guard are held.
+	## Fight buttons: light, heavy and dash are buffered presses; barrage, guard and
+	## breathe are held.
 	var light: bool = false
 	var heavy: bool = false
 	var dash: bool = false
 	var barrage: bool = false
 	var guard: bool = false
+	var breathe: bool = false
 	## Where the player wants to face (world yaw): toward the lock-on target, or the way
 	## it moves. The client chooses it, like the camera yaw.
 	var face: float = 0.0
@@ -52,6 +55,8 @@ static func pack_input(f: InputFrame) -> Array:
 		flags |= FLAG_BARRAGE
 	if f.guard:
 		flags |= FLAG_GUARD
+	if f.breathe:
+		flags |= FLAG_BREATHE
 	return [f.seq, f.move, f.yaw, flags, f.face]
 
 
@@ -82,6 +87,7 @@ static func unpack_input(data: Variant) -> InputFrame:
 	f.dash = (flags & FLAG_DASH) != 0
 	f.barrage = (flags & FLAG_BARRAGE) != 0
 	f.guard = (flags & FLAG_GUARD) != 0
+	f.breathe = (flags & FLAG_BREATHE) != 0
 	f.face = wrapf(face, -PI, PI)
 	return f
 
