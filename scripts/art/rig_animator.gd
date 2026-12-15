@@ -32,6 +32,8 @@ const SIDES: PackedStringArray = ["l", "r"]
 @export var treadmill: bool = false
 ## Off: feet follow the keyed pose and never lock to the ground (a body lying down).
 var plant_feet: bool = true
+## The block this character uses: "chin" (guard_pose) or "cross" (guard_cross_pose).
+var guard_style: String = "chin"
 ## Locked on: hold the side-on fight stance (fades in and out).
 var fight_stance: bool = false
 var _stance_w: float = 0.0
@@ -184,6 +186,7 @@ func setup_from_model(model: CharacterModel) -> void:
 		if model.parts.has(node_name):
 			parts[key] = model.parts[node_name]
 	setup(parts)
+	guard_style = CharacterModel.block_style_of(model.model_id)
 
 
 ## Forward speed only (old callers, the model viewer). Prefer set_velocity.
@@ -400,6 +403,7 @@ func step(dt: float) -> void:
 	_look_head()
 	_apply_smear(frames)
 	_plant_feet(dt, gait)
+	_turn_joint_fillers()
 	_drop_streak()
 
 	# Fists close to fight (guard, punches, barrage, dash) and open otherwise.
@@ -650,8 +654,9 @@ func _base_pose(gait: float) -> Dictionary:
 	pose["arm_r"] = Vector3(0, 0, t.arm_hang_out)
 
 	if _guard:
-		for key: String in t.guard_pose:
-			pose[key] = t.guard_pose[key]
+		var gp: Dictionary = t.guard_cross_pose if guard_style == "cross" and not t.guard_cross_pose.is_empty() else t.guard_pose
+		for key: String in gp:
+			pose[key] = gp[key]
 		pose["torso"] = (pose.get("torso", Vector3.ZERO) as Vector3) + Vector3(breath, 0, 0)
 		_hips_offset.y = -t.guard_drop
 	elif _stance_w > 0.0:
@@ -804,6 +809,19 @@ func _apply_punch(pose: Dictionary) -> bool:
 	_hips_offset += Vector3(0, -shift.y, -shift.x) * wb.y
 	_hips_offset += Vector3(0, -wind.y, wind.x) * wb.x * (1.0 - wb.y)
 	return snap
+
+
+## Elbow and knee fillers (CharacterModel joint copies) turn half as far as their part,
+## bridging the notch a sharp bend opens.
+func _turn_joint_fillers() -> void:
+	for key: String in ["forearm_l", "forearm_r", "shin_l", "shin_r"]:
+		var part: Node3D = rig.get(key, null)
+		if part == null or not is_instance_valid(part) or not part.has_meta("joint"):
+			continue
+		var joint: Node3D = part.get_meta("joint")
+		if is_instance_valid(joint):
+			joint.position = part.position
+			joint.quaternion = Quaternion.IDENTITY.slerp(part.quaternion.normalized(), 0.5)
 
 
 ## Motion streak: while the fist travels out (after the wind-up, up to the hit), each

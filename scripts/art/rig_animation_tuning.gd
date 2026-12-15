@@ -148,6 +148,9 @@ extends Resource
 @export_group("Guard")
 ## Fighting stance, part -> Euler degrees, left side leading. Parts left out stay at rest.
 @export var guard_pose: Dictionary = {}
+## The other block: forearms crossed in front of the face (characters whose
+## block_style is "cross").
+@export var guard_cross_pose: Dictionary = {}
 ## Crouch in the stance (hips drop, m).
 @export var guard_drop: float = 0.0
 
