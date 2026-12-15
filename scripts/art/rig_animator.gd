@@ -1058,7 +1058,8 @@ func _apply_barrage(pose: Dictionary) -> bool:
 		# Low-discrepancy steps: one arm's punches (every other index) never repeat a spot.
 		var r1: float = fposmod(index * 0.381966, 1.0) * 2.0 - 1.0
 		var r2: float = fposmod(index * 0.276393 + 0.3, 1.0) * 2.0 - 1.0
-		out[k] = (out[k] as Vector3) + Vector3(r1 * t.barrage_spread.x, 0, r2 * t.barrage_spread.y * (1.0 if side == "r" else -1.0))
+		var spread: Vector2 = t.clash_spread if _clash else t.barrage_spread
+		out[k] = (out[k] as Vector3) + Vector3(r1 * spread.x, 0, r2 * spread.y * (1.0 if side == "r" else -1.0))
 	_lay(pose, out, 1.0 if local < t.barrage_out_frames else 0.0)
 	var jitter: float = sin(_barrage_t * 1.7) * t.barrage_jitter
 	# The shoulders drive each punch: the chest turns a little toward the punching arm.

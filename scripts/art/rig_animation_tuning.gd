@@ -273,6 +273,8 @@ extends Resource
 @export var clash_pose: Dictionary = {}
 @export var clash_drop: float = 0.08
 @export var clash_lean_in: float = 0.06
+## In a clash every fist drives at one point between the fighters (spread, degrees).
+@export var clash_spread: Vector2 = Vector2(4, 3)
 
 @export_group("Weight")
 ## Successive breaking: as a reaction settles, each link down the chain (hips, torso,

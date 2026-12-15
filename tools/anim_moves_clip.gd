@@ -133,8 +133,8 @@ func _process(delta: float) -> bool:
 	# Barrage clash.
 	if frame == 172:
 		# Step back into barrage range (lunges move along each fighter's facing).
-		_lunge(hero_pivot, -0.62 - hero_pivot.position.x, 8)
-		_lunge(foe_pivot, foe_pivot.position.x - 0.62, 8)
+		_lunge(hero_pivot, -0.75 - hero_pivot.position.x, 8)
+		_lunge(foe_pivot, foe_pivot.position.x - 0.75, 8)
 	if frame == 185:
 		for a: RigAnimator in [ha, fa]:
 			a.cancel_moves()
