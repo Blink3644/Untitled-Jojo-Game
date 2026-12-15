@@ -95,6 +95,8 @@ var _stats_states: int = 0
 @onready var _name_label: Label3D = $Visual/NameLabel
 @onready var _camera_rig: CameraRig = $CameraRig
 @onready var _animator: RigAnimator = $Visual/RigAnimator
+## Hamon shown on the body (breathing, charge, strikes); purely visual.
+var _hamon_fx: HamonFx
 
 
 func _ready() -> void:
@@ -116,6 +118,9 @@ func _ready() -> void:
 		material.albedo_color = HOST_COLOR if peer_id == 1 else CLIENT_COLOR
 		_model.material_override = material
 	_animator.setup_from_model(_model)
+	_hamon_fx = HamonFx.new()
+	_visual.add_child(_hamon_fx)
+	_hamon_fx.setup(_animator.rig)
 	# Your own name would only sit in your way.
 	_name_label.visible = not is_local()
 	if is_local():
@@ -617,6 +622,9 @@ func _animate(delta: float) -> void:
 		_animator.stop_barrage()
 	_anim_action = s.action
 	_animator.set_guard(s.is_guarding())
+	_hamon_fx.set_state(s.action == A.BREATHE, s.hamon_fraction(combat.max_hamon),
+		s.hamon >= CombatTuning.hamon_units(combat.hamon_strike_cost),
+		s.hamon >= CombatTuning.hamon_units(combat.hamon_special_cost))
 	# Stunned or knocked: no walk cycle, the feet skid with the knockback.
 	_animator.set_stunned(s.action == A.KO or s.action == A.GUARD_BROKEN or s.is_stunned())
 	# The animator gets the real direction of travel (strafe, backpedal) and plants the
@@ -641,7 +649,9 @@ func _start_animation(s: FighterState) -> void:
 			_animator.play_move("r", true, h.startup, h.active, h.recovery)
 		A.HAMON_STRIKE, A.HAMON_SPECIAL:
 			var hm: MoveData = FighterSim.move_of(s, combat)
-			_animator.play_move("r" if s.action == A.HAMON_SPECIAL else "l", true, hm.startup, hm.active, hm.recovery)
+			var hand: String = "r" if s.action == A.HAMON_SPECIAL else "l"
+			_animator.play_move(hand, true, hm.startup, hm.active, hm.recovery)
+			_hamon_fx.play_strike(hand, float(hm.startup + hm.active) / Engine.physics_ticks_per_second)
 		A.BARRAGE:
 			_animator.cancel_moves()
 			_animator.start_barrage()
@@ -688,8 +698,23 @@ func _predict_impact(m: MoveData) -> void:
 	_predicted_swings[swing_key(fight)] = now
 	var guarded: bool = target.display_fight.is_guarding() and not m.guard_break
 	HitFx.impact(_arena(), Arena.contact_point(self, target), HitFx.Kind.BLOCK if guarded else (HitFx.Kind.HEAVY if m.hitstop >= 0.09 else HitFx.Kind.LIGHT))
+	if not guarded:
+		show_hamon_impact(Arena.contact_point(self, target))
 	show_landed(m.hitstop)
 	target._animator.freeze(m.hitstop)
+
+
+## Every peer: if this player's current move is a Hamon one, its burst where it landed.
+func show_hamon_impact(at: Vector3) -> void:
+	var s: FighterState = display_fight
+	if s.action != A.HAMON_STRIKE and s.action != A.HAMON_SPECIAL:
+		return
+	var big: bool = s.action == A.HAMON_SPECIAL
+	_hamon_fx.impact(at, big)
+	if big:
+		var arena: Arena = _arena()
+		if arena != null:
+			arena.impact_frame(0.1)
 
 
 ## Arena: the host ruled on our swing `key`. True if we already showed its impact.
