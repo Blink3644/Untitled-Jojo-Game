@@ -5,7 +5,9 @@
 [resource]
 script = ExtResource("1")
 smooth_rate = 15.0
-trail_rate = 9.0
+spring_freq = 3.2
+trail_freq = 2.4
+spring_damping = 0.6
 leg_rate = 60.0
 walk_speed = 1.6
 run_speed = 5.0
@@ -34,6 +36,32 @@ run_chest_twist = 20.0
 head_steady = 0.7
 walk_lean = 3.0
 run_lean = 12.0
+strafe_hips_max = 45.0
+strafe_chest_keep = 0.85
+back_enter = 115.0
+back_exit = 75.0
+dir_rate = 14.0
+accel_lean = 0.35
+accel_lean_max = 10.0
+bank = 1.2
+bank_max = 8.0
+look_head_yaw = 70.0
+look_head_pitch = 35.0
+look_chest_share = 0.4
+look_chest_max = 25.0
+look_rate = 12.0
+look_fade = 4.0
+look_hit_weight = 0.3
+plant_height = 0.03
+release_height = 0.05
+plant_rate = 30.0
+release_rate = 20.0
+max_lock_stretch = 0.3
+step_distance = 0.2
+step_turn = 40.0
+step_frames = 8
+step_height = 0.08
+drag_speed = 1.2
 breath_period = 3.5
 breath_degrees = 1.5
 arm_hang_out = 4.0
@@ -90,6 +118,30 @@ heavy_pose = {
 "leg_r": Vector3(-25, -20, 0),
 "torso": Vector3(-16, 25, 0)
 }
+heavy_chamber_pose = {
+"arm_l": Vector3(55, 0, -10),
+"arm_r": Vector3(-20, 0, 25),
+"forearm_l": Vector3(95, 0, 0),
+"forearm_r": Vector3(125, 0, 0),
+"head": Vector3(0, 30, 0),
+"hips": Vector3(0, -45, 0),
+"leg_l": Vector3(15, 0, 0),
+"leg_r": Vector3(-10, 0, 0),
+"shin_l": Vector3(-25, 0, 0),
+"shin_r": Vector3(-30, 0, 0),
+"torso": Vector3(4, -20, 0)
+}
+punch_lead = {
+"arm": 0.0,
+"head": 1.0,
+"hips": 2.0,
+"torso": 1.0
+}
+follow_frames = 3
+smear_frames = 2
+smear_stretch = 1.4
+jab_body_shift = Vector2(0.07, 0.02)
+heavy_body_shift = Vector2(0.16, 0.06)
 barrage_period = 4
 barrage_out_frames = 2
 barrage_pose = {
@@ -111,6 +163,85 @@ hit_pose = {
 "forearm_r": Vector3(-40, 0, 0),
 "head": Vector3(20, 0, 0),
 "hips": Vector3(6, 0, 0),
-"torso": Vector3(24, 0, 0)
+"leg_l": Vector3(12, 0, 0),
+"leg_r": Vector3(12, 0, 0),
+"shin_l": Vector3(-18, 0, 0),
+"shin_r": Vector3(-18, 0, 0),
+"torso": Vector3(20, 0, 0)
 }
 hit_frames = 15
+hit_heavy_scale = 1.35
+hit_heavy_frames = 30
+hit_twist = 10.0
+hit_push = Vector2(0.06, 0.02)
+hit_heavy_push = Vector2(0.14, 0.06)
+hitstop_shake = 0.012
+block_pose = {
+"arm_l": Vector3(-18, 0, 0),
+"arm_r": Vector3(-18, 0, 0),
+"forearm_l": Vector3(12, 0, 0),
+"forearm_r": Vector3(12, 0, 0),
+"head": Vector3(6, 0, 0),
+"torso": Vector3(7, 0, 0)
+}
+block_frames = 12
+block_push = 0.035
+dash_pose = {
+"arm_l": Vector3(-45, 0, -15),
+"arm_r": Vector3(-45, 0, 15),
+"foot_l": Vector3(5, 0, 0),
+"foot_r": Vector3(-35, 0, 0),
+"forearm_l": Vector3(25, 0, 0),
+"forearm_r": Vector3(25, 0, 0),
+"head": Vector3(18, 0, 0),
+"leg_l": Vector3(50, 0, 0),
+"leg_r": Vector3(-30, 0, 0),
+"shin_l": Vector3(-75, 0, 0),
+"shin_r": Vector3(-70, 0, 0),
+"torso": Vector3(-28, 0, 0)
+}
+dash_back_pose = {
+"arm_l": Vector3(40, 0, -10),
+"arm_r": Vector3(30, 0, 12),
+"foot_r": Vector3(-10, 0, 0),
+"forearm_l": Vector3(100, 0, 0),
+"forearm_r": Vector3(115, 0, 0),
+"head": Vector3(-8, 0, 0),
+"leg_l": Vector3(25, 0, 0),
+"leg_r": Vector3(-30, 0, 0),
+"shin_l": Vector3(-20, 0, 0),
+"shin_r": Vector3(-50, 0, 0),
+"torso": Vector3(12, 0, 0)
+}
+dash_frames = 16
+dash_skid_frames = 10
+dash_drop = 0.0
+air_rise_pose = {
+"arm_l": Vector3(40, 0, -35),
+"arm_r": Vector3(-30, 0, 35),
+"foot_l": Vector3(-15, 0, 0),
+"foot_r": Vector3(-30, 0, 0),
+"forearm_l": Vector3(70, 0, 0),
+"forearm_r": Vector3(45, 0, 0),
+"head": Vector3(-8, 0, 0),
+"leg_l": Vector3(75, 0, 0),
+"leg_r": Vector3(-20, 0, 0),
+"shin_l": Vector3(-110, 0, 0),
+"shin_r": Vector3(-70, 0, 0),
+"torso": Vector3(-8, 0, 0)
+}
+air_fall_pose = {
+"arm_l": Vector3(10, 0, -25),
+"arm_r": Vector3(10, 0, 25),
+"foot_l": Vector3(-10, 0, 0),
+"foot_r": Vector3(-20, 0, 0),
+"forearm_l": Vector3(30, 0, 0),
+"forearm_r": Vector3(30, 0, 0),
+"leg_l": Vector3(25, 0, 0),
+"leg_r": Vector3(-10, 0, 0),
+"shin_l": Vector3(-30, 0, 0),
+"shin_r": Vector3(-20, 0, 0),
+"torso": Vector3(4, 0, 0)
+}
+land_frames = 12
+land_dip = 0.09
