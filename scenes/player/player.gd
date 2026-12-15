@@ -647,7 +647,7 @@ func _animate(delta: float) -> void:
 func _update_look(s: FighterState) -> void:
 	var other: Player = null
 	if is_local():
-		if lock_target != null and is_instance_valid(lock_target):
+		if is_instance_valid(lock_target) and not lock_target.is_queued_for_deletion():
 			other = lock_target
 	else:
 		other = _find_opponent()
