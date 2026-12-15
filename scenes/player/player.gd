@@ -169,6 +169,7 @@ func _simulate(f: NetCodec.InputFrame) -> FighterSim.StepResult:
 	b.dash = f.dash
 	b.barrage = f.barrage
 	b.guard = f.guard
+	b.breathe = f.breathe
 	b.sprint = f.sprint
 	b.move_dir = dir
 	b.face = f.face
@@ -235,6 +236,7 @@ func _gather_input(delta: float) -> NetCodec.InputFrame:
 		f.sprint = Input.is_action_pressed(&"sprint")
 		f.barrage = Input.is_action_pressed(&"barrage")
 		f.guard = Input.is_action_pressed(&"guard")
+		f.breathe = Input.is_action_pressed(&"breathe")
 		if Input.is_action_just_pressed(&"jump"):
 			_jump_buffer = movement.input_buffer_time
 		if Input.is_action_just_pressed(&"light_attack"):
@@ -287,6 +289,7 @@ func _bot_input(f: NetCodec.InputFrame) -> void:
 	else:
 		f.move = Vector2(-toward.y, toward.x) * (0.3 if (t / 120) % 2 == 0 else -0.3)
 	var beat: int = (t + peer_id * 37) % 240
+	var cycle: int = (t + peer_id * 37) / 240
 	if beat == 10 or beat == 22 or beat == 34:
 		_light_buffer = movement.input_buffer_time
 	elif beat == 80:
@@ -294,7 +297,16 @@ func _bot_input(f: NetCodec.InputFrame) -> void:
 	elif beat == 200:
 		_dash_buffer = movement.input_buffer_time
 	f.guard = beat >= 120 and beat < 150
-	f.barrage = beat >= 160 and beat < 190 and (t / 240) % 2 == 1
+	f.barrage = beat >= 160 and beat < 190 and cycle % 2 == 1
+	# Every other cycle: breathe instead of barraging, then spend the Hamon.
+	f.breathe = beat >= 150 and beat < 238 and cycle % 2 == 0
+	if f.breathe and beat < 190:
+		f.move = -toward  # back off to breathe, then step in to spend it
+	if f.breathe and beat == 236:
+		if (cycle / 2) % 2 == 0:
+			_light_buffer = movement.input_buffer_time
+		else:
+			_heavy_buffer = movement.input_buffer_time
 	if t % 150 == 0:
 		_jump_buffer = movement.input_buffer_time
 
@@ -608,6 +620,9 @@ func _start_animation(s: FighterState) -> void:
 		A.HEAVY:
 			var h: MoveData = combat.heavy
 			_animator.play_move("r", true, h.startup, h.active, h.recovery)
+		A.HAMON_STRIKE, A.HAMON_SPECIAL:
+			var hm: MoveData = FighterSim.move_of(s, combat)
+			_animator.play_move("r" if s.action == A.HAMON_SPECIAL else "l", true, hm.startup, hm.active, hm.recovery)
 		A.BARRAGE:
 			_animator.cancel_moves()
 			_animator.start_barrage()

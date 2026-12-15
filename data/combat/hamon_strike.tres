@@ -1,0 +1,22 @@
+[gd_resource type="Resource" script_class="MoveData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/combat/move_data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+startup = 10
+active = 3
+recovery = 20
+damage = 15
+stamina_cost = 10.0
+tracking_frames = 6
+chip = 0.5
+hitstun = 26
+blockstun = 14
+knockback = 6.0
+knockback_up = 1.5
+reach = 0.6
+radius = 0.8
+lunge = 0.8
+move_speed_scale = 0.1
+hitstop = 0.1

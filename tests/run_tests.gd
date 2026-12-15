@@ -22,6 +22,7 @@ func _initialize() -> void:
 	_test_updater_helpers()
 	_test_fight_sim()
 	_test_foot_planting()
+	_test_hamon()
 	_test_fight_state_packing()
 	_test_hit_geometry()
 	_test_model_ids()
@@ -45,12 +46,14 @@ func _test_input_roundtrip() -> void:
 	f.sprint = false
 	f.heavy = true
 	f.guard = true
+	f.breathe = true
 	f.face = -2.0
 	var back: Codec.InputFrame = Codec.unpack_input(Codec.pack_input(f))
 	_check(back != null, "roundtrip returns a frame")
 	_check(back.seq == 42 and back.jump and not back.sprint, "roundtrip keeps seq and flags")
 	_check(back.move.is_equal_approx(f.move) and is_equal_approx(back.yaw, 1.25), "roundtrip keeps move and yaw")
 	_check(back.heavy and back.guard and not back.light and not back.dash and not back.barrage, "roundtrip keeps fight buttons")
+	_check(back.breathe, "roundtrip keeps breathe")
 	_check(is_equal_approx(back.face, -2.0), "roundtrip keeps facing")
 
 
@@ -339,11 +342,15 @@ func _test_fight_state_packing() -> void:
 	s.serial = 77
 	s.hp = 42
 	s.dash_yaw = 1.5
+	s.hamon = 4321
+	s.breath_cd = 17
 	var back: FighterState = FighterState.unpack(s.pack())
 	_check(back != null and back.same_as(s) and back.hp == 42, "fight state survives packing")
 	_check(FighterState.unpack([1, 2, 3]) == null, "fight state rejects the wrong size")
-	_check(FighterState.unpack([99, 0, 0, 0, 0, 0, 0, 0, 0, 0.0]) == null, "fight state rejects an unknown action")
-	_check(FighterState.unpack([0, 0, 0, 0, 0, 0, 0, 0, 0, NAN]) == null, "fight state rejects NaN")
+	_check(back != null and back.hamon == 4321 and back.breath_cd == 17, "packing keeps Hamon")
+	_check(FighterState.unpack([99, 0, 0, 0, 0, 0, 0, 0, 0, 0.0, 0, 0]) == null, "fight state rejects an unknown action")
+	_check(FighterState.unpack([0, 0, 0, 0, 0, 0, 0, 0, 0, NAN, 0, 0]) == null, "fight state rejects NaN")
+	_check(FighterState.unpack([0, 0, 0, 0, 0, 0, 0, 0, 0, 0.0, 1.5, 0]) == null, "fight state rejects a non-integer Hamon")
 	var other: FighterState = s.copy()
 	other.hp = 1
 	_check(other.same_as(s), "same_as ignores health (host-only)")
@@ -424,3 +431,66 @@ func _test_foot_planting() -> void:
 		_check(count > 0 and bias < 0.1, "at %.1f m/s the planted foot doesn't slide (%.0f%% of speed)" % [v, bias * 100.0])
 	a.free()
 	top.free()
+
+
+func _test_hamon() -> void:
+	var A := FighterState.Action
+	var tick: float = 1.0 / Engine.physics_ticks_per_second
+	var s := FighterState.new()
+	var breathe := _buttons()
+	breathe.breathe = true
+	var r: FighterSim.StepResult = FighterSim.step(s, breathe, Combat)
+	_check(s.action == A.BREATHE and is_equal_approx(r.speed_scale, Combat.breathe_move_scale) and not r.can_jump, "holding breathe breathes and slows you")
+	_run(s, breathe, Engine.physics_ticks_per_second - 1)
+	var per_second: float = s.hamon / float(FighterState.HAMON_SCALE)
+	_check(absf(per_second - Combat.hamon_charge_per_second) < 1.0, "breathing charges about %.0f Hamon a second (got %.1f)" % [Combat.hamon_charge_per_second, per_second])
+
+	# Holding too long runs you out of breath.
+	var held: int = Engine.physics_ticks_per_second
+	while s.action == A.BREATHE and held < 1000:
+		FighterSim.step(s, breathe, Combat)
+		held += 1
+	_check(held == Combat.breath_max_frames + 1 and s.breath_cd > 0, "breathing too long runs out of breath (after %d frames)" % held)
+	_check(s.hamon == CombatTuning.hamon_units(Combat.max_hamon), "the meter tops out at max_hamon")
+	FighterSim.step(s, breathe, Combat)
+	_check(s.action != A.BREATHE, "winded: can't breathe again right away")
+	_run(s, breathe, Combat.winded_frames - 1)
+	_check(s.action == A.BREATHE, "and can once winded_frames pass")
+
+	# Spend it: breathe + heavy = special (needs the most), breathe + light = strike.
+	var special := _buttons()
+	special.breathe = true
+	special.heavy = true
+	r = FighterSim.step(s, special, Combat)
+	_check(s.action == A.HAMON_SPECIAL and r.used_heavy, "breathe + heavy with a full meter throws the Hamon special")
+	_check(s.hamon < CombatTuning.hamon_units(Combat.max_hamon - Combat.hamon_special_cost + 1.0), "the special spends its cost")
+	s = FighterState.new()
+	s.hamon = CombatTuning.hamon_units(Combat.hamon_strike_cost + 1.0)
+	var strike := _buttons()
+	strike.breathe = true
+	strike.light = true
+	r = FighterSim.step(s, strike, Combat)
+	_check(s.action == A.HAMON_STRIKE and r.used_light and s.hamon < CombatTuning.hamon_units(1.0), "breathe + light spends the meter on the Hamon strike")
+	s = FighterState.new()
+	s.hamon = CombatTuning.hamon_units(Combat.hamon_strike_cost - 1.0)
+	FighterSim.step(s, strike, Combat)
+	_check(s.action == A.JAB, "without enough Hamon, breathe + light is a plain jab")
+	var hits: int = 0
+	s = FighterState.new()
+	s.hamon = CombatTuning.hamon_units(Combat.hamon_strike_cost + 1.0)
+	FighterSim.step(s, strike, Combat)
+	hits = _run(s, _buttons(), Combat.hamon_strike.total_frames())
+	_check(hits == 1 and s.action == A.NONE, "the Hamon strike hits once and ends")
+
+	# A hit cuts breathing off; the meter fades when you stop.
+	s = FighterState.new()
+	_run(s, breathe, 30)
+	var out: Dictionary = FighterSim.apply_hit(s, Combat.jabs[0], true, Combat)
+	_check(out["result"] == FighterSim.HitResult.HIT and s.action == A.HITSTUN, "getting hit stops breathing")
+	var before: int = s.hamon
+	_run(s, _buttons(), Engine.physics_ticks_per_second)
+	var faded: float = (before - s.hamon) / float(FighterState.HAMON_SCALE)
+	_check(absf(faded - Combat.hamon_fade_per_second) < 0.01, "Hamon fades %.0f a second when not breathing (got %.2f)" % [Combat.hamon_fade_per_second, faded])
+	FighterSim.reset(s, Combat)
+	_check(s.hamon == 0, "a new round empties the meter")
+	_check(Combat.hamon_special.guard_break and Combat.hamon_strike.chip > 0.0, "the special breaks guard; the strike chips through it")

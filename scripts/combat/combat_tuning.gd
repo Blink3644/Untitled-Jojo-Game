@@ -71,6 +71,25 @@ extends Resource
 ## Seconds between a knockout and the next round.
 @export var round_reset_delay: float = 3.0
 
+@export_group("Hamon")
+## Hold breathe to fill the Hamon meter. Breathe + light spends it on the Hamon strike,
+## breathe + heavy on the Hamon special.
+@export var max_hamon: float = 100.0
+## Points per second while breathing.
+@export var hamon_charge_per_second: float = 50.0
+## Points per second the meter fades while not breathing.
+@export var hamon_fade_per_second: float = 3.0
+## Breathing longer than this many frames runs you out of breath: it stops, and you
+## can't breathe again for winded_frames.
+@export var breath_max_frames: int = 150
+@export var winded_frames: int = 60
+## Movement speed while breathing, as a fraction of walk speed.
+@export var breathe_move_scale: float = 0.25
+@export var hamon_strike: MoveData
+@export var hamon_strike_cost: float = 35.0
+@export var hamon_special: MoveData
+@export var hamon_special_cost: float = 70.0
+
 @export_group("Netcode")
 ## Host hit checks rewind the target to where the attacker saw it: the attacker's round
 ## trip (its view was half a trip old, and its input took the other half to arrive),
@@ -79,5 +98,10 @@ extends Resource
 
 
 ## Tenths of a stamina point (FighterState.STAMINA_SCALE) for `points`.
+## Hamon points in the fighter state's units (see FighterState.HAMON_SCALE).
+static func hamon_units(points: float) -> int:
+	return roundi(points * FighterState.HAMON_SCALE)
+
+
 static func stamina_units(points: float) -> int:
 	return roundi(points * FighterState.STAMINA_SCALE)
