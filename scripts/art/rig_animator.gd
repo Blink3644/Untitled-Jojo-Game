@@ -101,6 +101,9 @@ var _block_t: float = -1.0
 var _block_heavy: bool = false
 var _dash_t: float = -1.0
 var _dash_frames: int = 0
+var _streak_done: int = 0
+## The upper body follows the stiff wind-up spring this frame.
+var _punch_stiff: bool = false
 var _smear_side: String = ""
 var _smear_left: float = 0.0
 ## Per leg ("l"/"r"): planting and stepping state (see _feet).
@@ -257,6 +260,7 @@ func _start_punch(side: String, heavy: bool, startup: int, active: int, recovery
 	_p_active = active
 	_p_recovery = recovery
 	_smear_left = 0.0
+	_streak_done = 0
 
 
 func start_barrage() -> void:
@@ -351,6 +355,7 @@ func step(dt: float) -> void:
 
 	var pose: Dictionary = _base_pose(gait)
 	var snap: bool = false
+	_punch_stiff = false
 	if _airborne:
 		_apply_air(pose)
 	if _dash_t >= 0.0:
@@ -392,6 +397,7 @@ func step(dt: float) -> void:
 	_look_head()
 	_apply_smear(frames)
 	_plant_feet(dt, gait)
+	_drop_streak()
 
 	# Fists close to fight (guard, punches, barrage, dash) and open otherwise.
 	_set_fists(_guard or _punch_side != "" or _barrage or _dash_t >= 0.0)
@@ -421,6 +427,8 @@ func _follow(pose: Dictionary, snap: bool, dt: float, gait: float) -> void:
 			vel = Vector3.ZERO
 		else:
 			var f: float = t.trail_freq if key in TRAILING else t.spring_freq
+			if _punch_stiff:
+				f = maxf(f, t.wind_spring_freq)
 			var res: Array = _spring(cur, vel, goal, f, t.spring_damping, dt)
 			cur = res[0]
 			vel = res[1]
@@ -645,9 +653,17 @@ func _base_pose(gait: float) -> Dictionary:
 		_hips_offset.y = -t.guard_drop
 	elif _stance_w > 0.0:
 		# Side-on, like a boxer: the legs blend into the stride below when walking.
+		var sw: float = smoothstep(0.0, 1.0, _stance_w)
 		for key: String in t.stance_pose:
-			pose[key] = (pose.get(key, Vector3.ZERO) as Vector3).lerp(t.stance_pose[key], _stance_w)
-		_hips_offset.y = -t.stance_drop * _stance_w
+			pose[key] = (pose.get(key, Vector3.ZERO) as Vector3).lerp(t.stance_pose[key], sw)
+		pose["torso"] = (pose["torso"] as Vector3) + Vector3(breath, 0, 0)
+		# Standing still, a light bounce on the balls of the feet keeps the stance alive
+		# (the planted legs bend to match). It fades out as the fighter moves.
+		var still: float = 1.0 - clampf(_speed / t.walk_speed, 0.0, 1.0)
+		var b: float = (0.5 - 0.5 * cos(TAU * _time * t.stance_bob_hz)) * sw * still
+		_hips_offset.y = -t.stance_drop * sw - t.stance_bob * b
+		for arm: String in ["arm_l", "arm_r"]:
+			pose[arm] = (pose[arm] as Vector3) + Vector3(t.stance_bob_arms * b, 0, 0)
 
 	# Lean into acceleration and bank into turns (both fade in with speed).
 	var moving: float = clampf(_speed / t.walk_speed, 0.0, 1.0)
@@ -773,15 +789,35 @@ func _apply_punch(pose: Dictionary) -> bool:
 	# The arm's own clock decides snapping and the stretch frame.
 	var f: float = _punch_t
 	var snap_start: float = float(maxi(_p_startup - t.snap_frames, 0))
-	snap = f >= snap_start and f < _p_startup + _p_active + t.follow_frames
+	snap = f >= snap_start and f < _p_startup + _p_active + _follow_frames()
+	_punch_stiff = f < snap_start
 	if f >= _p_startup - t.smear_frames and f < _p_startup and _smear_left <= 0.0 and _smear_side == "":
 		_smear_side = _punch_side
 		_smear_left = float(t.smear_frames)
-	# The body drives forward and down into the punch.
+	# Weight rocks back into the wind-up, then drives forward and down into the punch.
 	var wb: Vector2 = _punch_weights(_punch_t + float(t.punch_lead.get("hips", 0.0)))
 	var shift: Vector2 = t.heavy_body_shift if _punch_heavy else t.jab_body_shift
+	var wind: Vector2 = t.heavy_wind_shift if _punch_heavy else t.jab_wind_shift
 	_hips_offset += Vector3(0, -shift.y, -shift.x) * wb.y
+	_hips_offset += Vector3(0, -wind.y, wind.x) * wb.x * (1.0 - wb.y)
 	return snap
+
+
+## Motion streak: while the fist travels out (after the wind-up, up to the hit), each
+## frame leaves a ghost of the forearm where it is now; the fist moves on and the
+## ghosts trail behind it.
+func _drop_streak() -> void:
+	if _punch_side == "" or _freeze_left > 0.0:
+		return
+	var streaks: int = tuning.heavy_streak if _punch_heavy else tuning.jab_streak
+	var snap_start: float = float(maxi(_p_startup - tuning.snap_frames, 0))
+	if _streak_done < streaks and _punch_t > snap_start and _punch_t < float(_p_startup):
+		_spawn_afterimage(_punch_side)
+		_streak_done += 1
+
+
+func _follow_frames() -> int:
+	return tuning.heavy_follow_frames if _punch_heavy else tuning.follow_frames
 
 
 ## Which lead group a part is in (punch_lead keys: hips, torso, head, arm).
@@ -800,11 +836,13 @@ func _punch_weights(f: float) -> Vector2:
 	var t: RigAnimationTuning = tuning
 	var startup: float = float(_p_startup)
 	var snap_start: float = float(maxi(_p_startup - t.snap_frames, 0))
-	var hold_end: float = startup + _p_active + t.follow_frames
+	var hold_end: float = startup + _p_active + _follow_frames()
 	if f < snap_start:
-		# Anticipation: quick into the chamber, then held (the spring smooths it).
-		var wind: float = maxf(snap_start * 0.5, 1.0)
-		return Vector2(clampf(f / wind, 0.0, 1.0), 0.0)
+		# Anticipation: ease out into the wind-up, then hold it until the snap.
+		var share: float = t.heavy_wind_share if _punch_heavy else t.jab_wind_share
+		var wind: float = maxf(snap_start * share, 1.0)
+		var k: float = clampf(f / wind, 0.0, 1.0)
+		return Vector2(1.0 - (1.0 - k) * (1.0 - k), 0.0)
 	if f < startup:
 		var k: float = (f - snap_start) / maxf(startup - snap_start, 1.0)
 		return Vector2(1.0, k * k)
