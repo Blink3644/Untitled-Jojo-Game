@@ -36,6 +36,9 @@ var _tags: Dictionary = {}
 @onready var _spawn_points: Node3D = $SpawnPoints
 
 
+var _readout: TimingReadout
+
+
 func _ready() -> void:
 	if not Lobby.is_online():
 		get_tree().change_scene_to_file.call_deferred(Lobby.MENU_SCENE)
@@ -85,6 +88,23 @@ func _demo_step(menu: PauseMenu, what: String) -> void:
 		menu.open_feedback()
 	elif what == "leave":
 		menu.main_menu_pressed.emit()
+	elif what == "dummy":
+		menu.open()
+		menu.open_dummy()
+		menu.dummy_page.set_spawned(true)
+		menu.dummy_page.set_values({&"defense": 2, &"when": 1, &"offense": 1, &"movement": 0, &"health": 0, &"reaction": 2})
+	elif what.begins_with("readout"):
+		if _readout == null:
+			var layer := CanvasLayer.new()
+			layer.layer = 5
+			add_child(layer)
+			_readout = TimingReadout.new()
+			layer.add_child(_readout)
+		match what:
+			"readout_perfect": _readout.show_result("PERFECT BLOCK", true, 4, 9)
+			"readout_early": _readout.show_result("BLOCK", false, -3)
+			"readout_late": _readout.show_result("HIT", false, 2)
+			"readout_dash": _readout.show_result("PERFECT DASH", true, 2, 5)
 
 
 ## The local player picked another character in the pause menu. The host applies it and
