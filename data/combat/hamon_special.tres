@@ -20,4 +20,4 @@ reach = 0.7
 radius = 0.9
 lunge = 1.4
 move_speed_scale = 0.0
-hitstop = 0.16
+hitstop = 0.24

@@ -4,3 +4,4 @@
 
 [resource]
 script = ExtResource("1")
+impact_flash_size = 0.5

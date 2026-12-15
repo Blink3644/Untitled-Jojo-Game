@@ -192,10 +192,11 @@ func _show_hit(args: Array) -> void:
 		hit_shown.emit(int(args[0]), int(args[1]), result, 0)
 		return
 	var kind: HitFx.Kind = HitFx.Kind.BLOCK if result == FighterSim.HitResult.BLOCKED else \
-		(HitFx.Kind.HEAVY if hitstop >= 0.09 or result != FighterSim.HitResult.HIT else HitFx.Kind.LIGHT)
+		(HitFx.Kind.HEAVY if hitstop >= HitFx.tuning().heavy_hitstop or result != FighterSim.HitResult.HIT else HitFx.Kind.LIGHT)
 	# A local attacker already showed its own impact the moment it swung (Player._predict_impact).
 	if not predicted:
-		HitFx.impact(self, contact_point(attacker, target), kind)
+		var dir: Vector3 = target.global_position - attacker.global_position if attacker != null else Vector3.ZERO
+		HitFx.impact(self, contact_point(attacker, target), kind, dir)
 		if attacker != null:
 			if result != FighterSim.HitResult.BLOCKED:
 				attacker.show_hamon_impact(contact_point(attacker, target))

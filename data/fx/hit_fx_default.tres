@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="HitFxTuning" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/fx/hit_fx_tuning.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+heavy_hitstop = 0.13
+core_size = 0.16
+core_size_heavy = 0.26
+core_time = 0.07
+sparks = 8
+sparks_heavy = 14
+spark_spread = 35.0
+spark_speed = 5.0
+spark_speed_heavy = 8.0
+spark_life = 0.18
+spark_length = 0.16
+tint_alpha = 0.45
+tint_time = 0.05
+shake = 0.035
+hold_position = true

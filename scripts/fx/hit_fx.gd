@@ -1,6 +1,6 @@
 class_name HitFx
 extends RefCounted
-## Hit impact effects: a bright flash and a burst of sparks where the blow lands, and a
+## Hit impact effects: a small spark burst where the blow lands, thrown along it, and a
 ## punch sound. Sounds come from assets/audio/ when Elijah adds them (hit_light.wav,
 ## hit_heavy.wav, block.wav); until then a placeholder thump is made in code.
 
@@ -16,40 +16,56 @@ const MIX_RATE: int = 22050
 static var _sounds: Dictionary = {}
 
 
-## Flash, sparks and sound at `pos`, parented to `parent` (the arena).
-static func impact(parent: Node3D, pos: Vector3, kind: Kind) -> void:
+const TUNING_PATH: String = "res://data/fx/hit_fx_default.tres"
+static var _tuning: HitFxTuning = null
+
+
+static func tuning() -> HitFxTuning:
+	if _tuning == null:
+		_tuning = load(TUNING_PATH) as HitFxTuning
+		if _tuning == null:
+			_tuning = HitFxTuning.new()
+	return _tuning
+
+
+## A small spark and sound at `pos`, parented to `parent` (the arena). `dir` is the way
+## the blow travels (attacker to target); sparks fly out along it, past the victim.
+## Nothing here covers the fighters: the core is small and depth tested.
+static func impact(parent: Node3D, pos: Vector3, kind: Kind, dir: Vector3 = Vector3.ZERO) -> void:
 	if parent == null or not parent.is_inside_tree():
 		return
+	var t: HitFxTuning = tuning()
 	var heavy: bool = kind == Kind.HEAVY
 	var color: Color = Color(0.55, 0.8, 1.0) if kind == Kind.BLOCK else Color(1.0, 0.92, 0.6)
-	# The flash: an unshaded ball that pops out and fades in a few frames.
-	var flash := MeshInstance3D.new()
+	# The core: a small unshaded ball that pops and fades in a few frames.
+	var core := MeshInstance3D.new()
 	var ball := SphereMesh.new()
 	ball.radius = 0.5
 	ball.height = 1.0
-	ball.radial_segments = 12
-	ball.rings = 6
+	ball.radial_segments = 10
+	ball.rings = 5
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.no_depth_test = true
-	mat.albedo_color = Color(1, 1, 1, 0.95)
+	mat.albedo_color = Color(1, 1, 1, 0.9)
 	ball.material = mat
-	flash.mesh = ball
-	flash.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	flash.position = pos
-	flash.scale = Vector3.ONE * 0.15
-	parent.add_child(flash)
-	var size: float = 0.9 if heavy else 0.55
-	var tween := flash.create_tween()
+	core.mesh = ball
+	core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	core.position = pos
+	core.scale = Vector3.ONE * 0.05
+	parent.add_child(core)
+	var size: float = t.core_size_heavy if heavy else t.core_size
+	var tween := core.create_tween()
 	tween.set_parallel()
-	tween.tween_property(flash, "scale", Vector3.ONE * size, 0.09).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
-	tween.tween_property(mat, "albedo_color", Color(color.r, color.g, color.b, 0.0), 0.14)
-	tween.chain().tween_callback(flash.queue_free)
-	# Sparks flying out.
+	tween.tween_property(core, "scale", Vector3.ONE * size, t.core_time * 0.5).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+	tween.tween_property(mat, "albedo_color", Color(color.r, color.g, color.b, 0.0), t.core_time)
+	tween.chain().tween_callback(core.queue_free)
+	# Sparks thrown out along the blow.
+	var flat := Vector3(dir.x, 0.0, dir.z)
+	var forward: Vector3 = flat.normalized() if flat.length_squared() > 0.0001 else Vector3.UP
 	var sparks := CPUParticles3D.new()
 	var spark_mesh := BoxMesh.new()
-	spark_mesh.size = Vector3(0.04, 0.04, 0.22)
+	spark_mesh.size = Vector3(0.025, 0.025, t.spark_length)
 	var spark_mat := StandardMaterial3D.new()
 	spark_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	spark_mat.albedo_color = color
@@ -57,13 +73,13 @@ static func impact(parent: Node3D, pos: Vector3, kind: Kind) -> void:
 	sparks.mesh = spark_mesh
 	sparks.one_shot = true
 	sparks.explosiveness = 1.0
-	sparks.amount = 16 if heavy else 9
-	sparks.lifetime = 0.25
-	sparks.direction = Vector3.UP
-	sparks.spread = 180.0
+	sparks.amount = t.sparks_heavy if heavy else t.sparks
+	sparks.lifetime = t.spark_life
+	sparks.direction = (forward + Vector3.UP * 0.25).normalized()
+	sparks.spread = t.spark_spread
 	sparks.gravity = Vector3(0, -6, 0)
-	sparks.initial_velocity_min = 4.0
-	sparks.initial_velocity_max = 9.0 if heavy else 6.0
+	sparks.initial_velocity_min = (t.spark_speed_heavy if heavy else t.spark_speed) * 0.5
+	sparks.initial_velocity_max = t.spark_speed_heavy if heavy else t.spark_speed
 	sparks.particle_flag_align_y = true
 	sparks.position = pos
 	parent.add_child(sparks)
