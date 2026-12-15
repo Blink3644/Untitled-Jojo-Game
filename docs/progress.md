@@ -18,7 +18,7 @@
 - Characters: the menu lists every model (character pack, `user://characters/`, built-in) by display name; `Lobby.characters` sends each pick to everyone (`--character=ID` on the command line). `CharacterModel` looks in the character pack next to the exe first. Exports now include `assets/characters/*` (they were left out before, so builds showed capsules).
 - All fight numbers: `data/combat/combat_tuning.tres` and one file per move in `data/combat/`.
 - Attacks step in: each move has a `lunge` (jabs 0.5 m, third jab 0.7 m, heavy 0.9 m) that carries you forward over its startup and stops at the other fighter's body, so the fist lands on them instead of in the air. Reach and radius were shortened to match, so the range from where you start the swing is about what it was (jab 2.3 m, heavy 2.8 m), but the gap at the moment of impact is much smaller.
-- Hamon (M1): hold breathe (C / left trigger) to fill a Hamon meter (50 a second, slow walk, no jumping). A hit cuts it off, and holding past 2.5 s runs you out of breath (1 s before you can breathe again). The meter fades slowly when you stop. Breathe + jab spends 35 on a Hamon strike (15 damage, chips through guard); breathe + heavy spends 70 on the Hamon special (30 damage, breaks guard, big step in). Numbers in `data/combat/combat_tuning.tres` (Hamon group), `hamon_strike.tres`, `hamon_special.tres`. The HUD meter waits for Elijah's OK on `hamon_meter_mockup.png`; until then the meter is invisible.
+- Hamon (M1): hold breathe (C / left trigger) to fill a Hamon meter (50 a second, slow walk, no jumping). A hit cuts it off, and holding past 2.5 s runs you out of breath (1 s before you can breathe again). The meter fades slowly when you stop. Breathe + jab spends 35 on a Hamon strike (15 damage, chips through guard); breathe + heavy spends 70 on the Hamon special (30 damage, breaks guard, big step in). Numbers in `data/combat/combat_tuning.tres` (Hamon group), `hamon_strike.tres`, `hamon_special.tres`. No HUD meter (Elijah: show it as an effect). `HamonFx` (scripts/fx/) draws it on the body: crackle over the skin and ripples at the feet while breathing, burning fists with gold light at 35, crackle up the arms and embers at 70, a trail on Hamon swings and on the hit a flash, light burst, heat-haze shockwave, ripples across the target and current that keeps crawling. The special also flashes the 3-tone impact frame. Look "Mix" (smooth bolts and ripples, cube sparks and debris) is the default; Smooth and Voxel are in `data/fx/hamon_fx_default.tres`. The arena's environment now has glow on (the effect needs it). Clip tool: `tools/hamon_fx_clip.gd`.
 - Feet stay planted: `RigAnimator` measures each model's legs and sets the walk/run cycle speed so the planted foot moves back exactly as fast as the body moves forward (before: a fixed formula). Past `max_cadence` the thigh swing widens instead. Legs and hip bob follow their keys tightly while moving. Measured on Dio: average foot slide went from 28-63% of move speed to under 1%; the remaining 8-20% wobble comes from the shape of the leg keys and would need IK to remove.
 
 ## How to run
@@ -33,7 +33,7 @@
 
 ## Next
 - Playtest the fight test with two machines and tune feel from `data/combat/`.
-- Hamon meter on the HUD (mockup waiting for Elijah's OK), then Hamon spark colour and a breathing pose.
+- Elijah to try the Hamon effect in game; then a breathing pose.
 - Soft push-apart if fighters overlapping looks wrong.
 
 ## Known bugs

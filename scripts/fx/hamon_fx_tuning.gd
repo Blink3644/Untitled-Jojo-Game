@@ -2,9 +2,10 @@ class_name HamonFxTuning
 extends Resource
 ## Look of the Hamon effect (HamonFx). Sizes in metres, times in seconds.
 
-## SMOOTH: soft ribbons and glows. VOXEL: bolts, sparks, ripples and debris made of
-## small glowing cubes on one grid, to match the voxel characters.
-@export_enum("Smooth", "Voxel") var style: int = 0
+## Smooth: soft ribbons and glows. Voxel: bolts, sparks, ripples and debris made of
+## small glowing cubes on one grid, to match the voxel characters. Mix: smooth bolts
+## and ripples with cube sparks and debris (Elijah's pick, 2026-12-15).
+@export_enum("Smooth", "Voxel", "Mix") var style: int = 2
 ## How far past white the glowing parts go, so they bloom (needs glow in the
 ## WorldEnvironment). Voxel cubes are opaque, so they need less.
 @export var glow_energy: float = 1.3

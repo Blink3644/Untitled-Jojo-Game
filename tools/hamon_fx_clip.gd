@@ -1,7 +1,7 @@
 extends SceneTree
 ## Records the Hamon VFX mockup clip. Needs the josuke and dio models from a character pack.
 ## godot --resolution 1280x720 --fixed-fps 30 --write-movie out/clip.avi \
-##   --script res://tools/hamon_fx_clip.gd [-- --style=voxel]
+##   --script res://tools/hamon_fx_clip.gd [-- --style=smooth|voxel|mix]
 ## (Cloud: xvfb-run with --rendering-method gl_compatibility.)
 var frame: int = 0
 var hero_pivot: Node3D
@@ -68,10 +68,11 @@ func _initialize() -> void:
 	ha = RigAnimator.new()
 	hero.add_child(ha)
 	fx = HamonFx.new()
-	# --style=voxel (after --) records the voxel look.
-	if OS.get_cmdline_user_args().has("--style=voxel"):
-		fx.tuning = fx.tuning.duplicate()
-		fx.tuning.style = HamonFx.Style.VOXEL
+	# --style=smooth|voxel|mix (after --) picks the look; default is the tuning's.
+	for style: String in ["smooth", "voxel", "mix"]:
+		if OS.get_cmdline_user_args().has("--style=" + style):
+			fx.tuning = fx.tuning.duplicate()
+			fx.tuning.style = ["smooth", "voxel", "mix"].find(style)
 	hero_pivot.add_child(fx)
 
 	var tp := Node3D.new()

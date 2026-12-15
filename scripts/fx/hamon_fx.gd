@@ -14,9 +14,10 @@ extends Node3D
 ## - Strikes: a trail behind the fist; on the hit a flash, a light burst, a heat-haze
 ##   shockwave, a train of ripples across the target and current that keeps crawling.
 ##
-## Two looks (tuning.style): SMOOTH (soft ribbons and glows) and VOXEL (bolts, sparks,
-## ripples and debris built from small glowing cubes). Both are bright enough to bloom,
-## so the scene's WorldEnvironment needs glow on.
+## Three looks (tuning.style): SMOOTH (soft ribbons and glows), VOXEL (bolts, sparks,
+## ripples and debris built from small glowing cubes) and MIX (smooth bolts and
+## ripples, cube sparks and debris; Elijah's pick, the default). All are bright enough
+## to bloom, so the scene's WorldEnvironment needs glow on.
 ##
 ## Every number is in `tuning` (data/fx/hamon_fx_default.tres). Purely visual: it reads
 ## the fight state, never changes it.
@@ -56,7 +57,7 @@ void fragment() {
 }
 """
 
-enum Style { SMOOTH, VOXEL }
+enum Style { SMOOTH, VOXEL, MIX }
 
 @export var tuning: HamonFxTuning
 
@@ -119,8 +120,14 @@ func _ready() -> void:
 	_make_layers()
 
 
+## Bolts, ripples and trail as cubes (VOXEL only).
 func _voxel() -> bool:
 	return tuning.style == Style.VOXEL
+
+
+## Sparks, embers, motes and hit debris as cubes (VOXEL and MIX).
+func _cube_bits() -> bool:
+	return tuning.style != Style.SMOOTH
 
 
 ## The RigAnimator's part dictionary (part key -> Node3D).
@@ -766,7 +773,7 @@ func _make_sparks(amount: int, lifetime: float, speed: float, radius: float) -> 
 	curve.add_point(Vector2(1, 0))
 	p.scale_amount_curve = curve
 	p.color_ramp = _ramp([Color(GOLD_PALE, 1.0), Color(GOLD, 1.0), Color(ORANGE, 0.0)], [0.0, 0.35, 1.0])
-	if _voxel():
+	if _cube_bits():
 		# Debris: cubes that keep the grid's orientation and fall.
 		p.gravity = Vector3(0, -6.0, 0)
 		p.damping_min = 1.0
@@ -785,7 +792,7 @@ func _make_sparks(amount: int, lifetime: float, speed: float, radius: float) -> 
 
 ## A soft quad for particles, or a cube in the voxel look (cube = true).
 func _particle_mesh(size: float, tex: Texture2D, cube: bool) -> Mesh:
-	if cube or _voxel():
+	if cube or _cube_bits():
 		var b := BoxMesh.new()
 		b.size = Vector3.ONE * size * 0.6
 		b.material = _cube_material()
