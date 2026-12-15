@@ -61,6 +61,9 @@ func _ready() -> void:
 		_start_watcher(args["crash-watch"].to_int())
 		return
 	if args.has("crash-popup"):
+		# Set now, not in the deferred call: the main menu's _ready checks it before then,
+		# and would otherwise run the updater and restart over the popup.
+		helper_mode = "popup"
 		_show_crash_popup.call_deferred()
 		return
 	set_process(false)
