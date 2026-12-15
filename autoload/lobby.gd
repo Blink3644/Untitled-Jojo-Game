@@ -34,6 +34,8 @@ var net_debug: bool = false
 var last_message: String = ""
 ## Command-line --host / --join only fire once, not every time the menu reopens.
 var auto_start_pending: bool = true
+## Dev: --record-side films the duel from the side (CameraRig.film_side).
+var film_side: bool = false
 
 var _outbox: Array[Dictionary] = []
 var _ping_elapsed: float = 0.0
@@ -56,6 +58,7 @@ func _ready() -> void:
 		var n: int = clampi(args["slowmo"].to_int(), 1, 8)
 		Engine.time_scale = 1.0 / n
 		Engine.physics_ticks_per_second = FighterSim.TICK_RATE / n
+	film_side = args.has("record-side")
 	if args.has("record"):
 		var rec := FrameRecorder.new()
 		rec.out_dir = args["record"]

@@ -10,6 +10,9 @@ var pitch: float = 0.0
 ## While set, the camera swings to look past the player at this target, and the mouse
 ## only tilts it.
 var lock_target: Node3D = null
+## Dev (--record-side): films the duel from the side so both fighters stay in view, for
+## review videos. Only while locked on.
+var film_side: bool = false
 
 var _shake: float = 0.0
 var _side: float = 0.0
@@ -65,10 +68,14 @@ func _process(delta: float) -> void:
 	pitch = clampf(pitch, deg_to_rad(tuning.pitch_min_deg), deg_to_rad(tuning.pitch_max_deg))
 	global_position = _target.global_position + Vector3.UP * tuning.height
 	rotation = Vector3(pitch, yaw, 0.0)
+	if film_side and lock_target != null:
+		var mid: Vector3 = (_target.global_position + lock_target.global_position) * 0.5
+		global_position = mid + Vector3.UP * (tuning.height - 0.3)
+		rotation = Vector3(deg_to_rad(-8.0), yaw + PI * 0.5, 0.0)
 	# Shake: a quick random nudge that dies away.
 	_shake = maxf(0.0, _shake - delta * tuning.shake_decay)
 	# Locked on, the camera slides right so your own body doesn't hide the opponent.
-	var side_goal: float = tuning.lock_side_offset if lock_target != null else 0.0
+	var side_goal: float = tuning.lock_side_offset if lock_target != null and not film_side else 0.0
 	_side = lerpf(_side, side_goal, 1.0 - exp(-6.0 * delta))
 	_camera.h_offset = _side + randf_range(-1.0, 1.0) * _shake * 0.25
 	_camera.v_offset = randf_range(-1.0, 1.0) * _shake * 0.25

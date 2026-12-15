@@ -133,6 +133,7 @@ func _ready() -> void:
 	_name_label.visible = not is_local()
 	if is_local():
 		_camera_rig.activate(_visual, self)
+		_camera_rig.film_side = Lobby.film_side
 		_camera_rig.yaw = spawn_face
 	else:
 		_camera_rig.queue_free()
