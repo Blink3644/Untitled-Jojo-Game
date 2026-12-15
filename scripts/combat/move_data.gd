@@ -32,6 +32,9 @@ extends Resource
 @export var reach: float = 1.0
 ## Radius of the hit check around that point, in metres.
 @export var radius: float = 0.9
+## Step forward over the startup frames, in metres, so the swing closes the gap and the
+## fist visibly lands. Stops at the other fighter's body (personal space).
+@export var lunge: float = 0.0
 ## Movement speed while doing the move, as a fraction of walk speed.
 @export var move_speed_scale: float = 0.2
 ## Seconds the hit freezes both fighters' animations (hitstop).

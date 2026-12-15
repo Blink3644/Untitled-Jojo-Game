@@ -21,6 +21,7 @@ func _initialize() -> void:
 	_test_crash_reporter()
 	_test_updater_helpers()
 	_test_fight_sim()
+	_test_foot_planting()
 	_test_fight_state_packing()
 	_test_hit_geometry()
 	_test_model_ids()
@@ -185,6 +186,18 @@ func _test_fight_sim() -> void:
 	_check(s.action == FighterState.Action.JAB, "the jab lasts startup + active + recovery frames")
 	FighterSim.step(s, idle, Combat)
 	_check(s.action == FighterState.Action.NONE, "the jab ends after its frames")
+
+	# Lunge: the jab steps forward over its startup, by its lunge distance, then stops.
+	s = FighterState.new()
+	var stepped: float = 0.0
+	r = FighterSim.step(s, press, Combat)
+	var lunge_ticks: int = 0
+	while r.hit_move == null and lunge_ticks < 60:
+		stepped += r.lunge_speed / Engine.physics_ticks_per_second
+		lunge_ticks += 1
+		r = FighterSim.step(s, idle, Combat)
+	_check(jab.lunge > 0.0 and absf(stepped - jab.lunge) < 0.001, "a jab steps in by its lunge distance before the hit (%.3f m)" % stepped)
+	_check(r.lunge_speed == 0.0, "the step stops when the hit comes out")
 
 	# Chain: a press inside the cancel window starts the next jab.
 	s = FighterState.new()
@@ -356,3 +369,58 @@ func _test_model_ids() -> void:
 	_check(Codec.sanitize_model_id("../secret") == "", "model ids can't climb folders")
 	_check(Codec.sanitize_model_id("a b") == "", "or hold spaces")
 	_check(CharacterModel.display_name_of("no_such_model") == "No Such Model", "a model with no sidecar shows its id in words")
+
+
+## A synthetic leg rig: at walk and run speeds the planted foot should, on average,
+## stay put on the ground while the body moves (no sliding).
+func _test_foot_planting() -> void:
+	var top := Node3D.new()
+	var rig: Dictionary = {}
+	var hips := Node3D.new()
+	hips.position = Vector3(0.0, 1.0, 0.0)
+	top.add_child(hips)
+	rig["hips"] = hips
+	for side: String in ["l", "r"]:
+		var leg := Node3D.new()
+		leg.position = Vector3(0.1 if side == "l" else -0.1, -0.05, 0.0)
+		hips.add_child(leg)
+		var shin := Node3D.new()
+		shin.position = Vector3(0.0, -0.45, 0.0)
+		leg.add_child(shin)
+		var foot := Node3D.new()
+		foot.position = Vector3(0.0, -0.45, 0.0)
+		shin.add_child(foot)
+		rig["leg_" + side] = leg
+		rig["shin_" + side] = shin
+		rig["foot_" + side] = foot
+	var a := RigAnimator.new()
+	a.set_process(false)
+	a.setup(rig)
+	_check(a.stride_walk > 0.0 and a.stride_run > a.stride_walk, "the animator measures the legs' stride (walk %.2f m, run %.2f m)" % [a.stride_walk, a.stride_run])
+	var dt: float = 1.0 / 60.0
+	for v: float in [a.tuning.walk_speed, a.tuning.run_speed]:
+		a.set_move_speed(v)
+		for i: int in 120:
+			a.step(dt)
+		var ys: Array[float] = []
+		var zs: Array[float] = []
+		for i: int in 240:
+			a.step(dt)
+			var t: Transform3D = Transform3D.IDENTITY
+			var n: Node3D = rig["foot_l"]
+			while n != null and n != top:
+				t = n.transform * t
+				n = n.get_parent() as Node3D
+			ys.append(t.origin.y)
+			zs.append(t.origin.z - v * dt * i)
+		var low: float = ys.min()
+		var drift: float = 0.0
+		var count: int = 0
+		for i: int in range(1, ys.size() - 1):
+			if ys[i] <= low + 0.02:
+				drift += (zs[i + 1] - zs[i - 1]) / (2.0 * dt)
+				count += 1
+		var bias: float = absf(drift / maxi(count, 1)) / v
+		_check(count > 0 and bias < 0.1, "at %.1f m/s the planted foot doesn't slide (%.0f%% of speed)" % [v, bias * 100.0])
+	a.free()
+	top.free()

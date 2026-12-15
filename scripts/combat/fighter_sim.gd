@@ -23,6 +23,8 @@ class StepResult:
 	## Set while dashing: the body moves at this horizontal velocity.
 	var dashing: bool = false
 	var dash_velocity: Vector3 = Vector3.ZERO
+	## Set during an attack's startup: the body steps forward (facing) at this speed, m/s.
+	var lunge_speed: float = 0.0
 	## The move whose hit is checked this tick, or null.
 	var hit_move: MoveData = null
 	## Buffered presses this tick used up (the client clears its buffers for these).
@@ -136,6 +138,8 @@ static func step(s: FighterState, b: FighterSim.Buttons, t: CombatTuning) -> Ste
 			r.can_sprint = false
 			r.can_jump = false
 			r.can_turn = s.frame < m.tracking_frames
+			if m.lunge > 0.0 and m.startup > 0 and s.frame < m.startup:
+				r.lunge_speed = m.lunge * Engine.physics_ticks_per_second / m.startup
 			if m.hits_on_frame(s.frame):
 				r.hit_move = m
 				if s.action == A.BARRAGE:

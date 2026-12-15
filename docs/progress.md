@@ -17,6 +17,8 @@
 - Players animate with `RigAnimator` driven by fight state (punch timing matches each move's frame data). Fighters stop at each other's body (`personal_space`) but never push.
 - Characters: the menu lists every model (character pack, `user://characters/`, built-in) by display name; `Lobby.characters` sends each pick to everyone (`--character=ID` on the command line). `CharacterModel` looks in the character pack next to the exe first. Exports now include `assets/characters/*` (they were left out before, so builds showed capsules).
 - All fight numbers: `data/combat/combat_tuning.tres` and one file per move in `data/combat/`.
+- Attacks step in: each move has a `lunge` (jabs 0.5 m, third jab 0.7 m, heavy 0.9 m) that carries you forward over its startup and stops at the other fighter's body, so the fist lands on them instead of in the air. Reach and radius were shortened to match, so the range from where you start the swing is about what it was (jab 2.3 m, heavy 2.8 m), but the gap at the moment of impact is much smaller.
+- Feet stay planted: `RigAnimator` measures each model's legs and sets the walk/run cycle speed so the planted foot moves back exactly as fast as the body moves forward (before: a fixed formula). Past `max_cadence` the thigh swing widens instead. Legs and hip bob follow their keys tightly while moving. Measured on Dio: average foot slide went from 28-63% of move speed to under 1%; the remaining 8-20% wobble comes from the shape of the leg keys and would need IK to remove.
 
 ## How to run
 - Friends: unzip a playtest build and run `StandGame.exe` (see `docs/playtest-builds.md`).
@@ -34,4 +36,5 @@
 - Soft push-apart if fighters overlapping looks wrong.
 
 ## Known bugs
-- None known. Not yet tested on two real machines or with a controller.
+- Not yet tested on two real machines or with a controller.
+- Lunging into someone at 200 ms gives small (0.1-0.24 m, smoothed) corrections, because the client sees the other fighter slightly in the past and stops its step at a different spot. Same kind as walking into them.

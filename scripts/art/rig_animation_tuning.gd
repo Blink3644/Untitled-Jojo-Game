@@ -14,15 +14,23 @@ extends Resource
 @export var smooth_rate: float = 0.0
 ## Slower rate for the head and hands, so they trail the body a little.
 @export var trail_rate: float = 0.0
+## Faster rate for the legs, so smoothing doesn't shrink the stride and slide the feet.
+@export var leg_rate: float = 0.0
 
 @export_group("Locomotion")
 ## Speed (m/s) of a full walk; slower speeds shrink the stride toward a stand.
 @export var walk_speed: float = 0.0
 ## Speed (m/s) where the gait is fully a run.
 @export var run_speed: float = 0.0
-## Cycles per second = cadence * speed ^ cadence_exponent (Veloren: exponent 0.65).
+## Fallback for rigs without legs: cycles per second = cadence * speed ^ cadence_exponent
+## (Veloren: exponent 0.65). Rigs with legs get the cycle speed from their leg length.
 @export var cadence: float = 0.0
 @export var cadence_exponent: float = 0.0
+## Fastest locomotion cycle (cycles per second, two steps each). Below it the cycle speed
+## comes from the legs so feet stay planted; above it the stride grows instead.
+@export var max_cadence: float = 0.0
+## Largest leg-swing growth when sprinting past max_cadence (1 = keyed size).
+@export var max_stride_boost: float = 1.0
 ## Leg keys, eight per cycle (u = 0, 1/8 ... 7/8), u = 0 is this leg's contact.
 ## Thigh pitch (+ forward), knee (- bent), foot (- toe down).
 @export var walk_thigh: PackedFloat32Array

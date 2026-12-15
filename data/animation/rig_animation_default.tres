@@ -6,10 +6,13 @@
 script = ExtResource("1")
 smooth_rate = 15.0
 trail_rate = 9.0
+leg_rate = 60.0
 walk_speed = 1.6
 run_speed = 5.0
 cadence = 0.7
 cadence_exponent = 0.65
+max_cadence = 3.4
+max_stride_boost = 1.4
 walk_thigh = PackedFloat32Array(30, 22, 8, -6, -15, -5, 15, 28)
 walk_knee = PackedFloat32Array(-5, -15, -8, -5, -20, -50, -60, -25)
 walk_foot = PackedFloat32Array(10, 0, 0, -5, -18, -10, 5, 10)

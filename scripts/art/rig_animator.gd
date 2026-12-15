@@ -17,6 +17,9 @@ extends Node
 const DEFAULT_TUNING: String = "res://data/animation/rig_animation_default.tres"
 const FPS: float = 60.0
 const TRAILING: PackedStringArray = ["head", "hand_l", "hand_r"]
+## Legs follow their keys tightly: smoothing at the walk cycle's speed would shrink the
+## stride and slide the planted foot.
+const LEGS: PackedStringArray = ["leg_l", "leg_r", "shin_l", "shin_r", "foot_l", "foot_r"]
 
 @export var tuning: RigAnimationTuning
 
@@ -51,6 +54,13 @@ var _barrage_index: int = -1
 var _image_age: Array[float] = []
 var _hit_t: float = -1.0
 var _hit_sign: float = 1.0
+## Metres the planted foot travels back per locomotion cycle with the walk and run keys,
+## measured from this rig's legs at setup (0: no legs, fall back to `cadence`).
+var stride_walk: float = 0.0
+var stride_run: float = 0.0
+## The same with the thigh keys at `max_stride_boost` times their size.
+var stride_walk_boosted: float = 0.0
+var stride_run_boosted: float = 0.0
 
 
 func _init() -> void:
@@ -75,7 +85,22 @@ func setup(parts: Dictionary) -> void:
 		top = rig.values()[0]
 	if top != null and top.get_parent() is Node3D:
 		_rig_root = top.get_parent() as Node3D
+	_measure_strides()
 	_clear_afterimages()
+
+
+## Measures how far this rig's planted foot travels per cycle (see stance_travel).
+func _measure_strides() -> void:
+	stride_walk = 0.0
+	stride_run = 0.0
+	stride_walk_boosted = 0.0
+	stride_run_boosted = 0.0
+	if tuning == null:
+		return
+	stride_walk = stance_travel(tuning.walk_thigh, tuning.walk_knee, tuning.walk_bob)
+	stride_run = stance_travel(tuning.run_thigh, tuning.run_knee, tuning.run_bob)
+	stride_walk_boosted = stance_travel(_scaled(tuning.walk_thigh, tuning.max_stride_boost), tuning.walk_knee, tuning.walk_bob)
+	stride_run_boosted = stance_travel(_scaled(tuning.run_thigh, tuning.max_stride_boost), tuning.run_knee, tuning.run_bob)
 
 
 ## Use a CharacterModel's part nodes (call again after the model reloads).
@@ -189,7 +214,7 @@ func step(dt: float) -> void:
 	else:
 		_time += dt
 	if not hold_phase and _speed > 0.0 and frames > 0.0:
-		phase += tuning.cadence * pow(_speed, tuning.cadence_exponent) * dt
+		phase += cycle_rate() * dt
 
 	var pose: Dictionary = _base_pose()
 	var snap: bool = false
@@ -213,6 +238,9 @@ func step(dt: float) -> void:
 			_hit_t = -1.0
 
 	_target = pose
+	# Legs and the hips bob follow tightly while walking; standing poses (guard) keep the
+	# softer smoothing.
+	var gait_rate: float = lerpf(tuning.smooth_rate, tuning.leg_rate, clampf(_speed / tuning.walk_speed, 0.0, 1.0))
 	for key: String in rig:
 		if not is_instance_valid(rig[key]):
 			continue  # the model reloaded and setup() wasn't called again
@@ -221,12 +249,17 @@ func step(dt: float) -> void:
 		if snap:
 			n.rotation_degrees = goal
 		else:
-			var rate: float = tuning.trail_rate if key in TRAILING else tuning.smooth_rate
+			var rate: float = tuning.smooth_rate
+			if key in TRAILING:
+				rate = tuning.trail_rate
+			elif key in LEGS:
+				rate = gait_rate
 			n.rotation_degrees = n.rotation_degrees.lerp(goal, minf(rate * dt, 1.0))
 	if rig.has("hips") and is_instance_valid(rig["hips"]):
 		var hips: Node3D = rig["hips"]
 		var goal_pos: Vector3 = (_rest_pos["hips"] as Vector3) + _hips_offset
-		hips.position = goal_pos if snap else hips.position.lerp(goal_pos, minf(tuning.smooth_rate * dt, 1.0))
+		# The bob is part of the gait, so it follows as tightly as the legs.
+		hips.position = goal_pos if snap else hips.position.lerp(goal_pos, minf(gait_rate * dt, 1.0))
 
 	# Fists close to fight (guard, punches, barrage) and open otherwise.
 	_set_fists(_guard or _punch_side != "" or _barrage)
@@ -252,6 +285,108 @@ func _set_fists(closed: bool) -> void:
 
 
 # --- Poses ---------------------------------------------------------------------
+
+## Locomotion cycles per second at the current speed. With measured legs this is the
+## rate at which the planted foot moves back exactly as fast as the body moves forward,
+## so feet don't slide; capped at `max_cadence`, past which the stride lengthens instead
+## (see _stride_boost). Without legs: cadence * speed ^ cadence_exponent.
+func cycle_rate() -> float:
+	var t: RigAnimationTuning = tuning
+	var travel: float = _travel_now()
+	if travel <= 0.001:
+		return t.cadence * pow(_speed, t.cadence_exponent)
+	var b: float = _stride_boost()
+	if b > 1.0:
+		var run: float = clampf((_speed - t.walk_speed) / (t.run_speed - t.walk_speed), 0.0, 1.0)
+		var boosted: float = lerpf(stride_walk_boosted, stride_run_boosted, run) * clampf(_speed / t.walk_speed, 0.0, 1.0) * _rig_scale()
+		travel = lerpf(travel, boosted, (b - 1.0) / (t.max_stride_boost - 1.0))
+	return minf(_speed / travel, t.max_cadence)
+
+
+## Planted-foot travel per cycle at the current speed and blend, in world metres
+## (before any stride boost).
+func _travel_now() -> float:
+	var t: RigAnimationTuning = tuning
+	var stride: float = clampf(_speed / t.walk_speed, 0.0, 1.0)
+	var run: float = clampf((_speed - t.walk_speed) / (t.run_speed - t.walk_speed), 0.0, 1.0)
+	return lerpf(stride_walk, stride_run, run) * stride * _rig_scale()
+
+
+## How much bigger the thigh swing gets when even `max_cadence` can't keep up with the
+## speed (sprinting): 1 = keyed size, up to `max_stride_boost`. The planted foot's travel
+## at full boost was measured at setup, so the boost that matches the speed is found by
+## interpolating between the two.
+func _stride_boost() -> float:
+	var t: RigAnimationTuning = tuning
+	var travel: float = _travel_now()
+	if travel <= 0.001 or _speed <= 0.0 or t.max_stride_boost <= 1.0:
+		return 1.0
+	var needed: float = _speed / t.max_cadence
+	if needed <= travel:
+		return 1.0
+	var run: float = clampf((_speed - t.walk_speed) / (t.run_speed - t.walk_speed), 0.0, 1.0)
+	var boosted: float = lerpf(stride_walk_boosted, stride_run_boosted, run) * clampf(_speed / t.walk_speed, 0.0, 1.0) * _rig_scale()
+	if boosted <= travel:
+		return 1.0
+	var k: float = clampf((needed - travel) / (boosted - travel), 0.0, 1.0)
+	return lerpf(1.0, t.max_stride_boost, k)
+
+
+static func _scaled(keys: PackedFloat32Array, k: float) -> PackedFloat32Array:
+	var out := PackedFloat32Array(keys)
+	for i: int in out.size():
+		out[i] *= k
+	return out
+
+
+func _rig_scale() -> float:
+	if _rig_root != null and _rig_root.is_inside_tree():
+		return _rig_root.global_basis.get_scale().y
+	return 1.0
+
+
+## Metres the left ankle moves backward per cycle while it's planted (lowest, within 2%
+## of the leg's length of the lowest point), for one set of leg keys, from the rig's own
+## joint offsets. Hips yaw and foot roll are left out: they barely move the ankle along
+## the walk. 0 when the rig has no leg.
+func stance_travel(thigh_keys: PackedFloat32Array, knee_keys: PackedFloat32Array, bob: float) -> float:
+	if not (rig.has("leg_l") and rig.has("shin_l") and rig.has("foot_l")):
+		return 0.0
+	if thigh_keys.is_empty() or knee_keys.is_empty():
+		return 0.0
+	var leg: Vector3 = _rest_pos["leg_l"]
+	var shin: Vector3 = _rest_pos["shin_l"]
+	var foot: Vector3 = _rest_pos["foot_l"]
+	var length: float = shin.length() + foot.length()
+	if length <= 0.0:
+		return 0.0
+	const N: int = 96
+	var ys := PackedFloat32Array()
+	var zs := PackedFloat32Array()
+	ys.resize(N)
+	zs.resize(N)
+	var low: float = INF
+	for i: int in N:
+		var u: float = float(i) / N
+		var thigh := Basis(Vector3.RIGHT, deg_to_rad(_key(thigh_keys, u)))
+		var knee := Basis(Vector3.RIGHT, deg_to_rad(_key(knee_keys, u)))
+		var ankle: Vector3 = leg + thigh * (shin + knee * foot)
+		ankle.y -= bob * cos(TAU * 2.0 * (u - 0.125))
+		ys[i] = ankle.y
+		zs[i] = ankle.z
+		low = minf(low, ankle.y)
+	var total: float = 0.0
+	var count: int = 0
+	for i: int in N:
+		if ys[i] > low + 0.02 * length:
+			continue
+		# d(z)/d(u) in metres per cycle; +z is backward.
+		total += (zs[(i + 1) % N] - zs[(i - 1 + N) % N]) * N * 0.5
+		count += 1
+	if count == 0:
+		return 0.0
+	return maxf(total / count, 0.0)
+
 
 ## Idle or guard, with locomotion laid in by speed.
 func _base_pose() -> Dictionary:
@@ -279,9 +414,10 @@ func _base_pose() -> Dictionary:
 		return pose
 
 	# Legs: keyed curves, the right leg half a cycle behind the left.
+	var boost: float = _stride_boost()  # the thigh swings wider when sprinting
 	for side: String in ["l", "r"]:
 		var lu: float = u if side == "l" else fposmod(u + 0.5, 1.0)
-		var thigh: float = lerpf(_key(t.walk_thigh, lu), _key(t.run_thigh, lu), run)
+		var thigh: float = lerpf(_key(t.walk_thigh, lu), _key(t.run_thigh, lu), run) * boost
 		var knee: float = lerpf(_key(t.walk_knee, lu), _key(t.run_knee, lu), run)
 		var foot: float = lerpf(_key(t.walk_foot, lu), _key(t.run_foot, lu), run)
 		for pair: Array in [["leg_", Vector3(thigh, 0, 0)], ["shin_", Vector3(knee, 0, 0)], ["foot_", Vector3(foot, 0, 0)]]:

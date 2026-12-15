@@ -178,6 +178,8 @@ func _simulate(f: NetCodec.InputFrame) -> FighterSim.StepResult:
 	var horizontal := Vector3(velocity.x, 0.0, velocity.z)
 	if r.dashing:
 		horizontal = r.dash_velocity
+	elif r.lunge_speed > 0.0:
+		horizontal = Basis(Vector3.UP, _facing_yaw) * Vector3(0.0, 0.0, -r.lunge_speed)
 	elif r.input_moves:
 		var speed: float = (movement.sprint_speed if f.sprint and r.can_sprint else movement.walk_speed) * r.speed_scale
 		var accel: float = movement.ground_accel if _grounded else movement.air_accel
