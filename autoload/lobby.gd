@@ -49,6 +49,12 @@ func _ready() -> void:
 		local_name = NetCodec.sanitize_name(args["name"])
 	if args.has("character"):
 		local_character = NetCodec.sanitize_model_id(args["character"])
+	if args.has("record"):
+		var rec := FrameRecorder.new()
+		rec.out_dir = args["record"]
+		rec.delay = float(args.get("record-delay", "3"))
+		rec.seconds = float(args.get("record-seconds", "30"))
+		add_child(rec)
 	if CharacterPack.is_present():
 		print("[pack] using the local character pack next to the game")
 	if sim_latency_ms > 0:
