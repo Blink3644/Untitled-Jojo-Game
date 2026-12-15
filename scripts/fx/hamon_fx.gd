@@ -59,6 +59,8 @@ var _trail_mesh: ImmediateMesh
 var _trail_points: Array[Dictionary] = []  # {pos, age}
 var _trail_side: String = ""
 var _trail_left: float = 0.0
+## Hits whose Hamon still crawls over the target: {at, left, size}.
+var _shocks: Array[Dictionary] = []
 
 
 func _init() -> void:
@@ -101,11 +103,21 @@ func play_strike(side: String, seconds: float) -> void:
 func impact(at: Vector3, big: bool) -> void:
 	var k: float = tuning.impact_scale_special if big else 1.0
 	_spawn_flash(at, tuning.impact_flash_size * k, tuning.impact_flash_time)
-	var facing := Basis.looking_at(_camera_dir(at), Vector3.UP)
-	_spawn_ring(at, facing.rotated(facing.x, PI * 0.5), 0.05, tuning.impact_ring_radius * k, tuning.impact_ring_time, 1.0, 0.02 * k)
-	_spawn_ring(at, facing.rotated(facing.x, PI * 0.5), 0.05, tuning.impact_ring_radius * k * 0.6, tuning.impact_ring_time * 0.8, 0.8, 0.012 * k)
-	var tilt := Basis(Vector3(_rng.randf_range(-1, 1), 1.0, _rng.randf_range(-1, 1)).normalized(), 0.0).rotated(Vector3.FORWARD, _rng.randf_range(0.5, 1.0))
-	_spawn_ring(at, tilt, 0.1, tuning.impact_ring_radius * k * 1.3, tuning.impact_ring_time * 1.3, 0.5, 0.01 * k)
+	# Ripples spread over the body that was hit, like a stone dropped in water: a train
+	# of rings on the plane facing the attacker, each a little later and wider.
+	var from_dir: Vector3 = (global_position + Vector3(0, 1.2, 0) - at)
+	from_dir.y = 0.0
+	from_dir = from_dir.normalized() if from_dir.length_squared() > 0.0001 else _camera_dir(at)
+	# The rings face the camera so they read from any angle; the spot sits on the
+	# target's surface toward the attacker, not inside its body.
+	var surface: Vector3 = at + from_dir * tuning.impact_surface_offset
+	var view := Basis.looking_at(_camera_dir(surface), Vector3.UP)
+	var plane := view.rotated(view.x, PI * 0.5)
+	for i: int in tuning.impact_ripples:
+		var delay: float = i * tuning.impact_ripple_gap
+		var radius: float = tuning.impact_ring_radius * k * (0.6 + 0.25 * i)
+		get_tree().create_timer(delay).timeout.connect(_spawn_ring.bind(surface, plane, 0.04, radius, tuning.impact_ring_time, 1.0 - 0.15 * i, 0.012 * k))
+	_shocks.append({"at": surface, "left": tuning.impact_shock_time * k, "size": 0.4 * k})
 	var burst := _make_sparks(int(tuning.impact_sparks * k), 1.0, tuning.impact_spark_speed * k, 0.45)
 	burst.one_shot = true
 	burst.explosiveness = 0.95
@@ -144,10 +156,11 @@ func _update_breath(delta: float) -> void:
 		_breath_clock += delta
 		if _breath_clock >= t.breath_period:
 			_breath_clock -= t.breath_period
-			var flat := Basis()
-			# Start outside the body, so a ring never cuts across it.
-			_spawn_ring(chest, flat, t.breath_ring_start, t.breath_ring_radius, t.breath_ring_time, 0.9, 0.014)
-			_spawn_ring(chest + Vector3(0, -0.3, 0), flat, t.breath_ring_start * 0.9, t.breath_ring_radius * 0.8, t.breath_ring_time * 1.1, 0.5, 0.01)
+			# Each breath sends ripples out over the ground from the feet, as if standing
+			# in still water.
+			var feet: Vector3 = global_position + Vector3(0, 0.02, 0)
+			for i: int in 3:
+				get_tree().create_timer(i * 0.09).timeout.connect(_spawn_ring.bind(feet, Basis(), t.breath_ring_start, t.breath_ring_radius * (0.75 + 0.2 * i), t.breath_ring_time, 0.75 - 0.18 * i, 0.012))
 		pulse = 0.5 + 0.5 * sin(TAU * _breath_clock / t.breath_period)
 	else:
 		_breath_clock = t.breath_period * 0.8  # the first ring comes out quickly
@@ -169,16 +182,16 @@ func _update_fists(delta: float) -> void:
 		var halo: MeshInstance3D = f["halo"]
 		core.global_position = at
 		halo.global_position = at
-		core.scale = Vector3.ONE * (0.5 + 0.5 * _stage1 + 0.25 * _stage2) * flicker
+		core.scale = Vector3.ONE * (0.5 + 0.35 * _stage1 + 0.15 * _stage2) * flicker
 		halo.scale = Vector3.ONE * (0.4 + 0.6 * _stage1 + 0.6 * _stage2) * (0.9 + 0.1 * flicker)
 		_set_alpha(core, _stage1 * flicker)
-		_set_alpha(halo, _stage1 * 0.55 + _stage2 * 0.25)
+		_set_alpha(halo, _stage1 * 0.45 + _stage2 * 0.15)
 		var sparks: CPUParticles3D = f["sparks"]
 		sparks.global_position = at
 		sparks.emitting = _stage1 > 0.6
 		sparks.amount = t.fist_sparks
-		# Ripple rings off the fist, faster when fully charged.
-		if _stage1 > 0.9:
+		# Occasional ripple rings off the fist, faster when fully charged.
+		if _stage1 > 0.9 and t.fist_ring_period > 0.0:
 			_ring_clock[side] = (_ring_clock[side] as float) + delta
 			var every: float = t.fist_ring_period * (0.6 if _stage2 > 0.5 else 1.0)
 			if (_ring_clock[side] as float) >= every:
@@ -215,29 +228,79 @@ func _update_arcs(delta: float) -> void:
 		return
 	_arc_clock = tuning.arc_redraw_time
 	_arc_mesh.clear_surfaces()
-	if _stage1 < 0.6:
-		return
 	var paths: Array[PackedVector3Array] = []
-	for side: String in ["l", "r"]:
-		var fist: Vector3 = _fist_pos(side)
-		for i: int in tuning.fist_arcs:
-			var dir := Vector3(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1), _rng.randf_range(-1, 1)).normalized()
-			paths.append(_jagged(fist + dir * 0.04, fist + dir * _rng.randf_range(0.12, 0.22) * (1.0 + 0.5 * _stage2), 5, 0.035))
-		if _stage2 > 0.6:
-			var elbow: Vector3 = _part_pos("forearm_" + side, Vector3.ZERO)
-			var shoulder: Vector3 = _part_pos("arm_" + side, Vector3.ZERO)
-			paths.append(_jagged(fist, elbow, 7, 0.05))
-			if _rng.randf() < 0.7:
-				paths.append(_jagged(elbow, shoulder, 6, 0.05))
+	# Breathing: short bolts flicker over the body's surface, more as the charge grows.
+	if _breathing or _stage2 > 0.6:
+		var n: int = int(round(lerpf(tuning.body_arcs_min, tuning.body_arcs_max, _charge)))
+		for i: int in n:
+			# Crawls over the skin: from one surface point to a nearby one on the same
+			# part, so it reads as current running over the body, not sparks flying off.
+			var key: String = BODY_PARTS[_rng.randi() % BODY_PARTS.size()]
+			var ang: float = _rng.randf_range(0.0, TAU)
+			var y: float = _part_height(key)
+			var a: Vector3 = _part_pos(key, _surface_point(key, ang, y))
+			var b: Vector3 = _part_pos(key, _surface_point(key, ang + _rng.randf_range(-0.9, 0.9), y + _rng.randf_range(-0.2, 0.2)))
+			_bolt(paths, a, b, 5, 0.03)
+	if _stage1 >= 0.6:
+		for side: String in ["l", "r"]:
+			var fist: Vector3 = _fist_pos(side)
+			for i: int in tuning.fist_arcs:
+				var dir: Vector3 = _rand_dir()
+				_bolt(paths, fist + dir * 0.04, fist + dir * _rng.randf_range(0.14, 0.26) * (1.0 + 0.5 * _stage2), 6, 0.04)
+			if _stage2 > 0.6:
+				var elbow: Vector3 = _part_pos("forearm_" + side, Vector3.ZERO)
+				var shoulder: Vector3 = _part_pos("arm_" + side, Vector3.ZERO)
+				_bolt(paths, fist, elbow, 7, 0.05)
+				if _rng.randf() < 0.7:
+					_bolt(paths, elbow, shoulder, 6, 0.05)
+	# Where a hit landed: bolts keep crawling out from the spot for a moment.
+	for i: int in range(_shocks.size() - 1, -1, -1):
+		var sh: Dictionary = _shocks[i]
+		sh["left"] = (sh["left"] as float) - tuning.arc_redraw_time
+		if (sh["left"] as float) <= 0.0:
+			_shocks.remove_at(i)
+			continue
+		for j: int in 4:
+			var c: Vector3 = sh["at"]
+			_bolt(paths, c + _rand_dir() * 0.05, c + _rand_dir() * _rng.randf_range(0.15, sh["size"] as float), 6, 0.05)
 	if paths.is_empty():
 		return
 	var cam: Vector3 = _camera_pos()
 	var verts := PackedVector3Array()
 	var cols := PackedColorArray()
 	for p: PackedVector3Array in paths:
-		_ribbon(verts, cols, p, cam, tuning.arc_width * 2.6, Color(ORANGE, 0.55))
+		_ribbon(verts, cols, p, cam, tuning.arc_width * 3.5, Color(ORANGE, 0.7))
 		_ribbon(verts, cols, p, cam, tuning.arc_width, Color(GOLD_PALE, 1.0))
 	_emit(_arc_mesh, verts, cols)
+
+
+const BODY_PARTS: PackedStringArray = ["torso", "torso", "hips", "arm_l", "arm_r", "forearm_l", "forearm_r", "leg_l", "leg_r", "shin_l", "shin_r"]
+
+
+## A bolt from a to b, sometimes with a short fork off its middle.
+func _bolt(paths: Array[PackedVector3Array], a: Vector3, b: Vector3, steps: int, jitter: float) -> void:
+	var main: PackedVector3Array = _jagged(a, b, steps, jitter)
+	paths.append(main)
+	if _rng.randf() < tuning.arc_fork_chance and main.size() > 3:
+		var from: Vector3 = main[main.size() / 2]
+		var len: float = a.distance_to(b) * 0.5
+		paths.append(_jagged(from, from + ((b - a).normalized() + _rand_dir()).normalized() * len, 3, jitter * 0.8))
+
+
+## A point on the outside of a body part at angle ang and height y, in that part's
+## space (parts hang along -Y from their joint).
+func _surface_point(key: String, ang: float, y: float) -> Vector3:
+	var r: float = 0.2 if key == "torso" or key == "hips" else 0.09
+	return Vector3(cos(ang) * r, y, sin(ang) * r)
+
+
+## A random height along a body part.
+func _part_height(key: String) -> float:
+	return _rng.randf_range(-0.05, 0.4) if key == "torso" else -_rng.randf_range(0.0, 0.25)
+
+
+func _rand_dir() -> Vector3:
+	return Vector3(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1), _rng.randf_range(-1, 1)).normalized()
 
 
 func _jagged(a: Vector3, b: Vector3, steps: int, jitter: float) -> PackedVector3Array:
@@ -251,14 +314,32 @@ func _jagged(a: Vector3, b: Vector3, steps: int, jitter: float) -> PackedVector3
 	return out
 
 
+## A camera-facing strip along pts. Neighbouring segments share their edge points
+## (no gaps at the bends), the strip narrows toward the tip, and its colour fades to
+## nothing at both edges so the glow is soft instead of a flat band.
 static func _ribbon(verts: PackedVector3Array, cols: PackedColorArray, pts: PackedVector3Array, cam: Vector3, width: float, color: Color) -> void:
-	for i: int in pts.size() - 1:
+	var n: int = pts.size()
+	if n < 2:
+		return
+	var sides := PackedVector3Array()
+	for i: int in n:
+		var along: Vector3 = pts[mini(i + 1, n - 1)] - pts[maxi(i - 1, 0)]
+		var taper: float = lerpf(1.0, 0.35, float(i) / (n - 1))
+		sides.append(along.cross(cam - pts[i]).normalized() * width * 0.5 * taper)
+	var edge := Color(color, 0.0)
+	for i: int in n - 1:
 		var a: Vector3 = pts[i]
 		var b: Vector3 = pts[i + 1]
-		var side: Vector3 = (b - a).cross(cam - a).normalized() * width * 0.5
-		for v: Vector3 in [a - side, a + side, b + side, a - side, b + side, b - side]:
-			verts.append(v)
-			cols.append(color)
+		var sa: Vector3 = sides[i]
+		var sb: Vector3 = sides[i + 1]
+		# Two quads: left edge to centre line, centre line to right edge.
+		for half: int in 2:
+			var sgn: float = -1.0 if half == 0 else 1.0
+			var quad: Array[Vector3] = [a + sa * sgn, a, b, a + sa * sgn, b, b + sb * sgn]
+			var qc: Array[Color] = [edge, color, color, edge, color, edge]
+			for k: int in 6:
+				verts.append(quad[k])
+				cols.append(qc[k])
 
 
 ## Draws the triangles into the mesh as one surface (nothing when empty).

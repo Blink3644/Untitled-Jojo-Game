@@ -12,10 +12,13 @@ extends Resource
 
 @export_group("Breathing")
 @export var breath_period: float = 0.55
-## Rings start this wide (outside the body) and grow to breath_ring_radius.
-@export var breath_ring_start: float = 0.4
-@export var breath_ring_radius: float = 0.9
-@export var breath_ring_time: float = 0.7
+## Ground ripples from the feet each breath: start radius, end radius.
+@export var breath_ring_start: float = 0.25
+@export var breath_ring_radius: float = 1.3
+## Bolts flickering over the body while breathing, from empty to full charge.
+@export var body_arcs_min: int = 2
+@export var body_arcs_max: int = 9
+@export var breath_ring_time: float = 0.9
 @export var breath_motes: int = 40
 
 @export_group("Fists")
@@ -26,10 +29,13 @@ extends Resource
 @export var fist_sparks: int = 18
 @export var fist_spark_speed: float = 1.6
 @export var spark_size: float = 0.06
-@export var fist_ring_period: float = 0.35
+## Seconds between ripple rings off a charged fist (0 = none).
+@export var fist_ring_period: float = 0.0
 @export var fist_ring_radius: float = 0.3
 @export var fist_ring_time: float = 0.45
-@export var fist_arcs: int = 3
+@export var fist_arcs: int = 5
+## Chance a bolt forks.
+@export var arc_fork_chance: float = 0.45
 @export var arc_width: float = 0.018
 @export var arc_redraw_time: float = 0.05
 
@@ -47,6 +53,13 @@ extends Resource
 @export var impact_ring_radius: float = 0.5
 @export var impact_ring_time: float = 0.35
 @export var impact_sparks: int = 60
+## Ripples spreading over the target from the hit, and the gap between them (s).
+@export var impact_ripples: int = 4
+@export var impact_ripple_gap: float = 0.06
+## Seconds bolts keep crawling out from where a hit landed.
+@export var impact_shock_time: float = 0.45
+## How far toward the attacker the burst sits from the hit point (on the body's surface).
+@export var impact_surface_offset: float = 0.25
 @export var impact_spark_speed: float = 5.0
 ## The special's burst is this much bigger.
 @export var impact_scale_special: float = 1.6

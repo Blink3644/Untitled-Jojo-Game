@@ -70,7 +70,7 @@ func _initialize() -> void:
 	hero_pivot.add_child(fx)
 
 	var tp := Node3D.new()
-	tp.position = Vector3(0, 0, 1.95)
+	tp.position = Vector3(0, 0, 1.75)
 	tp.rotation_degrees.y = 0
 	w.add_child(tp)
 	target = CharacterModel.new()
