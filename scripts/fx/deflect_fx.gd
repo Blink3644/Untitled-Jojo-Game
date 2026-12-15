@@ -1,7 +1,7 @@
 class_name DeflectFx
 extends RefCounted
 ## Perfect block: the "guard spark". Reads in one frame as different from a normal block
-## (small pale-blue puff): a jagged ink-rimmed gold star pops at the contact, a white-hot
+## (small pale-blue puff): a razor-thin gold needle glint and hairline crack flash at the contact, a white-hot
 ## core flashes, a cyan brush-stroke arc sweeps off to the side where the blow was turned,
 ## the deflected sparks and cube chips fly sideways (not through the defender), a thin
 ## ring races out, and a bright bell "ting" plays. ~0.35 s at game speed.
@@ -9,13 +9,17 @@ extends RefCounted
 const GOLD: Color = Color(1.0, 0.84, 0.3)
 const GOLD_PALE: Color = Color(1.0, 0.96, 0.75)
 const CYAN: Color = Color(0.45, 0.95, 1.0)
+const STAR_PURPLE: Color = Color(0.62, 0.3, 1.0)
+const STAR_CORE: Color = Color(0.92, 0.85, 1.0)
 
 static var _ting: AudioStreamWAV = null
 
 
 ## `at` is the contact point; `blow` the way the attack travelled (attacker to defender).
 ## `side` (+1/-1) is which way the defender's arm turned the blow, as seen by the attacker.
-static func play(parent: Node3D, at: Vector3, blow: Vector3, side: float = 1.0) -> void:
+## `style`: &"glint" (default) or &"star" (the hero bloodline's mark: a sharp five-point
+## star built from needles; per character via "parry_style" in its <id>.json).
+static func play(parent: Node3D, at: Vector3, blow: Vector3, side: float = 1.0, style: StringName = &"glint") -> void:
 	if parent == null or not parent.is_inside_tree():
 		return
 	var fwd := Vector3(blow.x, 0.0, blow.z)
@@ -27,34 +31,92 @@ static func play(parent: Node3D, at: Vector3, blow: Vector3, side: float = 1.0) 
 	var cam: Camera3D = parent.get_viewport().get_camera_3d()
 	var cam_right: Vector3 = cam.global_basis.x if cam != null else Vector3.RIGHT
 
-	# 1. Ink-rimmed gold star: ink star behind, gold star, white-hot center star.
-	var star_root := Node3D.new()
-	star_root.top_level = true
-	parent.add_child(star_root)
+	# 1. Needle glint: a few long, razor-thin spikes of light from the contact (one
+	# dominant diagonal pair, shorter ones off it), gold-edged over a thin ink backing,
+	# plus a jagged hairline crack running the way the blow was turned. Fast in (2
+	# frames), then the needles thin out and retract.
+	var glint := Node3D.new()
+	glint.top_level = true
+	parent.add_child(glint)
 	var qb: Basis = quad_basis(parent, at)
-	star_root.global_transform = Transform3D(qb, at)
-	var seed_value: int = randi()
+	glint.global_transform = Transform3D(qb, at)
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	var tilt: float = deg_to_rad(rng.randf_range(20.0, 35.0))
+	# [angle, length, width] of each needle, in the glint's plane.
+	var star: bool = style == &"star"
+	var needles: Array = []
+	if star:
+		# Five long points, upright, with short thin rays between them: a star drawn in
+		# light, not a filled shape.
+		for i: int in 5:
+			var a: float = PI * 0.5 + TAU * i / 5.0
+			# Broad at the middle, sharp at the tips.
+			needles.append([a, 0.6, 0.15])
+			needles.append([a + TAU / 10.0, 0.16, 0.018])
+	else:
+		needles = [
+			[tilt, 0.95, 0.045], [tilt + PI, 0.8, 0.04],
+			[tilt + PI * 0.5 + rng.randf_range(-0.2, 0.2), 0.38, 0.028],
+			[tilt - PI * 0.5 + rng.randf_range(-0.2, 0.2), 0.3, 0.025],
+		]
+		for i: int in 3:
+			needles.append([rng.randf() * TAU, rng.randf_range(0.14, 0.24), 0.016])
 	var layers: Array = [
-		[FxKit.flat_material(FxKit.INK, 1.0), 0.62, 0.2, 0.0],
-		[FxKit.flat_material(GOLD, 1.8), 0.52, 0.15, 0.01],
-		[FxKit.flat_material(GOLD_PALE, 2.4), 0.26, 0.07, 0.02],
+		[FxKit.flat_material(FxKit.INK, 1.0), 1.12, 2.2, -0.004],
+		[FxKit.glow_material(GOLD, 1.5), 1.0, 1.4, 0.0],
+		[FxKit.glow_material(GOLD_PALE, 2.2), 0.85, 0.5, 0.004],
 	]
+	if star:
+		# Solid purple points over an ink rim, with a pale hot core in the middle.
+		layers = [
+			[FxKit.flat_material(FxKit.INK, 1.0), 1.1, 1.35, -0.004],
+			[FxKit.flat_material(STAR_PURPLE, 1.5), 1.0, 1.0, 0.0],
+			[FxKit.glow_material(STAR_CORE, 2.0), 0.42, 0.55, 0.004],
+		]
 	for l: Array in layers:
 		var m := MeshInstance3D.new()
-		m.mesh = FxKit.star_mesh(7, float(l[1]), float(l[2]), seed_value, l[0])
+		m.mesh = needle_mesh(needles, float(l[1]), float(l[2]), l[0])
 		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		m.position = Vector3(0, 0, float(l[3]))
-		star_root.add_child(m)
-	star_root.scale = Vector3.ONE * 0.2
-	star_root.rotate_object_local(Vector3.BACK, randf() * TAU)
-	var tw := star_root.create_tween()
-	tw.tween_property(star_root, "scale", Vector3.ONE * 1.15, 0.05).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
-	tw.tween_interval(0.06)
-	tw.tween_property(star_root, "scale", Vector3(0.05, 0.05, 0.05), 0.16).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
-	tw.tween_callback(star_root.queue_free)
+		glint.add_child(m)
+	if star:
+		# A crisp thin circle round the star, and a slow turn while it holds.
+		for k: int in 2:
+			var ring := MeshInstance3D.new()
+			var ink: bool = k == 0
+			ring.mesh = FxKit.arc_mesh(0.42, 0.03 if ink else 0.014, 0.0, TAU, FxKit.flat_material(FxKit.INK, 1.0) if ink else FxKit.glow_material(STAR_PURPLE, 2.6, null, true), 48)
+			ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			ring.position = Vector3(0, 0, -0.003 if ink else 0.003)
+			glint.add_child(ring)
+		glint.create_tween().tween_property(glint, "rotation:z", glint.rotation.z - 0.35 * side, 0.26).set_ease(Tween.EASE_OUT)
+	# The hairline crack: a jagged thin line from the contact toward the turned side.
+	var screen_dir: float = 1.0 if (lateral.dot(cam_right)) >= 0.0 else -1.0
+	var crack_pts: Array[Vector2] = [Vector2.ZERO]
+	var p2 := Vector2.ZERO
+	for k: int in 6:
+		p2 += Vector2(screen_dir * rng.randf_range(0.07, 0.12), rng.randf_range(-0.07, 0.05))
+		crack_pts.append(p2)
+	for k: int in (0 if star else 2):
+		var cm := MeshInstance3D.new()
+		var ink: bool = k == 0
+		cm.mesh = polyline_mesh(crack_pts, 0.022 if ink else 0.009, FxKit.flat_material(FxKit.INK, 1.0) if ink else FxKit.glow_material(CYAN, 3.5))
+		cm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		cm.position = Vector3(0, 0, 0.006 if not ink else 0.002)
+		glint.add_child(cm)
+	glint.scale = Vector3(0.3, 0.3, 1.0)
+	var tw := glint.create_tween()
+	tw.tween_property(glint, "scale", Vector3(1.0, 1.0, 1.0), 0.035).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_EXPO)
+	tw.tween_interval(0.07)
+	if star:
+		tw.tween_interval(0.05)
+		tw.tween_property(glint, "scale", Vector3(0.05, 0.05, 1.0), 0.14).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+	else:
+		tw.tween_property(glint, "scale", Vector3(1.25, 0.08, 1.0), 0.14).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+	tw.tween_callback(glint.queue_free)
 
 	# 2. White-hot core and a light that hits both bodies.
-	FxKit.spawn_flash(parent, at, 0.45, GOLD_PALE, 2.5, 0.1)
+	FxKit.spawn_flash(parent, at, 0.3, GOLD_PALE, 1.8, 0.08)
 	FxKit.spawn_light(parent, at, GOLD, 1.4, 2.2, 0.25)
 
 	# 3. The deflection arc: a cyan brush stroke sweeping round the contact toward `side`.
@@ -96,9 +158,63 @@ static func play(parent: Node3D, at: Vector3, blow: Vector3, side: float = 1.0) 
 	FxKit.streak_burst(parent, at, deflect, 30.0, 22, 9.0, 0.35, spark_cols, 0.3)
 	FxKit.streak_burst(parent, at, -deflect.reflect(Vector3.UP) * 0.2 + Vector3.UP, 70.0, 8, 4.0, 0.2, spark_cols, 0.25)
 	var cube_cols: Gradient = FxKit.ramp([Color(1, 1, 1, 1), Color(CYAN, 1.0), Color(0.3, 0.5, 1.0, 1.0)], [0.0, 0.3, 1.0])
-	FxKit.cube_burst(parent, at, deflect, 35.0, 14, 5.5, 0.045, cube_cols, 0.7)
+	FxKit.cube_burst(parent, at, deflect, 35.0, 14, 5.5, 0.045, cube_cols, 0.45)
 
 	FxKit.play(parent, at, ting())
+
+
+## Perfect dodge: a cyan glint ring and a spray of streaks left behind where the dodger
+## was, so the slip reads (slow time does the rest).
+static func evade(parent: Node3D, at: Vector3, dodge_dir: Vector3) -> void:
+	if parent == null or not parent.is_inside_tree():
+		return
+	var cols: Gradient = FxKit.ramp([Color(1, 1, 1, 1), Color(CYAN, 1.0), Color(0.3, 0.5, 1.0, 0.0)], [0.0, 0.4, 1.0])
+	var back: Vector3 = -Vector3(dodge_dir.x, 0.0, dodge_dir.z).normalized() if dodge_dir.length_squared() > 0.0001 else Vector3.UP
+	FxKit.streak_burst(parent, at, (back + Vector3.UP * 0.2).normalized(), 25.0, 14, 6.0, 0.45, cols, 0.35)
+	FxKit.spawn_ring(parent, at, FxKit.facing_camera(parent, at), 0.1, 0.7, 0.25, CYAN, 2.5)
+
+
+## Thin tapered spikes in the XY plane from the origin: each [angle, length, width],
+## scaled by `len_k` and `width_k` (for an ink backing that peeks out round them).
+static func needle_mesh(needles: Array, len_k: float, width_k: float, mat: Material) -> ArrayMesh:
+	var verts := PackedVector3Array()
+	for n: Array in needles:
+		var a: float = float(n[0])
+		var l: float = float(n[1]) * len_k
+		var w: float = float(n[2]) * width_k
+		var d := Vector3(cos(a), sin(a), 0.0)
+		var side := Vector3(-d.y, d.x, 0.0)
+		var base: Vector3 = d * l * 0.06
+		# A long thin diamond: widest just off the center, sharp at both ends.
+		verts.append_array([-d * w, base + side * w, d * l, -d * w, d * l, base - side * w])
+	var arr: Array = []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	m.surface_set_material(0, mat)
+	return m
+
+
+## A thin flat strip through `pts` (XY plane), tapering to a point at the far end.
+static func polyline_mesh(pts: Array[Vector2], width: float, mat: Material) -> ArrayMesh:
+	var verts := PackedVector3Array()
+	for i: int in pts.size() - 1:
+		var a: Vector2 = pts[i]
+		var b: Vector2 = pts[i + 1]
+		var n: Vector2 = (b - a).normalized().orthogonal()
+		var wa: float = width * (1.0 - float(i) / (pts.size() - 1))
+		var wb: float = width * (1.0 - float(i + 1) / (pts.size() - 1))
+		var q: Array[Vector3] = [Vector3(a.x + n.x * wa, a.y + n.y * wa, 0), Vector3(a.x - n.x * wa, a.y - n.y * wa, 0),
+			Vector3(b.x - n.x * wb, b.y - n.y * wb, 0), Vector3(b.x + n.x * wb, b.y + n.y * wb, 0)]
+		verts.append_array([q[0], q[1], q[2], q[0], q[2], q[3]])
+	var arr: Array = []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	m.surface_set_material(0, mat)
+	return m
 
 
 ## Turns a shape drawn in the XY plane (facing +Z) to face the camera, upright.

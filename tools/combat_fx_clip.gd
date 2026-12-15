@@ -39,6 +39,7 @@ var taps: Vector2 = Vector2.ZERO
 var rng := RandomNumberGenerator.new()
 var done: bool = false
 var tail: int = 0
+var parry_style: StringName = &"glint"
 
 
 func _initialize() -> void:
@@ -47,6 +48,8 @@ func _initialize() -> void:
 	for a: String in OS.get_cmdline_user_args():
 		if a.begins_with("--only="):
 			only = a.substr(7)
+		if a == "--parry=star":
+			parry_style = &"star"
 	var all: Array = [
 		["block", "Perfect block", 2.1, 1.0],
 		["block", "Perfect block  (replay x0.25)", 2.1, 0.25],
@@ -291,7 +294,7 @@ func _block_beat() -> void:
 		fa.stagger(40)
 		ha.freeze(0.08)
 		fa.freeze(0.08)
-		DeflectFx.play(w, at, Vector3(-1, 0, 0), 1.0)
+		DeflectFx.play(w, at, Vector3(-1, 0, 0), 1.0, parry_style)
 		slow_left = 0.3 * 0.4  # 0.3 s of game time at 40% speed
 		slow_fx.start(0.3 * 0.4 * seg_speed, _bodies(), at)
 		sub.text = "guard spark + slow time (both fighters 40%, 0.3 s)"

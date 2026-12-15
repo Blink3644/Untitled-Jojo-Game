@@ -24,6 +24,15 @@ var round_winner: int = 0
 var reset_left: float = 0.0
 var _round_over: bool = false
 var _impact_frame: ImpactFrame
+## The slow-time look and the barrage clash effect (every peer draws them from the
+## synced fight states; see _update_combat_fx).
+var _slow_fx: SlowTimeFx
+var _clash_fx: ClashFx
+## The clash being drawn: [player A, player B] while one is on, and their last tap counts.
+var _clash_pair: Array = []
+var _clash_taps: Vector2i = Vector2i.ZERO
+## Where the last perfect block / dodge happened (slow time centres its look there).
+var _slow_focus: Vector3 = Vector3.INF
 ## Damage numbers that add up a combo, by target peer id: {label, total, hits, last, target}.
 ## Game-time seconds since the arena started. Follows Engine.time_scale, so
 ## combo windows and banner delays stay right in slowed-down recordings.
@@ -311,14 +320,21 @@ func _show_hit(args: Array) -> void:
 	if result == FighterSim.HitResult.DODGED or result == FighterSim.HitResult.PERFECT_DODGE:
 		var perfect_dodge: bool = result == FighterSim.HitResult.PERFECT_DODGE
 		_show_tag(target, "PERFECT DODGE" if perfect_dodge else "DODGE", Color(1.0, 0.92, 0.45) if perfect_dodge else Color(0.8, 0.8, 0.8))
+		if perfect_dodge:
+			var ddir: Vector3 = target.global_position - attacker.global_position if attacker != null else Vector3.ZERO
+			_slow_focus = target.global_position + Vector3.UP * 1.1
+			DeflectFx.evade(self, _slow_focus, ddir)
 		hit_shown.emit(int(args[0]), int(args[1]), result, 0)
 		return
 	if result == FighterSim.HitResult.PERFECT_BLOCK:
-		if not predicted:
-			var pdir: Vector3 = target.global_position - attacker.global_position if attacker != null else Vector3.ZERO
-			HitFx.impact(self, contact_point(attacker, target), HitFx.Kind.BLOCK, pdir)
-			if attacker != null:
-				attacker.show_landed(hitstop)
+		# The guard spark plays even where the attacker predicted a plain hit: it's the
+		# moment that matters most to see.
+		var pdir: Vector3 = target.global_position - attacker.global_position if attacker != null else Vector3.ZERO
+		var at: Vector3 = contact_point(attacker, target)
+		_slow_focus = at
+		DeflectFx.play(self, at, pdir, 1.0, CharacterModel.parry_style_of(target.model_id))
+		if not predicted and attacker != null:
+			attacker.show_landed(hitstop)
 		target.show_hit(result, bool(args[5]), hitstop)
 		_show_tag(target, "PERFECT BLOCK", Color(1.0, 0.92, 0.45))
 		hit_shown.emit(int(args[0]), int(args[1]), result, 0)
@@ -338,6 +354,11 @@ func _show_hit(args: Array) -> void:
 	target.show_hit(result, bool(args[5]), hitstop, ko)
 	_show_damage(target, damage, result)
 	hit_shown.emit(int(args[0]), int(args[1]), result, damage)
+
+
+## The two duelists' colours for shared effects (host: crimson, client: violet), from
+## the art direction's character palettes.
+const FIGHTER_COLORS: Array[Color] = [Color(1.0, 0.32, 0.22), Color(0.68, 0.36, 1.0)]
 
 
 ## Host: slow time for every fighter at once (a perfect block or perfect dash).
@@ -548,6 +569,57 @@ func _on_knockout(winner: int) -> void:
 func _process(delta: float) -> void:
 	clock += delta
 	_update_combos()
+	_update_combat_fx()
+
+
+## Every peer: draws slow time and the barrage clash from the synced fight states.
+func _update_combat_fx() -> void:
+	if _slow_fx == null:
+		_slow_fx = SlowTimeFx.new()
+		add_child(_slow_fx)
+		_clash_fx = ClashFx.new()
+		add_child(_clash_fx)
+	var players: Array[Player] = get_players()
+	var slow: bool = false
+	var bodies: Array[Node3D] = []
+	for p: Player in players:
+		slow = slow or p.fight.slow > 0
+		bodies.append(p.body())
+	_slow_fx.set_active(slow, bodies, _slow_focus)
+	# The clash: two fighters locked in CLASH.
+	var pair: Array = []
+	for p: Player in players:
+		if p.fight.action == FighterState.Action.CLASH:
+			pair.append(p)
+	if pair.size() >= 2:
+		var a: Player = pair[0]
+		var b: Player = pair[1]
+		var a_pt: Vector3 = a.global_position + Vector3.UP * 1.3
+		var b_pt: Vector3 = b.global_position + Vector3.UP * 1.3
+		if not _clash_fx.active:
+			_clash_pair = [a, b]
+			_clash_taps = Vector2i(a.fight.clash_taps, b.fight.clash_taps)
+			_clash_fx.color_a = FIGHTER_COLORS[0] if a.peer_id == 1 else FIGHTER_COLORS[1]
+			_clash_fx.color_b = FIGHTER_COLORS[1] if a.peer_id == 1 else FIGHTER_COLORS[0]
+			_clash_fx.start(a_pt, b_pt)
+		_clash_fx.set_points(a_pt, b_pt)
+		if a.fight.clash_taps > _clash_taps.x:
+			_clash_fx.tap(1)
+		if b.fight.clash_taps > _clash_taps.y:
+			_clash_fx.tap(-1)
+		_clash_taps = Vector2i(a.fight.clash_taps, b.fight.clash_taps)
+		# Full push at the margin that wins the clash, plus a little.
+		var margin: float = maxf(1.0, float(COMBAT.clash_win_margin) * 2.0)
+		_clash_fx.balance = clampf(float(_clash_taps.x - _clash_taps.y) / margin, -1.0, 1.0)
+	elif _clash_fx.active:
+		# Ruled: whoever was ahead breaks through (even: a tie burst).
+		var diff: int = _clash_taps.x - _clash_taps.y
+		var winner: int = 0 if absi(diff) < COMBAT.clash_win_margin else signi(diff)
+		var at: Vector3 = _clash_fx.contact()
+		_clash_fx.finish(winner)
+		if winner != 0:
+			impact_frame(minf(HitFx.tuning().impact_frame_time, 0.12), at)
+		_clash_pair = []
 
 
 func _physics_process(delta: float) -> void:

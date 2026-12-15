@@ -105,8 +105,9 @@ func finish(winner: int) -> void:
 	if not active:
 		return
 	active = false
-	var col: Color = color_a if winner > 0 else color_b
-	var line: Vector3 = (_b - _a).normalized() * float(winner)
+	# A tie (0) bursts white-hot and straight up.
+	var col: Color = HOT if winner == 0 else (color_a if winner > 0 else color_b)
+	var line: Vector3 = (_b - _a).normalized() * float(winner) if winner != 0 else Vector3.UP
 	_spray_a.emitting = false
 	_spray_b.emitting = false
 	_chips.emitting = false

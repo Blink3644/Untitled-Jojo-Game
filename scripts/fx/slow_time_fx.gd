@@ -142,6 +142,20 @@ func start(seconds: float, bodies: Array[Node3D], focus: Vector3) -> void:
 	_quad.visible = true
 
 
+## Follows slow time as the fight runs it (the arena calls this every frame): on while
+## any fighter's slow-time clock runs. Starts and ends the sound dip on the edges.
+func set_active(on: bool, bodies: Array[Node3D], focus: Vector3) -> void:
+	_bodies = bodies
+	if on and focus != Vector3.INF:
+		_focus = focus
+	if on == (_target > 0.5):
+		return
+	_hold = 0.0
+	_target = 1.0 if on else 0.0
+	_set_lowpass(on)
+	_play(_drag_sound(not on), -4.0 if not on else -2.0)
+
+
 func _process(delta: float) -> void:
 	var cam: Camera3D = get_viewport().get_camera_3d()
 	if cam != null:
