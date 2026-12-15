@@ -38,6 +38,7 @@ func _init() -> void:
 	test_hit_shows_during_hitstop()
 	test_barrage_punches_spread()
 	test_fists_close_to_fight()
+	test_looks_at_target()
 	for r: Node in roots:
 		r.free()
 	print("rig animator tests: %d failure(s)" % failures)
@@ -315,3 +316,18 @@ func test_fists_close_to_fight() -> void:
 	a.start_barrage()
 	a.step(FRAME)
 	check(closed.call("l") and closed.call("r"), "a barrage closes both fists")
+
+
+func test_looks_at_target() -> void:
+	var a := _make()
+	a.look_at_point(Vector3(-5.0, 0.0, -0.5))  # off to the left, a bit ahead
+	_run(a, 1.5)
+	var head: float = _rot(a, "head").y
+	var chest: float = _rot(a, "torso").y
+	check(chest > 5.0 and head > 30.0, "locked on, the chest and head turn toward the target (chest %.0f, head %.0f)" % [chest, head])
+	# The test rig is flat (the head isn't the chest's child), so the head alone must
+	# cover the 84 degrees and stops at its neck limit.
+	check(absf(head - a.tuning.look_head_yaw) < 2.0, "the head stops at its neck limit (%.0f)" % head)
+	a.stop_looking()
+	_run(a, 1.5)
+	check(absf(_rot(a, "head").y) < 3.0, "the head comes back when the look stops (%.1f)" % _rot(a, "head").y)

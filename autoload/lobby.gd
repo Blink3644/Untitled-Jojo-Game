@@ -6,7 +6,7 @@ signal players_changed
 signal pings_changed
 signal join_failed(reason: String)
 
-const PROTOCOL_VERSION: int = 3
+const PROTOCOL_VERSION: int = 4
 const DEFAULT_PORT: int = 7000
 ## M1 is a two-player duel: the host plus one client.
 const MAX_CLIENTS: int = 1
@@ -49,6 +49,12 @@ func _ready() -> void:
 		local_name = NetCodec.sanitize_name(args["name"])
 	if args.has("character"):
 		local_character = NetCodec.sanitize_model_id(args["character"])
+	if args.has("record"):
+		var rec := FrameRecorder.new()
+		rec.out_dir = args["record"]
+		rec.delay = float(args.get("record-delay", "3"))
+		rec.seconds = float(args.get("record-seconds", "30"))
+		add_child(rec)
 	if CharacterPack.is_present():
 		print("[pack] using the local character pack next to the game")
 	if sim_latency_ms > 0:
@@ -142,6 +148,9 @@ func _deliver(target: Variant, peer: int, method: StringName, args: Array) -> vo
 		return
 	var node: Node = target
 	if not node.is_inside_tree():
+		return
+	# A message queued (or sent late) for a peer that has since left would error.
+	if peer != 0 and peer != multiplayer.get_unique_id() and not multiplayer.get_peers().has(peer):
 		return
 	Callable(node, &"rpc_id").callv([peer, method] + args)
 
