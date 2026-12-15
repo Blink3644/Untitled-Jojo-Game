@@ -253,7 +253,7 @@ func test_barrage_alternates_and_leaves_afterimages() -> void:
 		r_out = r_out or _rot(a, "arm_r").x > 70.0
 		most_images = maxi(most_images, a.afterimages.size())
 	check(l_out and r_out, "both arms punch within half a second")
-	check(most_images >= 2 and most_images <= 4, "2 to 4 afterimages (%d)" % most_images)
+	check(most_images >= 4 and most_images <= a.tuning.afterimage_max, "a fan of afterimages, capped by the tuning (%d)" % most_images)
 	var fading: bool = true
 	for i: int in range(1, a.afterimages.size()):
 		fading = fading and a.afterimage_alpha(i) <= a.afterimage_alpha(i - 1)

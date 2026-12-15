@@ -193,7 +193,7 @@ smear_frames = 2
 smear_stretch = 1.4
 jab_body_shift = Vector2(0.07, 0.02)
 heavy_body_shift = Vector2(0.2, 0.07)
-barrage_period = 4
+barrage_period = 3
 barrage_out_frames = 2
 barrage_pose = {
 "head": Vector3(0, 0, 0),
@@ -204,8 +204,8 @@ barrage_pose = {
 }
 barrage_spread = Vector2(14, 12)
 barrage_jitter = 6.0
-afterimage_life = 12
-afterimage_max = 4
+afterimage_life = 16
+afterimage_max = 10
 afterimage_alpha = 0.55
 hit_pose = {
 "arm_l": Vector3(-25, 0, -6),
