@@ -43,9 +43,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		if lock_target == null:
 			yaw -= motion.relative.x * tuning.mouse_sensitivity
 		pitch -= motion.relative.y * tuning.mouse_sensitivity
-	elif event.is_action_pressed(&"release_mouse"):
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	elif event is InputEventMouseButton and event.is_pressed() and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+	elif event is InputEventMouseButton and event.is_pressed() and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED \
+			and not PauseMenu.is_open:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
@@ -54,7 +53,7 @@ func _process(delta: float) -> void:
 		return
 	if not is_instance_valid(lock_target):
 		lock_target = null
-	var stick: Vector2 = Input.get_vector(&"look_left", &"look_right", &"look_up", &"look_down")
+	var stick: Vector2 = Vector2.ZERO if PauseMenu.is_open else Input.get_vector(&"look_left", &"look_right", &"look_up", &"look_down")
 	if lock_target != null and is_instance_valid(lock_target):
 		var to: Vector3 = lock_target.global_position - _target.global_position
 		if Vector2(to.x, to.z).length_squared() > 0.01:

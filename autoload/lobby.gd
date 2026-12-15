@@ -6,7 +6,7 @@ signal players_changed
 signal pings_changed
 signal join_failed(reason: String)
 
-const PROTOCOL_VERSION: int = 4
+const PROTOCOL_VERSION: int = 5
 const DEFAULT_PORT: int = 7000
 ## M1 is a two-player duel: the host plus one client.
 const MAX_CLIENTS: int = 1
@@ -233,7 +233,7 @@ func _on_connection_failed() -> void:
 
 
 func _on_server_disconnected() -> void:
-	_end_session("The host closed the game.")
+	_end_session("The host left the match.")
 
 
 func _end_session(reason: String) -> void:
