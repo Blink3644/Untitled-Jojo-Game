@@ -114,6 +114,10 @@ extends Resource
 @export var step_height: float = 0.08
 ## Standing body moving faster than this (m/s, an attack's step-in, a shove): the back
 ## foot drags and the front foot steps ahead.
+## Lowest the hips go (m) to keep planted feet on the ground,
+## and how fast they move to it (m per second).
+@export var max_pelvis_drop: float = 0.12
+@export var pelvis_rate: float = 1.5
 @export var drag_speed: float = 1.2
 
 @export_group("Idle")

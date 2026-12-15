@@ -80,6 +80,8 @@ var _cur: Dictionary = {}
 var _cur_vel: Dictionary = {}
 var _hips_pos: Vector3 = Vector3.ZERO
 var _hips_pos_vel: Vector3 = Vector3.ZERO
+## How far the hips are lowered so the planted feet can reach the ground (rig units).
+var _pelvis_drop: float = 0.0
 var _virtual_root: Transform3D = Transform3D.IDENTITY
 # Punch state: side "l"/"r" or "" when idle; clock in 60 fps frames.
 var _punch_side: String = ""
@@ -138,6 +140,7 @@ func setup(parts: Dictionary) -> void:
 		_cur_vel[key] = Vector3.ZERO
 	_hips_pos = Vector3.ZERO
 	_hips_pos_vel = Vector3.ZERO
+	_pelvis_drop = 0.0
 	var top: Node3D = rig.get("hips", rig.get("torso", null))
 	if top == null and not rig.is_empty():
 		top = rig.values()[0]
@@ -1017,8 +1020,12 @@ func _plant_feet(dt: float, gait: float) -> void:
 	var scale: float = world.basis.get_scale().y
 	var ground_y: float = world.origin.y + _ankle_rest_y * scale
 	var skid: bool = _hit_t >= 0.0 or (_stunned and _speed > 0.3) or (_dash_t >= 0.0 and _dash_t >= _dash_frames)
-	var free: bool = _airborne or not plant_feet or (_dash_t >= 0.0 and _dash_t < _dash_frames)
-	var standing: bool = gait < 0.15 and not free
+	# The dash glides low: the back foot skids along the ground while the front knee
+	# drives forward (only the air and lying down let both feet go).
+	var glide: bool = _dash_t >= 0.0 and _dash_t < _dash_frames and not _airborne and plant_feet
+	var free: bool = _airborne or not plant_feet
+	var standing: bool = gait < 0.15 and not free and not glide
+	var solves: Array = []
 	var stepping_side: String = ""
 	for side: String in SIDES:
 		if float((_feet[side] as Dictionary)["step"]) >= 0.0:
@@ -1027,7 +1034,7 @@ func _plant_feet(dt: float, gait: float) -> void:
 	# the front foot steps ahead to where the body is going.
 	var world_vel: Vector3 = world.basis * _vel
 	var drag_side: String = ""
-	if standing and not skid and _speed > t.drag_speed and _has_leg("l") and _has_leg("r"):
+	if (standing or glide) and not skid and _speed > t.drag_speed and _has_leg("l") and _has_leg("r"):
 		var dir_w: Vector3 = world_vel.normalized()
 		var al: float = (world * _in_rig(rig["foot_l"]).origin).dot(dir_w)
 		var ar: float = (world * _in_rig(rig["foot_r"]).origin).dot(dir_w)
@@ -1051,7 +1058,15 @@ func _plant_feet(dt: float, gait: float) -> void:
 		var w: float = float(ft["w"])
 		var target: Vector3 = fk
 		var flat: float = 0.0
-		if free:
+		if glide and side == drag_side:
+			ft["planted"] = true
+			ft["step"] = -1.0
+			ft["lock"] = fk_ground
+			ft["yaw"] = fk_yaw
+			w = minf(1.0, w + t.plant_rate * dt)
+			flat = 1.0
+			target = fk.lerp(fk_ground, w)
+		elif free or glide:
 			ft["planted"] = false
 			ft["step"] = -1.0
 			w = maxf(0.0, w - t.release_rate * dt)
@@ -1117,7 +1132,38 @@ func _plant_feet(dt: float, gait: float) -> void:
 		ft["w"] = w
 		if w <= 0.0001 and flat <= 0.0:
 			continue
-		_solve_leg(side, to_rig * target, w * flat, float(ft["yaw"]) - root_yaw)
+		solves.append([side, to_rig * target, w * flat, float(ft["yaw"]) - root_yaw, w if (flat > 0.0 or bool(ft["planted"])) else 0.0])
+	_drop_pelvis(solves, dt)
+	for sv: Array in solves:
+		_solve_leg(sv[0], sv[1], sv[2], sv[3])
+
+
+## When a planted foot is out of reach (a wide lunge, a thigh swung far by a pose), the
+## hips come down until it reaches, instead of the foot hanging in the air. Smoothed so
+## the body settles rather than pops.
+func _drop_pelvis(solves: Array, dt: float) -> void:
+	var need: float = 0.0
+	for sv: Array in solves:
+		var w: float = sv[4]
+		if w <= 0.0:
+			continue
+		var side: String = sv[0]
+		var target: Vector3 = sv[1]
+		var a: Vector3 = _in_rig(rig["leg_" + side]).origin
+		var lab: float = (_in_rig(rig["shin_" + side]).origin - _in_rig(rig["leg_" + side]).origin).length()
+		var lcb: float = (_in_rig(rig["foot_" + side]).origin - _in_rig(rig["shin_" + side]).origin).length()
+		var reach: float = (lab + lcb) * 0.97
+		var h: float = Vector2(target.x - a.x, target.z - a.z).length()
+		if h >= reach:
+			h = reach * 0.999
+		var v: float = a.y - target.y
+		need = maxf(need, (v - sqrt(reach * reach - h * h)) * w)
+	# Rig space is the model's own units: metres divide by the rig's world scale.
+	var to_units: float = 1.0 / maxf(_world_xf().basis.get_scale().y, 0.0001)
+	need = clampf(need, 0.0, tuning.max_pelvis_drop * to_units)
+	_pelvis_drop = move_toward(_pelvis_drop, need, tuning.pelvis_rate * to_units * dt)
+	if _pelvis_drop > 0.0 and rig.has("hips") and is_instance_valid(rig["hips"]):
+		(rig["hips"] as Node3D).position.y -= _pelvis_drop
 
 
 static func _yaw_of(b: Basis) -> float:
