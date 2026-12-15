@@ -18,6 +18,8 @@ const MAX_SNAPSHOTS: int = 30
 const STATS_INTERVAL_S: float = 5.0
 ## Host: positions kept for lag compensation, one per physics tick (0.5 s).
 const HISTORY_SIZE: int = 30
+## A host-confirmed hit this soon after a hold we already showed doesn't hold again.
+const CONFIRM_WINDOW_MS: int = 500
 const A := FighterState.Action
 
 @export var movement: MovementTuning
@@ -53,6 +55,13 @@ var _input_face: float = 0.0
 var _seq: int = 0
 var _pending: Array[NetCodec.InputFrame] = []
 var _visual_offset: Vector3 = Vector3.ZERO
+## Hitstop hold: where the body is drawn, for how long, and whether it shakes.
+var _hold_at: Vector3 = Vector3.ZERO
+var _hold_left: float = 0.0
+var _hold_total: float = 0.0
+var _hold_shake: bool = false
+var _shake_flip: float = 1.0
+var _hold_started_ms: int = -100000
 ## Newest host state for our own player, applied at the start of the next physics tick.
 ## Replays must run inside a physics tick: outside one, move_and_slide() uses the render
 ## frame's delta instead of the physics delta, which threw replays off by about a frame.
@@ -161,6 +170,7 @@ func _process(delta: float) -> void:
 	if is_local():
 		_update_lock_on()
 	_visual_offset *= exp(-net.correction_decay * delta)
+	_apply_hold(delta)
 	_visual.position = _visual_offset
 	_turn_body(delta)
 	_animate(delta)
@@ -703,13 +713,15 @@ func _start_animation(s: FighterState) -> void:
 ## Every peer: the host says this player was hit. Recoil, flash and hitstop.
 func show_hit(result: FighterSim.HitResult, from_front: bool, hitstop: float) -> void:
 	_animator.freeze(hitstop)
+	hold_for_hitstop(hitstop, result != FighterSim.HitResult.BLOCKED, true)
 	# Heavier hits (longer hitstop) throw the body further.
-	var heavy: bool = hitstop >= 0.09
+	var heavy: bool = hitstop >= HitFx.tuning().heavy_hitstop
 	if result != FighterSim.HitResult.BLOCKED:
 		_animator.hit_by(from_front, heavy)
 	else:
 		_animator.block_hit(heavy)
-	_flash(Color(1, 1, 1, 0.75) if result != FighterSim.HitResult.BLOCKED else Color(0.5, 0.75, 1.0, 0.5))
+	var fx: HitFxTuning = HitFx.tuning()
+	_flash(Color(1, 1, 1, fx.tint_alpha) if result != FighterSim.HitResult.BLOCKED else Color(0.5, 0.75, 1.0, fx.tint_alpha * 0.7), fx.tint_time)
 	if _camera_rig != null:
 		_camera_rig.shake(0.12 if result == FighterSim.HitResult.BLOCKED else 0.3)
 
@@ -717,6 +729,7 @@ func show_hit(result: FighterSim.HitResult, from_front: bool, hitstop: float) ->
 ## Every peer: this player's hit landed. Hitstop on the attacker too.
 func show_landed(hitstop: float) -> void:
 	_animator.freeze(hitstop)
+	hold_for_hitstop(hitstop, false)
 	if _camera_rig != null:
 		_camera_rig.shake(0.1 + hitstop)
 
@@ -736,11 +749,13 @@ func _predict_impact(m: MoveData) -> void:
 			_predicted_swings.erase(key)
 	_predicted_swings[swing_key(fight)] = now
 	var guarded: bool = target.display_fight.is_guarding() and not m.guard_break
-	HitFx.impact(_arena(), Arena.contact_point(self, target), HitFx.Kind.BLOCK if guarded else (HitFx.Kind.HEAVY if m.hitstop >= 0.09 else HitFx.Kind.LIGHT))
+	HitFx.impact(_arena(), Arena.contact_point(self, target), HitFx.Kind.BLOCK if guarded else (HitFx.Kind.HEAVY if m.hitstop >= HitFx.tuning().heavy_hitstop else HitFx.Kind.LIGHT),
+		target.global_position - global_position)
 	if not guarded:
 		show_hamon_impact(Arena.contact_point(self, target))
 	show_landed(m.hitstop)
 	target._animator.freeze(m.hitstop)
+	target.hold_for_hitstop(m.hitstop, false)
 
 
 ## Every peer: if this player's current move is a Hamon one, its burst where it landed.
@@ -766,7 +781,43 @@ static func swing_key(s: FighterState) -> int:
 	return s.serial * 1024 + mini(s.frame, 1023)
 
 
-func _flash(color: Color) -> void:
+## Hitstop: the drawn body holds where it is (the simulation carries on underneath) and,
+## when `shake`, shivers side to side; afterwards it catches up through _visual_offset.
+## `confirm`: the host's ruling on a hit the attacker may already have shown. If that
+## hold has come and gone, don't freeze a second time (it would stutter under latency).
+func hold_for_hitstop(seconds: float, shake: bool, confirm: bool = false) -> void:
+	if not HitFx.tuning().hold_position or seconds <= 0.0:
+		return
+	var now: int = Time.get_ticks_msec()
+	if confirm and _hold_left <= 0.0 and now - _hold_started_ms < CONFIRM_WINDOW_MS:
+		return
+	if _hold_left <= 0.0:
+		_hold_at = _visual.global_position
+		_hold_started_ms = now
+	_hold_left = maxf(_hold_left, seconds)
+	_hold_total = _hold_left
+	_hold_shake = _hold_shake or shake
+
+
+## Applies the hitstop hold (and shake) on top of the usual visual offset.
+func _apply_hold(delta: float) -> void:
+	if _hold_left <= 0.0:
+		return
+	_hold_left -= delta
+	if _hold_left <= 0.0:
+		_hold_shake = false
+		return
+	var offset: Vector3 = _hold_at - global_position
+	if _hold_shake:
+		# Alternates each frame, dying away over the hold.
+		var side: Vector3 = _visual.global_basis.x
+		var amp: float = HitFx.tuning().shake * (_hold_left / maxf(_hold_total, 0.001))
+		_shake_flip = -_shake_flip
+		offset += side * amp * _shake_flip
+	_visual_offset = offset
+
+
+func _flash(color: Color, seconds: float = 0.12) -> void:
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -776,7 +827,7 @@ func _flash(color: Color) -> void:
 	for m: MeshInstance3D in meshes:
 		m.material_overlay = mat
 	var tween := create_tween()
-	tween.tween_property(mat, "albedo_color:a", 0.0, 0.12)
+	tween.tween_property(mat, "albedo_color:a", 0.0, seconds)
 	tween.tween_callback(func() -> void:
 		for m: MeshInstance3D in meshes:
 			if is_instance_valid(m) and m.material_overlay == mat:

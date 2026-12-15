@@ -85,6 +85,14 @@ func _test_tuning_resources_load() -> void:
 		_check(res != null, "loads " + path)
 	var movement: Resource = load("res://data/movement_tuning.tres")
 	_check(movement.get("sprint_speed") > movement.get("walk_speed"), "sprint is faster than walk")
+	var fx: HitFxTuning = load("res://data/fx/hit_fx_default.tres") as HitFxTuning
+	_check(fx != null, "loads the hit effect tuning")
+	_check(fx != null and fx.core_size_heavy < 0.5, "the hit spark stays small enough not to hide the fighters")
+	var jab: MoveData = load("res://data/combat/jab_1.tres") as MoveData
+	var heavy: MoveData = load("res://data/combat/heavy.tres") as MoveData
+	var barrage: MoveData = load("res://data/combat/barrage.tres") as MoveData
+	_check(jab.hitstop < fx.heavy_hitstop and heavy.hitstop >= fx.heavy_hitstop, "jab hitstop reads light, heavy reads heavy")
+	_check(barrage.hitstop < jab.hitstop, "barrage hits stop for less, so it keeps flowing")
 
 
 func _test_local_addresses() -> void:
