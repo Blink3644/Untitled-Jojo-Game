@@ -88,6 +88,16 @@ var _virtual_root: Transform3D = Transform3D.IDENTITY
 # Punch state: side "l"/"r" or "" when idle; clock in 60 fps frames.
 var _punch_side: String = ""
 var _punch_heavy: bool = false
+## Which attack the punch clock is playing: "jab", "heavy", "dash_jab" or "knee".
+var _move_kind: String = ""
+## Perfect block (deflect) and parried stagger clocks, in frames; -1 when not playing.
+var _deflect_t: float = -1.0
+var _stagger_t: float = -1.0
+var _stagger_frames: float = 40.0
+## Barrage clash: two barrages locked together, the body braced and leaning in.
+var _clash: bool = false
+## Slow-time: every clock runs this much slower or faster (1 = normal).
+var time_scale: float = 1.0
 var _punch_t: float = 0.0
 ## Frame data of the punch in progress (from tuning, or given to play_move).
 var _p_startup: int = 0
@@ -248,11 +258,39 @@ func play_move(side: String, heavy: bool, startup: int, active: int, recovery: i
 	_barrage = false
 	_dash_t = -1.0
 	_start_punch(side, heavy, maxi(startup, 1), maxi(active, 1), maxi(recovery, 1))
+	_move_kind = "heavy" if heavy else "jab"
+
+
+## Plays an attack by kind: "jab", "heavy", "dash_jab" (a long lunging straight) or
+## "knee" (a flying knee with the rear leg). Unknown kinds play as a jab or heavy.
+func play_move_kind(side: String, kind: StringName, startup: int, active: int, recovery: int) -> void:
+	var k: String = String(kind)
+	play_move(side, k != "jab", startup, active, recovery)
+	_move_kind = k
+
+
+## Perfect block: the lead arm slaps the attack aside, then back to the guard.
+func perfect_block() -> void:
+	_deflect_t = 0.0
+	_block_t = -1.0
+
+
+## Parried: the attacker is thrown open (arms up, leaning back) for `frames` (60 fps).
+func stagger(frames: int = 40) -> void:
+	cancel_moves()
+	_stagger_t = 0.0
+	_stagger_frames = float(maxi(frames, 8))
+
+
+## Barrage clash on or off: legs braced wide, the body driving into the other barrage.
+func set_clash(on: bool) -> void:
+	_clash = on
 
 
 ## Drops any punch, barrage or dash (for when the fighter is hit out of a move).
 func cancel_moves() -> void:
 	_punch_side = ""
+	_move_kind = ""
 	_barrage = false
 	_dash_t = -1.0
 	_smear_left = 0.0
@@ -341,6 +379,7 @@ func afterimage_alpha(index: int) -> float:
 
 
 func step(dt: float) -> void:
+	dt *= maxf(time_scale, 0.0)
 	if dt <= 0.0 or tuning == null:
 		return
 	var frames: float = dt * FPS
@@ -383,8 +422,24 @@ func step(dt: float) -> void:
 	var new_barrage_punch: bool = false
 	if _barrage:
 		new_barrage_punch = _apply_barrage(pose)
+		if _clash:
+			_lay(pose, tuning.clash_pose, 1.0)
+			_hips_offset += Vector3(0, -tuning.clash_drop, -tuning.clash_lean_in)
 		snap = true
 		_barrage_t += frames
+	if _deflect_t >= 0.0:
+		_apply_timed(pose, tuning.deflect_pose, _deflect_t, float(tuning.deflect_frames), tuning.deflect_hold_frames)
+		_punch_stiff = true
+		_deflect_t += frames
+		if _deflect_t >= tuning.deflect_frames:
+			_deflect_t = -1.0
+	if _stagger_t >= 0.0:
+		_apply_timed(pose, tuning.stagger_pose, _stagger_t, _stagger_frames, tuning.stagger_hold_frames)
+		_hips_offset += Vector3(0, -tuning.stagger_push.y, tuning.stagger_push.x) * clampf(1.0 - _stagger_t / _stagger_frames, 0.0, 1.0)
+		_punch_stiff = _stagger_t < 4.0
+		_stagger_t += frames
+		if _stagger_t >= _stagger_frames:
+			_stagger_t = -1.0
 	if _block_t >= 0.0:
 		_apply_block(pose)
 		_block_t += frames
@@ -776,8 +831,16 @@ func _apply_dash(pose: Dictionary) -> void:
 ## when the pose should snap.
 func _apply_punch(pose: Dictionary) -> bool:
 	var t: RigAnimationTuning = tuning
-	var out: Dictionary = _side(t.heavy_pose if _punch_heavy else t.jab_pose, _punch_side)
-	var chamber: Dictionary = _side(t.heavy_chamber_pose if _punch_heavy else t.chamber_pose, _punch_side)
+	var out_src: Dictionary = t.heavy_pose if _punch_heavy else t.jab_pose
+	var chamber_src: Dictionary = t.heavy_chamber_pose if _punch_heavy else t.chamber_pose
+	if _move_kind == "dash_jab" and not t.dash_jab_pose.is_empty():
+		out_src = t.dash_jab_pose
+		chamber_src = t.chamber_pose
+	elif _move_kind == "knee" and not t.knee_pose.is_empty():
+		out_src = t.knee_pose
+		chamber_src = t.knee_chamber_pose
+	var out: Dictionary = _side(out_src, _punch_side)
+	var chamber: Dictionary = _side(chamber_src, _punch_side)
 	var keys: Dictionary = {}
 	for key: String in chamber:
 		keys[key] = true
@@ -807,6 +870,8 @@ func _apply_punch(pose: Dictionary) -> bool:
 	var shift: Vector2 = t.heavy_body_shift if _punch_heavy else t.jab_body_shift
 	var wind: Vector2 = t.heavy_wind_shift if _punch_heavy else t.jab_wind_shift
 	_hips_offset += Vector3(0, -shift.y, -shift.x) * wb.y
+	if _move_kind == "knee":
+		_hips_offset.y += t.knee_hop * wb.y
 	_hips_offset += Vector3(0, -wind.y, wind.x) * wb.x * (1.0 - wb.y)
 	return snap
 
@@ -831,6 +896,8 @@ func _drop_streak() -> void:
 	if _punch_side == "" or _freeze_left > 0.0:
 		return
 	var streaks: int = tuning.heavy_streak if _punch_heavy else tuning.jab_streak
+	if _move_kind == "knee":
+		streaks = 0
 	var snap_start: float = float(maxi(_p_startup - tuning.snap_frames, 0))
 	if _streak_done < streaks and _punch_t > snap_start and _punch_t < float(_p_startup):
 		_spawn_afterimage(_punch_side)
@@ -839,6 +906,14 @@ func _drop_streak() -> void:
 
 func _follow_frames() -> int:
 	return tuning.heavy_follow_frames if _punch_heavy else tuning.follow_frames
+
+
+## Lays a reaction pose over the pose: snaps in, holds `hold` frames, then eases out by
+## `total` frames.
+func _apply_timed(pose: Dictionary, over: Dictionary, f: float, total: float, hold: int) -> void:
+	var h: float = float(hold)
+	var k: float = 1.0 if f < h else 1.0 - clampf((f - h) / maxf(total - h, 1.0), 0.0, 1.0)
+	_lay(pose, over, k * k * (3.0 - 2.0 * k))
 
 
 ## Which lead group a part is in (punch_lead keys: hips, torso, head, arm).
@@ -1098,10 +1173,22 @@ func _plant_feet(dt: float, gait: float) -> void:
 		if stepping_side == drag_side:
 			(_feet[drag_side] as Dictionary)["step"] = -1.0
 			stepping_side = ""
+	# The flying knee's leg leaves the ground (the punch side's rear leg, mirrored).
+	var knee_leg: String = ""
+	if _move_kind == "knee" and _punch_side != "":
+		knee_leg = _punch_side
 	for side: String in SIDES:
 		if not _has_leg(side):
 			continue
 		var ft: Dictionary = _feet[side]
+		if side == knee_leg:
+			ft["planted"] = false
+			ft["step"] = -1.0
+			ft["w"] = maxf(0.0, float(ft["w"]) - t.release_rate * 2.0 * dt)
+			if float(ft["w"]) > 0.0:
+				var fkw: Vector3 = world * _in_rig(rig["foot_" + side]).origin
+				solves.append([side, to_rig * fkw.lerp(ft["lock"] as Vector3, float(ft["w"])), 0.0, float(ft["yaw"]) - root_yaw, 0.0])
+			continue
 		var fk_rig: Vector3 = _in_rig(rig["foot_" + side]).origin
 		var fk: Vector3 = world * fk_rig
 		var fk_ground: Vector3 = Vector3(fk.x, ground_y, fk.z)
