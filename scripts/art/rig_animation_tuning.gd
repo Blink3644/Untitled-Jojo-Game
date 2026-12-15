@@ -12,8 +12,12 @@ extends Resource
 @export_group("Smoothing")
 ## How fast parts move toward their target pose, per second (Veloren uses 15).
 @export var smooth_rate: float = 0.0
-## Slower rate for the head and hands, so they trail the body a little.
-@export var trail_rate: float = 0.0
+## The upper body follows its pose through a spring: frequency (Hz) and damping
+## (1 = no overshoot, lower overshoots and settles). Head and hands use a lower
+## frequency, so they trail the body a little.
+@export var spring_freq: float = 3.2
+@export var trail_freq: float = 2.4
+@export var spring_damping: float = 0.6
 ## Faster rate for the legs, so smoothing doesn't shrink the stride and slide the feet.
 @export var leg_rate: float = 60.0
 
@@ -60,6 +64,45 @@ extends Resource
 @export var walk_lean: float = 0.0
 @export var run_lean: float = 0.0
 
+@export_group("Direction")
+## Strafing and backpedalling: the stride turns toward the direction of travel, up to
+## this much by the hips (degrees), the rest by the thighs.
+@export var strafe_hips_max: float = 45.0
+## How much of the hips' turn the chest undoes (1 = the chest keeps facing the target).
+@export var strafe_chest_keep: float = 0.85
+## Travel more than back_enter degrees off facing runs the cycle backward (backpedal);
+## it turns forward again under back_exit.
+@export var back_enter: float = 115.0
+@export var back_exit: float = 75.0
+## How fast the stride turns to a new direction, per second.
+@export var dir_rate: float = 14.0
+## Chest lean per m/s² of forward acceleration (degrees) and its limit.
+@export var accel_lean: float = 0.35
+@export var accel_lean_max: float = 10.0
+## Chest roll into turns, degrees per (rad/s of turn x m/s of speed), and its limit.
+@export var bank: float = 1.2
+@export var bank_max: float = 8.0
+
+@export_group("Feet")
+## A walking foot locks when its ankle is this close to the ground (m) and lets go
+## above release_height.
+@export var plant_height: float = 0.03
+@export var release_height: float = 0.05
+## How fast a lock blends in and out, per second.
+@export var plant_rate: float = 30.0
+@export var release_rate: float = 20.0
+## A lock lets go if the keyed foot gets this far from it (m).
+@export var max_lock_stretch: float = 0.3
+## Standing: a foot steps when its keyed spot is this far from where it stands (m) or
+## the body has turned this far (degrees). A step takes step_frames and lifts step_height.
+@export var step_distance: float = 0.2
+@export var step_turn: float = 40.0
+@export var step_frames: int = 8
+@export var step_height: float = 0.08
+## Standing body moving faster than this (m/s, an attack's step-in, a shove): the back
+## foot drags and the front foot steps ahead.
+@export var drag_speed: float = 1.2
+
 @export_group("Idle")
 @export var breath_period: float = 0.0
 @export var breath_degrees: float = 0.0
@@ -86,6 +129,20 @@ extends Resource
 @export var chamber_pose: Dictionary = {}
 @export var jab_pose: Dictionary = {}
 @export var heavy_pose: Dictionary = {}
+## The heavy's own wind-up: a deeper coil, body turned away, rear fist cocked.
+@export var heavy_chamber_pose: Dictionary = {}
+## Frames each body group runs ahead of the arm (hips, torso, head, arm), so the hips
+## start the punch and the arm finishes it.
+@export var punch_lead: Dictionary = {}
+## Frames the fist stays out after the active frames before it eases back.
+@export var follow_frames: int = 3
+## The stretch frame: the forearm stretches this much along its length for the last
+## smear_frames of startup.
+@export var smear_frames: int = 2
+@export var smear_stretch: float = 1.4
+## How far the body drives into a punch: (forward, down) in metres.
+@export var jab_body_shift: Vector2 = Vector2(0.07, 0.02)
+@export var heavy_body_shift: Vector2 = Vector2(0.16, 0.06)
 
 @export_group("Barrage")
 ## Frames per punch; arms alternate each punch.
@@ -108,3 +165,35 @@ extends Resource
 @export var hit_pose: Dictionary = {}
 ## Frames to ease back from the recoil.
 @export var hit_frames: int = 0
+## Heavy hits: recoil size multiplier and frames.
+@export var hit_heavy_scale: float = 1.35
+@export var hit_heavy_frames: int = 30
+## Chest twist (degrees), alternating left and right hit to hit.
+@export var hit_twist: float = 10.0
+## The hips are shoved (back, down) in metres, light and heavy.
+@export var hit_push: Vector2 = Vector2(0.06, 0.02)
+@export var hit_heavy_push: Vector2 = Vector2(0.14, 0.06)
+## Side-to-side shiver of the struck body during hitstop (m).
+@export var hitstop_shake: float = 0.012
+## A blocked hit shoves the guard: pose added, frames, hips pushed back (m).
+@export var block_pose: Dictionary = {}
+@export var block_frames: int = 12
+@export var block_push: float = 0.035
+
+@export_group("Dash")
+## The dash pose (forward and sideways) and the backstep pose, held for the dash.
+@export var dash_pose: Dictionary = {}
+@export var dash_back_pose: Dictionary = {}
+## Frames when the caller doesn't say; skid frames easing out after.
+@export var dash_frames: int = 16
+@export var dash_skid_frames: int = 10
+## How low the hips drop in the dash (m).
+@export var dash_drop: float = 0.0
+
+@export_group("Air")
+## Rising (tucked) and falling (reaching down) poses, blended by vertical speed.
+@export var air_rise_pose: Dictionary = {}
+@export var air_fall_pose: Dictionary = {}
+## Landing: frames and how far the hips dip (m) on a hard landing.
+@export var land_frames: int = 12
+@export var land_dip: float = 0.09

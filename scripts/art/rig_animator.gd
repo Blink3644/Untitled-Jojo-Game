@@ -1,17 +1,21 @@
 class_name RigAnimator
 extends Node
 ## Poses a converted character's 15-part voxel rig from code: idle breathing, a guard
-## stance, walk and run from move speed, jab and heavy punches from frame data, a
-## barrage with afterimages, hit recoil and hitstop. Works on any converted model,
-## because it only turns the part nodes at their joints.
+## stance, walk and run in any direction (strafe and backpedal under lock-on), planted
+## feet with leg IK and automatic steps, hip-led punches with follow-through, a barrage
+## with afterimages, dash and jump poses, hit and block reactions, and hitstop. Works on
+## any converted model, because it only turns the part nodes at their joints.
 ##
-## Each frame it builds a target pose (part -> Euler degrees, plus a hips offset) and
-## moves each part toward it at `smooth_rate` (head and hands slower, so they trail).
-## Punch extension, barrage punches and hit recoil snap with no smoothing, so hits read.
+## Each frame it builds a target pose (part -> Euler degrees, plus a hips offset). The
+## upper body follows it through a spring (second-order dynamics), so stops overshoot a
+## little and settle; the legs follow tightly. Punch extension, barrage punches and hit
+## recoil snap with no smoothing, so hits read. A last pass bends each leg (two-bone IK)
+## so a planted foot stays where it touched the ground.
 ##
 ## Use: add as a child, call setup_from_model(character_model) (or setup(rig) with
-## your own nodes), then set_move_speed / set_guard / play_punch / ... All numbers come
-## from `tuning` (res://data/animation/rig_animation_default.tres).
+## your own nodes), then set_world_velocity / set_airborne / set_guard / play_move /
+## dash / hit_by / block_hit ... All numbers come from `tuning`
+## (res://data/animation/rig_animation_default.tres).
 ## The player drives it from its fight state (Player._animate).
 
 const DEFAULT_TUNING: String = "res://data/animation/rig_animation_default.tres"
@@ -20,8 +24,14 @@ const TRAILING: PackedStringArray = ["head", "hand_l", "hand_r"]
 ## Legs follow their keys tightly: smoothing at the walk cycle's speed would shrink the
 ## stride and slide the planted foot.
 const LEGS: PackedStringArray = ["leg_l", "leg_r", "shin_l", "shin_r", "foot_l", "foot_r"]
+const SIDES: PackedStringArray = ["l", "r"]
 
 @export var tuning: RigAnimationTuning
+## The rig stays in place while "moving" (model viewer): feet plant as if the body
+## travelled at the given velocity. Rigs outside the scene tree always do this.
+@export var treadmill: bool = false
+## Off: feet follow the keyed pose and never lock to the ground (a body lying down).
+var plant_feet: bool = true
 
 ## Part key (VoxelParts.PART_NAMES) -> Node3D. Missing parts are skipped.
 var rig: Dictionary = {}
@@ -33,13 +43,35 @@ var hold_phase: bool = false
 var afterimages: Array[Node3D] = []
 
 var _speed: float = 0.0
+## Horizontal velocity in the body's frame (-Z forward, +X right), m/s.
+var _vel: Vector3 = Vector3.ZERO
+var _vel_prev: Vector3 = Vector3.ZERO
+var _accel_fwd: float = 0.0
+var _turn_rate: float = 0.0
+var _last_yaw: float = 0.0
+var _have_yaw: bool = false
+## Direction the legs travel, relative to facing (degrees), and whether the cycle runs
+## backward (backpedal).
+var _dir_deg: float = 0.0
+var _backward: bool = false
 var _guard: bool = false
+var _stunned: bool = false
+var _airborne: bool = false
+var _air_vy: float = 0.0
+var _land_t: float = -1.0
+var _land_k: float = 0.0
 var _time: float = 0.0
 var _freeze_left: float = 0.0
 var _rest_pos: Dictionary = {}
 var _target: Dictionary = {}
 var _hips_offset: Vector3 = Vector3.ZERO
 var _rig_root: Node3D = null
+# Pose state each part is at (degrees) and its spring velocity.
+var _cur: Dictionary = {}
+var _cur_vel: Dictionary = {}
+var _hips_pos: Vector3 = Vector3.ZERO
+var _hips_pos_vel: Vector3 = Vector3.ZERO
+var _virtual_root: Transform3D = Transform3D.IDENTITY
 # Punch state: side "l"/"r" or "" when idle; clock in 60 fps frames.
 var _punch_side: String = ""
 var _punch_heavy: bool = false
@@ -54,6 +86,17 @@ var _barrage_index: int = -1
 var _image_age: Array[float] = []
 var _hit_t: float = -1.0
 var _hit_sign: float = 1.0
+var _hit_heavy: bool = false
+var _hit_count: int = 0
+var _block_t: float = -1.0
+var _block_heavy: bool = false
+var _dash_t: float = -1.0
+var _dash_frames: int = 0
+var _smear_side: String = ""
+var _smear_left: float = 0.0
+## Per leg ("l"/"r"): planting and stepping state (see _feet).
+var _feet: Dictionary = {}
+var _ankle_rest_y: float = 0.0
 ## Metres the planted foot travels back per locomotion cycle with the walk and run keys,
 ## measured from this rig's legs at setup (0: no legs, fall back to `cadence`).
 var stride_walk: float = 0.0
@@ -76,15 +119,30 @@ func _process(delta: float) -> void:
 func setup(parts: Dictionary) -> void:
 	rig = parts.duplicate()
 	_rest_pos.clear()
+	_cur.clear()
+	_cur_vel.clear()
 	_rig_root = null
 	for key: String in rig:
 		var n: Node3D = rig[key]
 		_rest_pos[key] = n.position
+		_cur[key] = n.rotation_degrees
+		_cur_vel[key] = Vector3.ZERO
+	_hips_pos = Vector3.ZERO
+	_hips_pos_vel = Vector3.ZERO
 	var top: Node3D = rig.get("hips", rig.get("torso", null))
 	if top == null and not rig.is_empty():
 		top = rig.values()[0]
 	if top != null and top.get_parent() is Node3D:
 		_rig_root = top.get_parent() as Node3D
+	_ankle_rest_y = 0.0
+	if _has_leg("l"):
+		_ankle_rest_y = (_rest_pos.get("hips", Vector3.ZERO) as Vector3).y + (_rest_pos["leg_l"] as Vector3).y + (_rest_pos["shin_l"] as Vector3).y + (_rest_pos["foot_l"] as Vector3).y
+	_feet.clear()
+	for side: String in SIDES:
+		_feet[side] = {"w": 0.0, "lock": Vector3.ZERO, "yaw": 0.0, "planted": false,
+			"step": -1.0, "from": Vector3.ZERO, "from_yaw": 0.0, "prev": Vector3.ZERO, "have_prev": false}
+	_have_yaw = false
+	_virtual_root = Transform3D.IDENTITY
 	_measure_strides()
 	_clear_afterimages()
 
@@ -113,12 +171,42 @@ func setup_from_model(model: CharacterModel) -> void:
 	setup(parts)
 
 
+## Forward speed only (old callers, the model viewer). Prefer set_velocity.
 func set_move_speed(metres_per_second: float) -> void:
-	_speed = maxf(metres_per_second, 0.0)
+	set_velocity(Vector3(0, 0, -maxf(metres_per_second, 0.0)))
+
+
+## Horizontal velocity in the body's own frame: -Z forward, +X to the right, m/s.
+func set_velocity(local: Vector3) -> void:
+	_vel = Vector3(local.x, 0.0, local.z)
+	_speed = _vel.length()
+
+
+## Horizontal velocity in world space; turned into the body's frame with the rig's facing.
+func set_world_velocity(world: Vector3) -> void:
+	var b: Basis = Basis.IDENTITY
+	if _rig_root != null and _rig_root.is_inside_tree():
+		b = _rig_root.global_basis.orthonormalized()
+	set_velocity(b.inverse() * Vector3(world.x, 0.0, world.z))
+
+
+## In the air (jumping, knocked up): vertical speed picks a rising or falling pose.
+## Landing dips the hips and plants both feet.
+func set_airborne(on: bool, vertical_speed: float = 0.0) -> void:
+	if _airborne and not on:
+		_land_t = 0.0
+		_land_k = clampf(-_air_vy / 8.0, 0.35, 1.0)
+	_airborne = on
+	_air_vy = vertical_speed
 
 
 func set_guard(on: bool) -> void:
 	_guard = on
+
+
+## Hitstun, guard break, knockdown: no walk cycle; the feet skid if the body slides.
+func set_stunned(on: bool) -> void:
+	_stunned = on
 
 
 ## Starts a punch with the left ("l") or right ("r") hand. Returns false while another
@@ -140,13 +228,16 @@ func play_move(side: String, heavy: bool, startup: int, active: int, recovery: i
 	if side != "l" and side != "r":
 		return
 	_barrage = false
+	_dash_t = -1.0
 	_start_punch(side, heavy, maxi(startup, 1), maxi(active, 1), maxi(recovery, 1))
 
 
-## Drops any punch or barrage (for when the fighter is hit out of a move).
+## Drops any punch, barrage or dash (for when the fighter is hit out of a move).
 func cancel_moves() -> void:
 	_punch_side = ""
 	_barrage = false
+	_dash_t = -1.0
+	_smear_left = 0.0
 
 
 func _start_punch(side: String, heavy: bool, startup: int, active: int, recovery: int) -> void:
@@ -156,6 +247,7 @@ func _start_punch(side: String, heavy: bool, startup: int, active: int, recovery
 	_p_startup = startup
 	_p_active = active
 	_p_recovery = recovery
+	_smear_left = 0.0
 
 
 func start_barrage() -> void:
@@ -170,10 +262,33 @@ func stop_barrage() -> void:
 	_barrage = false
 
 
+## The quickstep dash: a low lean into the direction of travel (the current velocity),
+## held for `frames` 60 fps frames, then a skid to a stop.
+func dash(frames: int = 0) -> void:
+	_punch_side = ""
+	_barrage = false
+	_dash_t = 0.0
+	_dash_frames = frames if frames > 0 else tuning.dash_frames
+
+
 ## Recoil from a hit, from the front or from behind. Snaps, then eases back.
 func hit(from_front: bool) -> void:
+	hit_by(from_front, false)
+
+
+## Recoil from a hit; heavy hits throw the body further and take longer to recover.
+func hit_by(from_front: bool, heavy: bool) -> void:
 	_hit_t = 0.0
 	_hit_sign = 1.0 if from_front else -1.0
+	_hit_heavy = heavy
+	_hit_count += 1
+	_block_t = -1.0
+
+
+## A blocked hit: the guard is shoved back a little.
+func block_hit(heavy: bool) -> void:
+	_block_t = 0.0
+	_block_heavy = heavy
 
 
 ## Hitstop: holds the pose and every clock for this long.
@@ -195,6 +310,11 @@ func target_rotation(part: String) -> Vector3:
 	return _target.get(part, Vector3.ZERO)
 
 
+## Blend weight (0..1) of a leg's foot lock: 1 = the foot is pinned where it landed.
+func foot_lock_weight(side: String) -> float:
+	return float((_feet.get(side, {}) as Dictionary).get("w", 0.0))
+
+
 func afterimage_alpha(index: int) -> float:
 	if index < 0 or index >= _image_age.size():
 		return 0.0
@@ -208,16 +328,30 @@ func step(dt: float) -> void:
 	if _freeze_left > 0.0:
 		_freeze_left -= dt
 		if _hit_t != 0.0:
+			_hitstop_shake()
 			return
 		# A fresh hit shows its recoil at once; then hitstop holds it.
 		frames = 0.0
 	else:
 		_time += dt
-	if not hold_phase and _speed > 0.0 and frames > 0.0:
-		phase += cycle_rate() * dt
+	_track_motion(dt, frames > 0.0)
+	var gait: float = _gait_weight()
+	if not hold_phase and _speed > 0.0 and frames > 0.0 and gait > 0.0:
+		phase += cycle_rate() * dt * (-1.0 if _backward else 1.0)
 
-	var pose: Dictionary = _base_pose()
+	var pose: Dictionary = _base_pose(gait)
 	var snap: bool = false
+	if _airborne:
+		_apply_air(pose)
+	if _dash_t >= 0.0:
+		_apply_dash(pose)
+		_dash_t += frames
+		if _dash_t >= _dash_frames + tuning.dash_skid_frames:
+			_dash_t = -1.0
+	if _land_t >= 0.0:
+		_land_t += frames
+		if _land_t >= tuning.land_frames:
+			_land_t = -1.0
 	if _punch_side != "":
 		# Advance first, so the pose shown after N frames is frame N of the move.
 		_punch_t += frames
@@ -230,43 +364,78 @@ func step(dt: float) -> void:
 		new_barrage_punch = _apply_barrage(pose)
 		snap = true
 		_barrage_t += frames
+	if _block_t >= 0.0:
+		_apply_block(pose)
+		_block_t += frames
+		if _block_t >= tuning.block_frames:
+			_block_t = -1.0
 	if _hit_t >= 0.0:
 		_apply_hit(pose)
 		snap = true
 		_hit_t += frames
-		if _hit_t >= tuning.hit_frames:
+		if _hit_t >= (tuning.hit_heavy_frames if _hit_heavy else tuning.hit_frames):
 			_hit_t = -1.0
 
 	_target = pose
-	# Legs and the hips bob follow tightly while walking; standing poses (guard) keep the
-	# softer smoothing.
-	var gait_rate: float = lerpf(tuning.smooth_rate, tuning.leg_rate, clampf(_speed / tuning.walk_speed, 0.0, 1.0))
-	for key: String in rig:
-		if not is_instance_valid(rig[key]):
-			continue  # the model reloaded and setup() wasn't called again
-		var n: Node3D = rig[key]
-		var goal: Vector3 = pose.get(key, Vector3.ZERO)
-		if snap:
-			n.rotation_degrees = goal
-		else:
-			var rate: float = tuning.smooth_rate
-			if key in TRAILING:
-				rate = tuning.trail_rate
-			elif key in LEGS:
-				rate = gait_rate
-			n.rotation_degrees = n.rotation_degrees.lerp(goal, minf(rate * dt, 1.0))
-	if rig.has("hips") and is_instance_valid(rig["hips"]):
-		var hips: Node3D = rig["hips"]
-		var goal_pos: Vector3 = (_rest_pos["hips"] as Vector3) + _hips_offset
-		# The bob is part of the gait, so it follows as tightly as the legs.
-		hips.position = goal_pos if snap else hips.position.lerp(goal_pos, minf(gait_rate * dt, 1.0))
+	_follow(pose, snap, dt, gait)
+	_apply_smear(frames)
+	_plant_feet(dt, gait)
 
-	# Fists close to fight (guard, punches, barrage) and open otherwise.
-	_set_fists(_guard or _punch_side != "" or _barrage)
+	# Fists close to fight (guard, punches, barrage, dash) and open otherwise.
+	_set_fists(_guard or _punch_side != "" or _barrage or _dash_t >= 0.0)
 
 	_age_afterimages(frames)
 	if new_barrage_punch:
 		_spawn_afterimage("r" if _barrage_index % 2 == 0 else "l")
+
+
+## Moves each part toward its target pose: legs tightly, the rest through a spring
+## (overshoot and settle), everything at once when `snap`.
+func _follow(pose: Dictionary, snap: bool, dt: float, gait: float) -> void:
+	var t: RigAnimationTuning = tuning
+	var leg_rate: float = lerpf(t.smooth_rate, t.leg_rate, gait)
+	var big_step: bool = dt > 0.1  # a hitch or a test's long frame: land on the pose
+	for key: String in rig:
+		if not is_instance_valid(rig[key]):
+			continue  # the model reloaded and setup() wasn't called again
+		var goal: Vector3 = pose.get(key, Vector3.ZERO)
+		var cur: Vector3 = _cur.get(key, goal)
+		var vel: Vector3 = _cur_vel.get(key, Vector3.ZERO)
+		if snap or big_step:
+			cur = goal
+			vel = Vector3.ZERO
+		elif key in LEGS:
+			cur = cur.lerp(goal, minf(leg_rate * dt, 1.0))
+			vel = Vector3.ZERO
+		else:
+			var f: float = t.trail_freq if key in TRAILING else t.spring_freq
+			var res: Array = _spring(cur, vel, goal, f, t.spring_damping, dt)
+			cur = res[0]
+			vel = res[1]
+		_cur[key] = cur
+		_cur_vel[key] = vel
+		(rig[key] as Node3D).rotation_degrees = cur
+	if rig.has("hips") and is_instance_valid(rig["hips"]):
+		var hips: Node3D = rig["hips"]
+		var goal_pos: Vector3 = _hips_offset
+		if snap or big_step:
+			_hips_pos = goal_pos
+			_hips_pos_vel = Vector3.ZERO
+		else:
+			# The bob is part of the gait, so it follows as tightly as the legs.
+			_hips_pos = _hips_pos.lerp(goal_pos, minf(maxf(leg_rate, t.smooth_rate) * dt, 1.0))
+		hips.position = (_rest_pos["hips"] as Vector3) + _hips_pos
+
+
+## Second-order dynamics (t3ssel8r): a critically-to-under-damped spring toward x.
+## Returns [y, yd]. Stable for any dt (k2 is clamped).
+static func _spring(y: Vector3, yd: Vector3, x: Vector3, f: float, zeta: float, dt: float) -> Array:
+	var k1: float = zeta / (PI * f)
+	var k2: float = 1.0 / ((TAU * f) * (TAU * f))
+	var k2s: float = maxf(k2, maxf(dt * dt / 2.0 + dt * k1 / 2.0, dt * k1))
+	var ny: Vector3 = y + dt * yd
+	var nyd: Vector3 = yd + dt * (x - ny - k1 * yd) / k2s
+	return [ny, nyd]
 
 
 ## Shows each hand's "Fist" mesh instead of its open "Mesh" (rigs without fists keep
@@ -282,6 +451,57 @@ func _set_fists(closed: bool) -> void:
 			continue
 		fist.visible = closed
 		open.visible = not closed
+
+
+# --- Motion ----------------------------------------------------------------------
+
+## Where the rig is in the world: its root's transform, or a virtual one moved by the
+## velocity (treadmill, tests outside the tree).
+func _world_xf() -> Transform3D:
+	if not treadmill and _rig_root != null and _rig_root.is_inside_tree():
+		return _rig_root.global_transform
+	var base: Transform3D = Transform3D.IDENTITY
+	if _rig_root != null and _rig_root.is_inside_tree():
+		base = _rig_root.global_transform
+	return base * _virtual_root
+
+
+## Acceleration (for the lean), turn rate (for banking), travel direction, treadmill.
+func _track_motion(dt: float, running: bool) -> void:
+	var t: RigAnimationTuning = tuning
+	if running:
+		_virtual_root.origin += _vel * dt
+	var a: float = -(_vel.z - _vel_prev.z) / dt  # forward acceleration
+	_vel_prev = _vel
+	_accel_fwd = lerpf(_accel_fwd, clampf(a, -60.0, 60.0), minf(10.0 * dt, 1.0))
+	var yaw: float = 0.0
+	if _rig_root != null and _rig_root.is_inside_tree():
+		var z: Vector3 = _rig_root.global_basis.z
+		yaw = atan2(z.x, z.z)
+	if _have_yaw:
+		var rate: float = wrapf(yaw - _last_yaw, -PI, PI) / dt
+		_turn_rate = lerpf(_turn_rate, clampf(rate, -20.0, 20.0), minf(10.0 * dt, 1.0))
+	_last_yaw = yaw
+	_have_yaw = true
+	if _speed < 0.05:
+		return
+	# Direction of travel relative to facing: 0 ahead, +90 right. Past back_enter the
+	# cycle runs backward (backpedal); it comes forward again under back_exit.
+	var deg: float = rad_to_deg(atan2(_vel.x, -_vel.z))
+	if _backward and absf(deg) < t.back_exit:
+		_backward = false
+	elif not _backward and absf(deg) > t.back_enter:
+		_backward = true
+	var goal: float = wrapf(deg - 180.0, -180.0, 180.0) if _backward else deg
+	_dir_deg = lerpf(_dir_deg, goal, minf(t.dir_rate * dt, 1.0))
+
+
+## How much of the walk/run cycle plays: none during punches, the dash, hits and in the
+## air (the feet step or skid instead).
+func _gait_weight() -> float:
+	if _punch_side != "" or _barrage or _dash_t >= 0.0 or _hit_t >= 0.0 or _airborne or _stunned:
+		return 0.0
+	return clampf(_speed / tuning.walk_speed, 0.0, 1.0)
 
 
 # --- Poses ---------------------------------------------------------------------
@@ -345,12 +565,16 @@ func _rig_scale() -> float:
 	return 1.0
 
 
+func _has_leg(side: String) -> bool:
+	return rig.has("leg_" + side) and rig.has("shin_" + side) and rig.has("foot_" + side)
+
+
 ## Metres the left ankle moves backward per cycle while it's planted (lowest, within 2%
 ## of the leg's length of the lowest point), for one set of leg keys, from the rig's own
 ## joint offsets. Hips yaw and foot roll are left out: they barely move the ankle along
 ## the walk. 0 when the rig has no leg.
 func stance_travel(thigh_keys: PackedFloat32Array, knee_keys: PackedFloat32Array, bob: float) -> float:
-	if not (rig.has("leg_l") and rig.has("shin_l") and rig.has("foot_l")):
+	if not _has_leg("l"):
 		return 0.0
 	if thigh_keys.is_empty() or knee_keys.is_empty():
 		return 0.0
@@ -388,13 +612,11 @@ func stance_travel(thigh_keys: PackedFloat32Array, knee_keys: PackedFloat32Array
 	return maxf(total / count, 0.0)
 
 
-## Idle or guard, with locomotion laid in by speed.
-func _base_pose() -> Dictionary:
+## Idle or guard, with locomotion laid in by `gait` (0 stand .. 1 full stride).
+func _base_pose(gait: float) -> Dictionary:
 	var t: RigAnimationTuning = tuning
 	var pose: Dictionary = {}
 	_hips_offset = Vector3.ZERO
-	# How much of a stride: grows to a full walk, then blends walk -> run.
-	var stride: float = clampf(_speed / t.walk_speed, 0.0, 1.0)
 	var run: float = clampf((_speed - t.walk_speed) / (t.run_speed - t.walk_speed), 0.0, 1.0)
 	var u: float = fposmod(phase, 1.0)
 
@@ -410,69 +632,181 @@ func _base_pose() -> Dictionary:
 		pose["torso"] = (pose.get("torso", Vector3.ZERO) as Vector3) + Vector3(breath, 0, 0)
 		_hips_offset.y = -t.guard_drop
 
-	if stride <= 0.0:
+	# Lean into acceleration and bank into turns (both fade in with speed).
+	var moving: float = clampf(_speed / t.walk_speed, 0.0, 1.0)
+	var lean_acc: float = clampf(_accel_fwd * t.accel_lean, -t.accel_lean_max, t.accel_lean_max) * moving
+	var bank: float = clampf(_turn_rate * _speed * t.bank, -t.bank_max, t.bank_max)
+	pose["torso"] = (pose["torso"] as Vector3) + Vector3(-lean_acc, 0, bank)
+
+	# Landing: the hips drop, then come back (the planted legs bend to match).
+	if _land_t >= 0.0:
+		var lk: float = _land_t / float(t.land_frames)
+		_hips_offset.y -= t.land_dip * _land_k * sin(PI * minf(lk * 1.6, 1.0)) * (1.0 - lk * 0.4)
+		pose["torso"] = (pose["torso"] as Vector3) + Vector3(-12.0 * _land_k * (1.0 - lk), 0, 0)
+
+	if gait <= 0.0:
 		return pose
 
-	# Legs: keyed curves, the right leg half a cycle behind the left.
+	# Legs: keyed curves, the right leg half a cycle behind the left. The whole stride is
+	# turned toward the direction of travel: part by the hips, the rest by the thighs.
 	var boost: float = _stride_boost()  # the thigh swings wider when sprinting
-	for side: String in ["l", "r"]:
+	# +Y turns the body left, and _dir_deg is positive to the right: hence the minus.
+	var turn: float = -_dir_deg * gait
+	var hips_turn: float = clampf(turn, -t.strafe_hips_max, t.strafe_hips_max)
+	var leg_turn: float = turn - hips_turn
+	for side: String in SIDES:
 		var lu: float = u if side == "l" else fposmod(u + 0.5, 1.0)
 		var thigh: float = lerpf(_key(t.walk_thigh, lu), _key(t.run_thigh, lu), run) * boost
 		var knee: float = lerpf(_key(t.walk_knee, lu), _key(t.run_knee, lu), run)
 		var foot: float = lerpf(_key(t.walk_foot, lu), _key(t.run_foot, lu), run)
-		for pair: Array in [["leg_", Vector3(thigh, 0, 0)], ["shin_", Vector3(knee, 0, 0)], ["foot_", Vector3(foot, 0, 0)]]:
+		for pair: Array in [["leg_", Vector3(thigh, leg_turn, 0)], ["shin_", Vector3(knee, 0, 0)], ["foot_", Vector3(foot, 0, 0)]]:
 			var key: String = (pair[0] as String) + side
 			var still: Vector3 = pose.get(key, Vector3.ZERO)
-			pose[key] = still.lerp(pair[1] as Vector3, stride)
+			pose[key] = still.lerp(pair[1] as Vector3, gait)
 
 	# Hips: bob twice a cycle (lowest just after each contact), yaw with the legs.
-	var bob: float = lerpf(t.walk_bob, t.run_bob, run) * stride
+	var bob: float = lerpf(t.walk_bob, t.run_bob, run) * gait
 	_hips_offset.y += -bob * cos(TAU * 2.0 * (u - 0.125))
-	var yaw: float = -lerpf(t.walk_pelvis_yaw, t.run_pelvis_yaw, run) * stride * cos(TAU * u)
-	var chest_world: float = lerpf(t.walk_chest_twist, t.run_chest_twist, run) * stride * cos(TAU * u)
-	var lean: float = lerpf(t.walk_lean, t.run_lean, run) * stride
-	pose["hips"] = (pose.get("hips", Vector3.ZERO) as Vector3) + Vector3(0, yaw, 0)
-	pose["torso"] = (pose.get("torso", Vector3.ZERO) as Vector3) + Vector3(-lean, chest_world - yaw, 0)
-	pose["head"] = (pose.get("head", Vector3.ZERO) as Vector3) + Vector3(lean * 0.5, -chest_world * t.head_steady, 0)
+	var yaw: float = -lerpf(t.walk_pelvis_yaw, t.run_pelvis_yaw, run) * gait * cos(TAU * u)
+	var chest_world: float = lerpf(t.walk_chest_twist, t.run_chest_twist, run) * gait * cos(TAU * u)
+	# Backpedalling leans back a little instead of forward.
+	var lean: float = lerpf(t.walk_lean, t.run_lean, run) * gait * (-0.4 if _backward else 1.0)
+	pose["hips"] = (pose.get("hips", Vector3.ZERO) as Vector3) + Vector3(0, yaw + hips_turn, 0)
+	# The chest turns back toward the facing (the target, under lock-on).
+	pose["torso"] = (pose.get("torso", Vector3.ZERO) as Vector3) + Vector3(-lean, chest_world - yaw - hips_turn * t.strafe_chest_keep, 0)
+	pose["head"] = (pose.get("head", Vector3.ZERO) as Vector3) + Vector3(lean * 0.5, -chest_world * t.head_steady - hips_turn * (1.0 - t.strafe_chest_keep), 0)
 
 	# Arms swing opposite the legs, a little late. The guard keeps its hands up.
 	if not _guard:
-		var swing: float = lerpf(t.walk_arm_swing, t.run_arm_swing, run) * stride
-		var elbow: float = lerpf(t.walk_elbow, t.run_elbow, run) * stride
+		var swing: float = lerpf(t.walk_arm_swing, t.run_arm_swing, run) * gait
+		var elbow: float = lerpf(t.walk_elbow, t.run_elbow, run) * gait
 		var s: float = cos(TAU * (u - t.arm_lag))
 		pose["arm_r"] = (pose["arm_r"] as Vector3) + Vector3(swing * s, 0, 0)
 		pose["arm_l"] = (pose["arm_l"] as Vector3) + Vector3(-swing * s, 0, 0)
-		pose["forearm_r"] = Vector3(elbow + t.elbow_swing * stride * maxf(s, 0.0), 0, 0)
-		pose["forearm_l"] = Vector3(elbow + t.elbow_swing * stride * maxf(-s, 0.0), 0, 0)
+		pose["forearm_r"] = Vector3(elbow + t.elbow_swing * gait * maxf(s, 0.0), 0, 0)
+		pose["forearm_l"] = Vector3(elbow + t.elbow_swing * gait * maxf(-s, 0.0), 0, 0)
 	return pose
 
 
-## Lays the punch over the pose. Returns true when the pose should snap.
+## Jump and fall: tuck rising, reach down falling.
+func _apply_air(pose: Dictionary) -> void:
+	var t: RigAnimationTuning = tuning
+	var k: float = clampf(0.5 - _air_vy / 8.0, 0.0, 1.0)  # 0 rising fast .. 1 falling fast
+	var air: Dictionary = {}
+	for key: String in t.air_rise_pose:
+		air[key] = t.air_rise_pose[key]
+	for key: String in t.air_fall_pose:
+		air[key] = (air.get(key, Vector3.ZERO) as Vector3).lerp(t.air_fall_pose[key], k)
+	for key: String in t.air_rise_pose:
+		if not t.air_fall_pose.has(key):
+			air[key] = (air[key] as Vector3).lerp(Vector3.ZERO, k)
+	_lay(pose, air, 1.0)
+
+
+## The dash: a held lean into the travel direction (backward dashes lean back), then
+## the skid out of it.
+func _apply_dash(pose: Dictionary) -> void:
+	var t: RigAnimationTuning = tuning
+	var f: float = _dash_t
+	var k: float = 1.0
+	if f < 2.0:
+		k = f / 2.0
+	elif f > _dash_frames:
+		k = 1.0 - (f - _dash_frames) / float(t.dash_skid_frames)
+	var deg: float = rad_to_deg(atan2(_vel.x, -_vel.z)) if _speed > 0.5 else 0.0
+	var back: bool = absf(deg) > 110.0
+	var src: Dictionary = t.dash_back_pose if back else t.dash_pose
+	var turn: float = -clampf(wrapf(deg - 180.0, -180.0, 180.0) if back else deg, -t.strafe_hips_max, t.strafe_hips_max)
+	var over: Dictionary = {}
+	for key: String in src:
+		over[key] = src[key]
+	over["hips"] = (over.get("hips", Vector3.ZERO) as Vector3) + Vector3(0, turn, 0)
+	over["torso"] = (over.get("torso", Vector3.ZERO) as Vector3) + Vector3(0, -turn * t.strafe_chest_keep, 0)
+	_lay(pose, over, clampf(k, 0.0, 1.0))
+	_hips_offset.y -= t.dash_drop * clampf(k, 0.0, 1.0)
+
+
+## Lays the punch over the pose, hips first: the hips and legs run `punch_lead` frames
+## ahead of the arm, the chest and head part way (energy goes up the body). Returns true
+## when the pose should snap.
 func _apply_punch(pose: Dictionary) -> bool:
 	var t: RigAnimationTuning = tuning
-	var startup: int = _p_startup
-	var active: int = _p_active
 	var out: Dictionary = _side(t.heavy_pose if _punch_heavy else t.jab_pose, _punch_side)
-	var chamber: Dictionary = _side(t.chamber_pose, _punch_side)
+	var chamber: Dictionary = _side(t.heavy_chamber_pose if _punch_heavy else t.chamber_pose, _punch_side)
+	var keys: Dictionary = {}
+	for key: String in chamber:
+		keys[key] = true
+	for key: String in out:
+		keys[key] = true
+	var snap: bool = false
+	var base: Dictionary = pose.duplicate()
+	for key: String in keys:
+		var lead: float = float(t.punch_lead.get(_lead_group(key), 0.0))
+		var w: Vector2 = _punch_weights(_punch_t + lead)
+		var v: Vector3 = base.get(key, Vector3.ZERO)
+		if chamber.has(key):
+			v = v.lerp(chamber[key], w.x)
+		if out.has(key):
+			v = v.lerp(out[key], w.y)
+		pose[key] = v
+	# The arm's own clock decides snapping and the stretch frame.
 	var f: float = _punch_t
-	var snap_start: float = float(maxi(startup - t.snap_frames, 0))
+	var snap_start: float = float(maxi(_p_startup - t.snap_frames, 0))
+	snap = f >= snap_start and f < _p_startup + _p_active + t.follow_frames
+	if f >= _p_startup - t.smear_frames and f < _p_startup and _smear_left <= 0.0 and _smear_side == "":
+		_smear_side = _punch_side
+		_smear_left = float(t.smear_frames)
+	# The body drives forward and down into the punch.
+	var wb: Vector2 = _punch_weights(_punch_t + float(t.punch_lead.get("hips", 0.0)))
+	var shift: Vector2 = t.heavy_body_shift if _punch_heavy else t.jab_body_shift
+	_hips_offset += Vector3(0, -shift.y, -shift.x) * wb.y
+	return snap
+
+
+## Which lead group a part is in (punch_lead keys: hips, torso, head, arm).
+static func _lead_group(key: String) -> String:
+	if key == "hips" or key.begins_with("leg_") or key.begins_with("shin_") or key.begins_with("foot_"):
+		return "hips"
+	if key == "torso" or key == "head":
+		return key
+	return "arm"
+
+
+## Chamber and extension weights at punch frame f: wind up into the chamber, snap out
+## (ease-in: slow out of the chamber, fast to the hit), hold through active and the
+## follow-through frames, then ease back.
+func _punch_weights(f: float) -> Vector2:
+	var t: RigAnimationTuning = tuning
+	var startup: float = float(_p_startup)
+	var snap_start: float = float(maxi(_p_startup - t.snap_frames, 0))
+	var hold_end: float = startup + _p_active + t.follow_frames
 	if f < snap_start:
-		# Anticipation: wind back into the chamber (smoothed, so it reads as a load-up).
-		_lay(pose, chamber, 1.0)
-		return false
+		# Anticipation: quick into the chamber, then held (the spring smooths it).
+		var wind: float = maxf(snap_start * 0.5, 1.0)
+		return Vector2(clampf(f / wind, 0.0, 1.0), 0.0)
 	if f < startup:
-		# The snap: chamber -> extension, ease-in (slow out of the chamber, fast to the hit).
-		var k: float = (f - snap_start) / maxf(float(startup) - snap_start, 1.0)
-		_lay(pose, chamber, 1.0)
-		_lay(pose, out, k * k)
-		return true
-	if f < startup + active:
-		_lay(pose, out, 1.0)
-		return true
-	# Recovery: ease back out of the extension toward the base pose.
-	var r: float = (f - startup - active) / float(_frames_total() - startup - active)
-	_lay(pose, out, (1.0 - r) * (1.0 - r))
-	return false
+		var k: float = (f - snap_start) / maxf(startup - snap_start, 1.0)
+		return Vector2(1.0, k * k)
+	if f < hold_end:
+		return Vector2(1.0, 1.0)
+	var r: float = clampf((f - hold_end) / maxf(float(_frames_total()) - hold_end, 1.0), 0.0, 1.0)
+	var e: float = (1.0 - r) * (1.0 - r)
+	return Vector2(e, e)
+
+
+## The stretch frame: the punching forearm stretches along its length just before the
+## hit, then snaps back (an anime smear).
+func _apply_smear(frames: float) -> void:
+	for side: String in SIDES:
+		var key: String = "forearm_" + side
+		if rig.has(key) and is_instance_valid(rig[key]):
+			var s: float = tuning.smear_stretch if (_smear_side == side and _smear_left > 0.0) else 1.0
+			(rig[key] as Node3D).scale = Vector3(1.0, s, 1.0)
+	if _smear_left > 0.0:
+		_smear_left -= frames
+	if _smear_left <= 0.0:
+		_smear_side = ""
+		_smear_left = 0.0
 
 
 ## Lays the barrage over the pose. Returns true on the frame a new punch goes out.
@@ -500,20 +834,53 @@ func _apply_barrage(pose: Dictionary) -> bool:
 		out[k] = (out[k] as Vector3) + Vector3(r1 * t.barrage_spread.x, 0, r2 * t.barrage_spread.y * (1.0 if side == "r" else -1.0))
 	_lay(pose, out, 1.0 if local < t.barrage_out_frames else 0.0)
 	var jitter: float = sin(_barrage_t * 1.7) * t.barrage_jitter
-	pose["torso"] = (pose.get("torso", Vector3.ZERO) as Vector3) + Vector3(0, jitter, jitter * 0.3)
+	# The shoulders drive each punch: the chest turns a little toward the punching arm.
+	var drive: float = t.barrage_jitter * (1.0 if side == "r" else -1.0) * (1.0 if local < t.barrage_out_frames else 0.4)
+	pose["torso"] = (pose.get("torso", Vector3.ZERO) as Vector3) + Vector3(0, jitter + drive, jitter * 0.3)
 	pose["hips"] = (pose.get("hips", Vector3.ZERO) as Vector3) + Vector3(0, -jitter * 0.5, 0)
+	_hips_offset += Vector3(0, -t.jab_body_shift.y, -t.jab_body_shift.x)
 	var fresh: bool = index != _barrage_index
 	_barrage_index = index
 	return fresh
 
 
 func _apply_hit(pose: Dictionary) -> void:
-	var k: float = 1.0 - clampf(_hit_t / float(tuning.hit_frames), 0.0, 1.0)
+	var t: RigAnimationTuning = tuning
+	var frames: float = float(t.hit_heavy_frames if _hit_heavy else t.hit_frames)
+	var k: float = 1.0 - clampf(_hit_t / frames, 0.0, 1.0)
 	k = k * k * (3.0 - 2.0 * k)  # smoothstep: holds the recoil, then settles
-	for key: String in tuning.hit_pose:
-		var add: Vector3 = tuning.hit_pose[key]
+	var size: float = t.hit_heavy_scale if _hit_heavy else 1.0
+	# Alternate a twist so a string of hits doesn't repeat the same pose.
+	var twist: float = t.hit_twist * (1.0 if _hit_count % 2 == 0 else -1.0)
+	for key: String in t.hit_pose:
+		var add: Vector3 = t.hit_pose[key]
 		add.x *= _hit_sign
-		pose[key] = (pose.get(key, Vector3.ZERO) as Vector3) + add * k
+		pose[key] = (pose.get(key, Vector3.ZERO) as Vector3) + add * k * size
+	pose["torso"] = (pose.get("torso", Vector3.ZERO) as Vector3) + Vector3(0, twist, twist * 0.3) * k
+	pose["head"] = (pose.get("head", Vector3.ZERO) as Vector3) + Vector3(0, twist * 0.6, 0) * k
+	# The hips are shoved back (forward when hit from behind) and down.
+	var push: Vector2 = t.hit_heavy_push if _hit_heavy else t.hit_push
+	_hips_offset += Vector3(0, -push.y, push.x * _hit_sign) * k
+
+
+func _apply_block(pose: Dictionary) -> void:
+	var t: RigAnimationTuning = tuning
+	var k: float = 1.0 - clampf(_block_t / float(t.block_frames), 0.0, 1.0)
+	k = k * k
+	var size: float = 1.6 if _block_heavy else 1.0
+	for key: String in t.block_pose:
+		pose[key] = (pose.get(key, Vector3.ZERO) as Vector3) + (t.block_pose[key] as Vector3) * k * size
+	_hips_offset += Vector3(0, 0, t.block_push * size) * k
+
+
+## During hitstop the struck body shivers (a few mm side to side each frame).
+func _hitstop_shake() -> void:
+	if _hit_t < 0.0 or not rig.has("hips") or not is_instance_valid(rig["hips"]):
+		return
+	var hips: Node3D = rig["hips"]
+	var s: float = tuning.hitstop_shake * (1.6 if _hit_heavy else 1.0)
+	var flip: float = 1.0 if int(_freeze_left * 120.0) % 2 == 0 else -1.0
+	hips.position = (_rest_pos["hips"] as Vector3) + _hips_pos + Vector3(s * flip, 0, 0)
 
 
 func _frames_total() -> int:
@@ -556,6 +923,190 @@ static func _key(keys: PackedFloat32Array, u: float) -> float:
 	var p2: float = keys[(i + 1) % n]
 	var p3: float = keys[(i + 2) % n]
 	return 0.5 * ((2.0 * p1) + (-p0 + p2) * f + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * f * f + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * f * f * f)
+
+
+# --- Feet: planting, stepping, leg IK -------------------------------------------------
+#
+# Each foot has a lock: a spot on the ground (world space) and a yaw. While walking,
+# a foot locks when its keyed position touches down and lets go when it lifts, so the
+# small mismatch between the cycle and the real speed can't slide it. Standing, both
+# feet stay locked and step (a quick lifted arc) when the keyed stance moves too far
+# from them: turning on the spot, attack lunges, being pushed. Knockback, the dash and
+# the air let go. A two-bone solve then bends thigh and shin to put the ankle on its
+# target, and the foot keeps its locked heading flat on the ground.
+
+func _plant_feet(dt: float, gait: float) -> void:
+	if _ankle_rest_y == 0.0 or not rig.has("hips"):
+		return
+	var t: RigAnimationTuning = tuning
+	var world: Transform3D = _world_xf()
+	var to_rig: Transform3D = world.affine_inverse()
+	var root_yaw: float = _yaw_of(world.basis)
+	var scale: float = world.basis.get_scale().y
+	var ground_y: float = world.origin.y + _ankle_rest_y * scale
+	var skid: bool = _hit_t >= 0.0 or (_stunned and _speed > 0.3) or (_dash_t >= 0.0 and _dash_t >= _dash_frames)
+	var free: bool = _airborne or not plant_feet or (_dash_t >= 0.0 and _dash_t < _dash_frames)
+	var standing: bool = gait < 0.15 and not free
+	var stepping_side: String = ""
+	for side: String in SIDES:
+		if float((_feet[side] as Dictionary)["step"]) >= 0.0:
+			stepping_side = side
+	# Lunging (an attack stepping in, a shove): the back foot drags along the ground and
+	# the front foot steps ahead to where the body is going.
+	var world_vel: Vector3 = world.basis * _vel
+	var drag_side: String = ""
+	if standing and not skid and _speed > t.drag_speed and _has_leg("l") and _has_leg("r"):
+		var dir_w: Vector3 = world_vel.normalized()
+		var al: float = (world * _in_rig(rig["foot_l"]).origin).dot(dir_w)
+		var ar: float = (world * _in_rig(rig["foot_r"]).origin).dot(dir_w)
+		drag_side = "l" if al < ar else "r"
+		if stepping_side == drag_side:
+			(_feet[drag_side] as Dictionary)["step"] = -1.0
+			stepping_side = ""
+	for side: String in SIDES:
+		if not _has_leg(side):
+			continue
+		var ft: Dictionary = _feet[side]
+		var fk_rig: Vector3 = _in_rig(rig["foot_" + side]).origin
+		var fk: Vector3 = world * fk_rig
+		var fk_ground: Vector3 = Vector3(fk.x, ground_y, fk.z)
+		var fk_yaw: float = root_yaw + _yaw_of(_in_rig(rig["foot_" + side]).basis)
+		var fk_vel: Vector3 = Vector3.ZERO
+		if bool(ft["have_prev"]):
+			fk_vel = (fk_rig - (ft["prev"] as Vector3)) / dt
+		ft["prev"] = fk_rig
+		ft["have_prev"] = true
+		var w: float = float(ft["w"])
+		var target: Vector3 = fk
+		var flat: float = 0.0
+		if free:
+			ft["planted"] = false
+			ft["step"] = -1.0
+			w = maxf(0.0, w - t.release_rate * dt)
+			target = fk.lerp(ft["lock"] as Vector3, w)
+		elif standing:
+			var dragging: bool = side == drag_side
+			if not bool(ft["planted"]) or skid or dragging:
+				ft["planted"] = true
+				ft["lock"] = fk_ground
+				ft["yaw"] = fk_yaw
+			var st: float = float(ft["step"])
+			if st < 0.0 and stepping_side == "" and not skid and not dragging:
+				var off: float = Vector2(fk.x - (ft["lock"] as Vector3).x, fk.z - (ft["lock"] as Vector3).z).length()
+				var turned: float = absf(rad_to_deg(wrapf(fk_yaw - float(ft["yaw"]), -PI, PI)))
+				var reach: float = t.step_distance * (0.6 if drag_side != "" else 1.0)
+				if off > reach * scale or turned > t.step_turn:
+					st = 0.0
+					ft["from"] = ft["lock"]
+					ft["from_yaw"] = ft["yaw"]
+					stepping_side = side
+			if st >= 0.0:
+				st += dt * FPS
+				var s: float = clampf(st / float(t.step_frames), 0.0, 1.0)
+				var e: float = s * s * (3.0 - 2.0 * s)
+				# Aim where the keyed foot will be when the step lands, if the body is moving.
+				var ahead: Vector3 = fk_ground + Vector3(world_vel.x, 0.0, world_vel.z) * (1.0 - s) * float(t.step_frames) / FPS
+				var p: Vector3 = (ft["from"] as Vector3).lerp(ahead, e)
+				p.y += t.step_height * scale * sin(PI * s)
+				ft["lock"] = Vector3(p.x, ground_y, p.z)
+				ft["yaw"] = lerp_angle(float(ft["from_yaw"]), fk_yaw, e)
+				target = p
+				if s >= 1.0:
+					st = -1.0
+					ft["lock"] = fk_ground
+					ft["yaw"] = fk_yaw
+			else:
+				target = ft["lock"]
+				if skid or dragging:
+					target = fk_ground
+			ft["step"] = st
+			w = minf(1.0, w + t.plant_rate * dt)
+			flat = 1.0
+			target = fk.lerp(target, w)
+		else:
+			# Walking: lock at touchdown, let go as the foot lifts or swings forward.
+			ft["step"] = -1.0
+			var h: float = fk.y - ground_y
+			var dir: Vector3 = _vel.normalized() if _speed > 0.01 else Vector3.FORWARD
+			var along: float = fk_vel.dot(dir) + _speed  # foot speed over the ground, along travel
+			if bool(ft["planted"]):
+				var stretch: float = ((ft["lock"] as Vector3) - fk_ground).length()
+				if h > t.release_height * scale or along > 0.5 * _speed + 0.3 or stretch > t.max_lock_stretch * scale:
+					ft["planted"] = false
+			elif h < t.plant_height * scale and along < 0.35 * _speed + 0.1:
+				ft["planted"] = true
+				ft["lock"] = fk_ground
+				ft["yaw"] = fk_yaw
+			if bool(ft["planted"]):
+				w = minf(1.0, w + t.plant_rate * dt)
+			else:
+				w = maxf(0.0, w - t.release_rate * dt)
+			target = fk.lerp(ft["lock"] as Vector3, w)
+		ft["w"] = w
+		if w <= 0.0001 and flat <= 0.0:
+			continue
+		_solve_leg(side, to_rig * target, w * flat, float(ft["yaw"]) - root_yaw)
+
+
+static func _yaw_of(b: Basis) -> float:
+	var z: Vector3 = b.orthonormalized().z
+	return atan2(z.x, z.z)
+
+
+## Two-bone IK in rig space: bends the knee (about its own hinge) so hip-to-ankle is the
+## right length, turns the thigh so the ankle lands on `target`, then sets the foot's
+## heading to `foot_yaw` and flat (blended by `flat_w`) or leaves its keyed world angle.
+func _solve_leg(side: String, target: Vector3, flat_w: float, foot_yaw: float) -> void:
+	var leg: Node3D = rig["leg_" + side]
+	var shin: Node3D = rig["shin_" + side]
+	var foot: Node3D = rig["foot_" + side]
+	var foot_rig_before: Basis = _in_rig(foot).basis.orthonormalized()
+	var a: Vector3 = _in_rig(leg).origin
+	var b_xf: Transform3D = _in_rig(shin)
+	var b: Vector3 = b_xf.origin
+	var c: Vector3 = _in_rig(foot).origin
+	var lab: float = (b - a).length()
+	var lcb: float = (c - b).length()
+	if lab < 0.001 or lcb < 0.001:
+		return
+	var lat: float = clampf((target - a).length(), absf(lab - lcb) + 0.001, (lab + lcb) * 0.999)
+	# Knee: interior angle now and wanted, turned about the shin's hinge (its X axis).
+	var v1: Vector3 = (a - b).normalized()
+	var v2: Vector3 = (c - b).normalized()
+	var now: float = acos(clampf(v1.dot(v2), -1.0, 1.0))
+	var want: float = acos(clampf((lab * lab + lcb * lcb - lat * lat) / (2.0 * lab * lcb), -1.0, 1.0))
+	var hinge: Vector3 = b_xf.basis.x.normalized()
+	var sgn: float = signf(hinge.cross(v2).dot(v1))
+	if sgn == 0.0:
+		sgn = 1.0
+	var bend: float = (now - want) * sgn
+	shin.rotate_object_local(Vector3.RIGHT, bend)
+	# Never bend the knee the wrong way (shin -X is a bent knee).
+	if shin.rotation.x > 0.02:
+		shin.rotation.x = 0.02
+	# Thigh: swing the hip-to-ankle line onto hip-to-target.
+	c = _in_rig(foot).origin
+	var from: Vector3 = (c - a).normalized()
+	var to: Vector3 = (target - a).normalized()
+	if from.cross(to).length() > 0.00001:
+		var q: Quaternion = Quaternion(from, to)
+		var leg_parent: Basis = _parent_rig_basis(leg)
+		var leg_rig: Basis = leg_parent * leg.basis
+		var new_rig: Basis = Basis(q) * leg_rig
+		leg.basis = leg_parent.inverse() * new_rig
+	# Foot: keep its keyed angle in the world, or lie flat along its locked heading.
+	var flat: Basis = Basis(Vector3.UP, foot_yaw)
+	var goal: Basis = Basis(Quaternion(foot_rig_before).slerp(Quaternion(flat), clampf(flat_w, 0.0, 1.0)))
+	var shin_rig: Basis = _in_rig(shin).basis.orthonormalized()
+	foot.basis = shin_rig.inverse() * goal
+
+
+## A part's parent's rotation in the rig root's space.
+func _parent_rig_basis(node: Node3D) -> Basis:
+	var p: Node = node.get_parent()
+	if p == _rig_root or not (p is Node3D):
+		return Basis.IDENTITY
+	return _in_rig(p as Node3D).basis.orthonormalized()
 
 
 # --- Afterimages ----------------------------------------------------------------
