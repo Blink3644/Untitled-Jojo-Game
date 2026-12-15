@@ -19,6 +19,10 @@ var _auto_started: bool = false
 
 
 func _ready() -> void:
+	# A crash watcher or crash popup (see CrashReporter) has no menu, updates or auto-start.
+	if not CrashReporter.helper_mode.is_empty():
+		hide()
+		return
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_settings = MenuSettings.load_from()
 	# A --name on the command line wins over the remembered name.

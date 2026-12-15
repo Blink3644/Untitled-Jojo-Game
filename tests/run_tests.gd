@@ -26,6 +26,7 @@ func _initialize() -> void:
 	_test_fight_state_packing()
 	_test_hit_geometry()
 	_test_model_ids()
+	_test_pause_menu()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures > 0 else 0)
 
@@ -136,6 +137,11 @@ func _test_crash_reporter() -> void:
 	_check(tail == "4.10.log".right(6), "reads only the end of a long log")
 	var body: String = Reporter.build_multipart("B", "{}", "crash.log", "hello").get_string_from_utf8()
 	_check(body.begins_with("--B\r\n") and body.contains("filename=\"crash.log\"") and body.contains("hello") and body.ends_with("--B--\r\n"), "multipart body has both parts")
+	var bare: String = Reporter.build_multipart("B", "{}", "", "").get_string_from_utf8()
+	_check(not bare.contains("filename") and bare.ends_with("--B--\r\n"), "multipart without a log has only the message")
+	var helper: PackedStringArray = Reporter._helper_args(PackedStringArray(["--headless"]), "--crash-watch=42")
+	_check(helper[0] == "--headless" and helper[1] == "--log-file" and helper[2].ends_with("crash_helper.log") \
+		and helper[helper.size() - 2] == "--" and helper[helper.size() - 1] == "--crash-watch=42", "crash helpers log to their own file")
 	for n: String in DirAccess.get_files_at(dir):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(dir.path_join(n)))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(dir))
@@ -494,3 +500,23 @@ func _test_hamon() -> void:
 	FighterSim.reset(s, Combat)
 	_check(s.hamon == 0, "a new round empties the meter")
 	_check(Combat.hamon_special.guard_break and Combat.hamon_strike.chip > 0.0, "the special breaks guard; the strike chips through it")
+
+
+func _test_pause_menu() -> void:
+	var menu := PauseMenu.new()
+	root.add_child(menu)
+	var picks: Array[String] = []
+	menu.character_picked.connect(func(id: String) -> void: picks.append(id))
+	menu.setup(PackedStringArray(["a", "b", "c"]), "b", true)
+	menu._step(1)
+	menu._step(1)
+	menu._step(-1)
+	_check(picks == ["c", "a", "c"], "character cycler wraps both ways")
+	menu.open()
+	_check(PauseMenu.is_open, "opening the menu sets is_open")
+	menu.close()
+	_check(not PauseMenu.is_open, "closing the menu clears is_open")
+	menu.open()
+	menu.queue_free()
+	await process_frame
+	_check(not PauseMenu.is_open, "a freed menu doesn't leave input blocked")

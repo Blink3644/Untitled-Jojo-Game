@@ -108,21 +108,9 @@ func _ready() -> void:
 	_facing_yaw = spawn_face
 	_input_face = spawn_face
 	_visual.rotation.y = spawn_face
-	if model_id.is_empty():
-		model_id = HOST_MODEL_ID if peer_id == 1 else CLIENT_MODEL_ID
-	_model.model_id = model_id
-	var is_placeholder: bool = _model.loaded_path.is_empty()
-	# The nose and team colour only matter on the placeholder capsule; voxel models carry their own.
-	_nose.visible = is_placeholder
-	print("[player] %s model: %s" % [display_name, "placeholder capsule" if is_placeholder else _model.loaded_path])
-	if is_placeholder:
-		var material := StandardMaterial3D.new()
-		material.albedo_color = HOST_COLOR if peer_id == 1 else CLIENT_COLOR
-		_model.material_override = material
-	_animator.setup_from_model(_model)
 	_hamon_fx = HamonFx.new()
 	_visual.add_child(_hamon_fx)
-	_hamon_fx.setup(_animator.rig)
+	_load_model()
 	# Your own name would only sit in your way.
 	_name_label.visible = not is_local()
 	if is_local():
@@ -240,7 +228,9 @@ func _gather_input(delta: float) -> NetCodec.InputFrame:
 	_seq += 1
 	var f := NetCodec.InputFrame.new()
 	f.seq = _seq
-	if Lobby.bot_mode:
+	if PauseMenu.is_open:
+		pass  # Menu open: stand still, so a menu click never swings.
+	elif Lobby.bot_mode:
 		_bot_input(f)
 	else:
 		f.move = Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back")
@@ -339,7 +329,7 @@ func _update_lock_on() -> void:
 	# A freed target compares equal to null in Godot 4, so check validity directly.
 	if not is_instance_valid(lock_target) or lock_target.is_queued_for_deletion():
 		lock_target = null
-	if not Lobby.bot_mode and Input.is_action_just_pressed(&"lock_on"):
+	if not Lobby.bot_mode and not PauseMenu.is_open and Input.is_action_just_pressed(&"lock_on"):
 		lock_target = null if lock_target != null else _find_opponent()
 	if _camera_rig != null:
 		_camera_rig.lock_target = lock_target
@@ -759,6 +749,30 @@ func show_hamon_impact(at: Vector3) -> void:
 ## Arena: the host ruled on our swing `key`. True if we already showed its impact.
 func consume_predicted_hit(key: int) -> bool:
 	return _predicted_swings.erase(key)
+
+
+## Swaps this fighter's model on the spot (pause-menu character swap). Health, stamina
+## and the round are untouched: models are only looks.
+func set_model(id: String) -> void:
+	model_id = id
+	_load_model()
+
+
+func _load_model() -> void:
+	if model_id.is_empty():
+		model_id = HOST_MODEL_ID if peer_id == 1 else CLIENT_MODEL_ID
+	_model.material_override = null
+	_model.model_id = model_id
+	var is_placeholder: bool = _model.loaded_path.is_empty()
+	# The nose and team colour only matter on the placeholder capsule; voxel models carry their own.
+	_nose.visible = is_placeholder
+	print("[player] %s model: %s" % [display_name, "placeholder capsule" if is_placeholder else _model.loaded_path])
+	if is_placeholder:
+		var material := StandardMaterial3D.new()
+		material.albedo_color = HOST_COLOR if peer_id == 1 else CLIENT_COLOR
+		_model.material_override = material
+	_animator.setup_from_model(_model)
+	_hamon_fx.setup(_animator.rig)
 
 
 ## Names one hit of one swing: the action's serial and the frame it hit on.

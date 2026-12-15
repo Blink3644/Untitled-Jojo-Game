@@ -34,12 +34,105 @@ func _ready() -> void:
 	if not Lobby.is_online():
 		get_tree().change_scene_to_file.call_deferred(Lobby.MENU_SCENE)
 		return
+	_add_pause_menu()
 	if multiplayer.is_server():
 		multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 		ready_peers.append(1)
 		_server_spawn(1)
 	else:
 		Lobby.send(self, 1, &"_client_ready")
+
+
+func _add_pause_menu() -> void:
+	var menu := PauseMenu.new()
+	add_child(menu)
+	var mine: String = Lobby.characters.get(multiplayer.get_unique_id(), "")
+	if mine.is_empty():
+		mine = Player.HOST_MODEL_ID if multiplayer.is_server() else Player.CLIENT_MODEL_ID
+	menu.setup(CharacterModel.list_models(), mine, multiplayer.is_server())
+	menu.character_picked.connect(_on_character_picked)
+	menu.feedback_sent.connect(func(note: String, include_log: bool) -> void:
+		CrashReporter.send_feedback(Lobby.local_name, note, include_log))
+	CrashReporter.report_sent.connect(menu.show_feedback_result)
+	menu.main_menu_pressed.connect(func() -> void:
+		Lobby.leave()
+		Lobby.last_message = ""
+		get_tree().change_scene_to_file(Lobby.MENU_SCENE))
+	# Dev: --menu-demo=2:open,3:next,5:close,9:leave drives the menu on a timer (seconds
+	# into the match), for screenshots and clips. Steps: open, next, prev, close, feedback, leave.
+	var args: Dictionary[String, String] = NetCodec.parse_user_args(OS.get_cmdline_user_args())
+	for step: String in args.get("menu-demo", "").split(",", false):
+		var at: float = float(step.get_slice(":", 0))
+		var what: String = step.get_slice(":", 1)
+		get_tree().create_timer(at).timeout.connect(_demo_step.bind(menu, what))
+
+
+func _demo_step(menu: PauseMenu, what: String) -> void:
+	if what == "open":
+		menu.open()
+	elif what == "close":
+		menu.close()
+	elif what == "next" or what == "prev":
+		menu._step(1 if what == "next" else -1)
+	elif what == "feedback":
+		menu.open()
+		menu.open_feedback()
+	elif what == "leave":
+		menu.main_menu_pressed.emit()
+
+
+## The local player picked another character in the pause menu. The host applies it and
+## tells everyone; a client asks the host. The pick is also remembered for the main menu.
+func _on_character_picked(id: String) -> void:
+	Lobby.local_character = id
+	if Lobby.bot_mode:
+		_apply_pick(id)
+		return
+	var settings := MenuSettings.load_from()
+	settings.character = id
+	settings.save_to()
+	_apply_pick(id)
+
+
+func _apply_pick(id: String) -> void:
+	if multiplayer.is_server():
+		_server_set_character(1, id)
+	else:
+		Lobby.send(self, 1, &"_request_character", [id])
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _request_character(id: String) -> void:
+	if not multiplayer.is_server():
+		return
+	var sender: int = multiplayer.get_remote_sender_id()
+	if ready_peers.has(sender):
+		_server_set_character(sender, id)
+
+
+func _server_set_character(peer: int, id: String) -> void:
+	var clean: String = NetCodec.sanitize_model_id(id)
+	if clean != id or not Lobby.players.has(peer):
+		return
+	Lobby.characters[peer] = clean
+	_set_character_local(peer, clean)
+	for p: int in ready_peers:
+		if p != 1:
+			Lobby.send(self, p, &"_character_changed", [peer, clean])
+	print("[arena] %s is now %s" % [Lobby.players.get(peer, "?"), clean])
+
+
+@rpc("authority", "call_remote", "reliable")
+func _character_changed(peer: int, id: String) -> void:
+	var clean: String = NetCodec.sanitize_model_id(id)
+	Lobby.characters[peer] = clean
+	_set_character_local(peer, clean)
+
+
+func _set_character_local(peer: int, id: String) -> void:
+	var player: Player = get_player(peer)
+	if player != null:
+		player.set_model(id)
 
 
 @rpc("any_peer", "call_remote", "reliable")
