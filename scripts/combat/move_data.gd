@@ -35,10 +35,18 @@ extends Resource
 ## Step forward over the startup frames, in metres, so the swing closes the gap and the
 ## fist visibly lands. Stops at the other fighter's body (personal space).
 @export var lunge: float = 0.0
+## Frames the lunge is spread over, from the start. 0: the startup (the step lands with the
+## hit). Longer, for a move that keeps driving forward while it hits (dash barrage).
+@export var lunge_frames: int = 0
 ## Movement speed while doing the move, as a fraction of walk speed.
 @export var move_speed_scale: float = 0.2
 ## Seconds the hit freezes both fighters' animations (hitstop).
 @export var hitstop: float = 0.06
+
+
+## Frames the lunge lasts (see lunge_frames).
+func lunge_length() -> int:
+	return lunge_frames if lunge_frames > 0 else startup
 
 
 func total_frames() -> int:

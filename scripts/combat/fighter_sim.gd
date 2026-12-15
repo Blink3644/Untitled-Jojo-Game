@@ -9,6 +9,9 @@ extends RefCounted
 ## hit is checked. apply_hit(): the host's ruling when a hit lands.
 
 const A := FighterState.Action
+## Fight frames per second of game time. Fixed, so a slowed-down game (--slowmo) still
+## steps the fight at the same rate per game second.
+const TICK_RATE: int = 60
 
 
 ## What a fighter may do with its body this tick, and what its move does.
@@ -33,6 +36,9 @@ class StepResult:
 	var used_dash: bool = false
 	## Set by the player after moving: whether it jumped this tick.
 	var jumped: bool = false
+	## How fast the fighter's time runs this tick: 1, or less in slow time. The body's
+	## speeds are in fight time, so the player moves it this much slower.
+	var time_rate: float = 1.0
 
 
 ## Buttons for one tick. light/heavy/dash are buffered presses; barrage/guard/sprint are held.
@@ -53,26 +59,53 @@ class Buttons:
 
 static func step(s: FighterState, b: FighterSim.Buttons, t: CombatTuning) -> StepResult:
 	var r := StepResult.new()
+	_track_barrage_taps(s, b, t)
+	if s.slow_in > 0:
+		s.slow_in -= 1
+		if s.slow_in == 0:
+			if s.slow == 0:
+				s.time_acc = 0
+			s.slow = t.slow_ticks
+	# Slow time (perfect block / perfect dash): only some ticks advance the fight; on the
+	# others the body keeps moving, slowed, but nothing starts, ends, hits or refills.
+	if s.slow > 0:
+		s.slow -= 1
+		r.time_rate = t.slow_rate_percent / 100.0
+		s.time_acc += t.slow_rate_percent
+		if s.time_acc < 100:
+			_body(s, b, t, r)
+			return r
+		s.time_acc -= 100
+	else:
+		s.time_acc = 0
 	s.barrage_cd = maxi(0, s.barrage_cd - 1)
 	s.breath_cd = maxi(0, s.breath_cd - 1)
+	s.dash_grace = maxi(0, s.dash_grace - 1)
+	s.rush_answer = maxi(0, s.rush_answer - 1)
+	_track_guard_button(s, b, t)
 	# Hamon fades whenever you aren't breathing (stunned or knocked out too).
 	if s.action != A.BREATHE:
-		s.hamon = maxi(0, s.hamon - CombatTuning.hamon_units(t.hamon_fade_per_second / Engine.physics_ticks_per_second))
+		s.hamon = maxi(0, s.hamon - CombatTuning.hamon_units(t.hamon_fade_per_second / TICK_RATE))
 
 	# Advance the current action and end it when it runs out.
 	match s.action:
 		A.KO:
 			s.frame += 1
-			_freeze(r)
+			_body(s, b, t, r)
 			return r
-		A.HITSTUN, A.BLOCKSTUN, A.GUARD_BROKEN:
+		A.HITSTUN, A.BLOCKSTUN, A.GUARD_BROKEN, A.STAGGERED:
 			s.frame += 1
 			if s.frame < s.stun:
-				_freeze(r)
-				_regen(s, t, A.GUARD if s.action == A.BLOCKSTUN else A.NONE)
-				return r
-			_set_action(s, A.NONE, false)
-		A.JAB, A.HEAVY, A.HAMON_STRIKE, A.HAMON_SPECIAL:
+				if s.action == A.BLOCKSTUN and s.rush_answer > 0 and b.barrage and s.barrage_cd == 0 and s.stamina > 0 and t.barrage != null:
+					# Answering a blocked barrage with your own: the two meet in a clash.
+					_set_action(s, A.BARRAGE, true)
+				else:
+					_body(s, b, t, r)
+					_regen(s, t, A.GUARD if s.action == A.BLOCKSTUN else A.NONE)
+					return r
+			else:
+				_set_action(s, A.NONE, false)
+		A.JAB, A.HEAVY, A.HAMON_STRIKE, A.HAMON_SPECIAL, A.DASH_JAB, A.DASH_HEAVY:
 			s.frame += 1
 			if s.frame >= move_of(s, t).total_frames():
 				_set_action(s, A.NONE, false)
@@ -84,9 +117,9 @@ static func step(s: FighterState, b: FighterSim.Buttons, t: CombatTuning) -> Ste
 				# Out of breath.
 				_set_action(s, A.NONE, false)
 				s.breath_cd = t.winded_frames
-		A.BARRAGE:
+		A.BARRAGE, A.DASH_BARRAGE:
 			s.frame += 1
-			var past_startup: bool = s.frame > t.barrage.startup
+			var past_startup: bool = s.frame > move_of(s, t).startup
 			if s.frame >= t.barrage_max_frames or (past_startup and not b.barrage) or s.stamina <= 0:
 				_set_action(s, A.NONE, false)
 				s.barrage_cd = t.barrage_cooldown
@@ -94,12 +127,25 @@ static func step(s: FighterState, b: FighterSim.Buttons, t: CombatTuning) -> Ste
 			s.frame += 1
 			if s.frame >= t.dash_frames:
 				_set_action(s, A.NONE, false)
+				s.dash_grace = t.dash_attack_grace
+		A.GUARD:
+			s.frame += 1
+		A.CLASH:
+			s.frame += 1
+			# The host ends the clash with its ruling; this only lets go if that never comes.
+			if s.frame >= t.clash_frames + t.clash_ruling_timeout:
+				_set_action(s, A.NONE, false)
+				s.barrage_cd = t.barrage_cooldown
 
 	# Start a new action if allowed: every one needs some stamina left. Dash first, so it
 	# can always get you out.
 	var free: bool = s.action == A.NONE or s.action == A.GUARD or s.action == A.BREATHE
 	var has_stamina: bool = s.stamina > 0
+	# Late in a dash, or just after it, attacks come out as their dash versions.
+	var from_dash: bool = (s.action == A.DASH and s.frame >= t.dash_attack_from) or (s.action == A.NONE and s.dash_grace > 0)
 	if b.dash and (free or _can_dash_cancel(s, t)) and has_stamina:
+		if s.is_barrage():
+			s.barrage_cd = t.barrage_cooldown
 		_set_action(s, A.DASH, true)
 		_spend(s, t, t.dash_stamina)
 		if b.move_dir.length_squared() > 0.01:
@@ -117,6 +163,16 @@ static func step(s: FighterState, b: FighterSim.Buttons, t: CombatTuning) -> Ste
 		_spend(s, t, t.hamon_strike.stamina_cost)
 		s.hamon -= CombatTuning.hamon_units(t.hamon_strike_cost)
 		r.used_light = true
+	elif b.heavy and from_dash and has_stamina and t.dash_heavy != null:
+		_set_action(s, A.DASH_HEAVY, true)
+		_spend(s, t, t.dash_heavy.stamina_cost)
+		r.used_heavy = true
+	elif b.light and from_dash and has_stamina and t.dash_jab != null:
+		_set_action(s, A.DASH_JAB, true)
+		_spend(s, t, t.dash_jab.stamina_cost)
+		r.used_light = true
+	elif b.barrage and from_dash and has_stamina and s.barrage_cd == 0 and t.dash_barrage != null:
+		_set_action(s, A.DASH_BARRAGE, true)
 	elif b.heavy and free and has_stamina and t.heavy != null:
 		_set_action(s, A.HEAVY, true)
 		_spend(s, t, t.heavy.stamina_cost)
@@ -136,22 +192,41 @@ static func step(s: FighterState, b: FighterSim.Buttons, t: CombatTuning) -> Ste
 	elif b.breathe and s.action == A.NONE and s.breath_cd == 0 and t.breath_max_frames > 0:
 		_set_action(s, A.BREATHE, true)
 
-	# What the body may do.
+	# Stamina and Hamon for this frame.
 	var moving: bool = b.move_dir.length_squared() > 0.01
-	if s.action == A.BREATHE:
-		s.hamon = mini(CombatTuning.hamon_units(t.max_hamon), s.hamon + CombatTuning.hamon_units(t.hamon_charge_per_second / Engine.physics_ticks_per_second))
 	match s.action:
 		A.NONE:
 			if b.sprint and moving and s.stamina > 0:
-				_spend(s, t, t.sprint_stamina_per_second / Engine.physics_ticks_per_second)
+				_spend(s, t, t.sprint_stamina_per_second / TICK_RATE)
 			else:
 				_regen(s, t, A.NONE)
+		A.GUARD:
+			_regen(s, t, A.GUARD)
+		A.BREATHE:
+			s.hamon = mini(CombatTuning.hamon_units(t.max_hamon), s.hamon + CombatTuning.hamon_units(t.hamon_charge_per_second / TICK_RATE))
+			_regen(s, t, A.NONE)
+	_body(s, b, t, r)
+	# The hit, if this frame has one.
+	var m: MoveData = move_of(s, t)
+	if m != null and m.hits_on_frame(s.frame):
+		r.hit_move = m
+		if s.is_barrage():
+			_spend(s, t, m.stamina_cost)
+	return r
+
+
+## What the body may do this tick, from the state alone (changes nothing, so slow time
+## can call it on the ticks that don't advance the fight).
+static func _body(s: FighterState, b: FighterSim.Buttons, t: CombatTuning, r: StepResult) -> void:
+	match s.action:
+		A.KO, A.HITSTUN, A.BLOCKSTUN, A.GUARD_BROKEN, A.STAGGERED, A.CLASH:
+			_freeze(r)
+		A.NONE:
 			r.can_sprint = s.stamina > 0
 		A.GUARD:
 			r.speed_scale = t.guard_move_scale
 			r.can_sprint = false
 			r.can_jump = false
-			_regen(s, t, A.GUARD)
 		A.DASH:
 			# Burst, then a short recovery at a crawl.
 			r.dashing = s.frame < t.dash_move_frames
@@ -164,20 +239,42 @@ static func step(s: FighterState, b: FighterSim.Buttons, t: CombatTuning) -> Ste
 			r.speed_scale = t.breathe_move_scale
 			r.can_sprint = false
 			r.can_jump = false
-			_regen(s, t, A.NONE)
-		A.JAB, A.HEAVY, A.BARRAGE, A.HAMON_STRIKE, A.HAMON_SPECIAL:
+		_:
 			var m: MoveData = move_of(s, t)
+			if m == null:
+				return
 			r.speed_scale = m.move_speed_scale
 			r.can_sprint = false
 			r.can_jump = false
 			r.can_turn = s.frame < m.tracking_frames
-			if m.lunge > 0.0 and m.startup > 0 and s.frame < m.startup:
-				r.lunge_speed = m.lunge * Engine.physics_ticks_per_second / m.startup
-			if m.hits_on_frame(s.frame):
-				r.hit_move = m
-				if s.action == A.BARRAGE:
-					_spend(s, t, m.stamina_cost)
-	return r
+			var lunge_frames: int = m.lunge_length()
+			if m.lunge > 0.0 and lunge_frames > 0 and s.frame < lunge_frames:
+				r.lunge_speed = m.lunge * TICK_RATE / lunge_frames
+
+
+## In a clash, counts taps of the barrage button: each press counts, at most one every
+## clash_tap_min_ticks (real ticks, so slow time doesn't lose taps). The host counts them
+## from the held button it receives, so a client can't claim taps it didn't make.
+static func _track_barrage_taps(s: FighterState, b: FighterSim.Buttons, t: CombatTuning) -> void:
+	s.tap_cd = maxi(0, s.tap_cd - 1)
+	var pressed: bool = b.barrage and s.barrage_held == 0
+	s.barrage_held = 1 if b.barrage else 0
+	if pressed and s.action == A.CLASH and s.tap_cd == 0:
+		s.clash_taps = mini(s.clash_taps + 1, 999)
+		s.tap_cd = t.clash_tap_min_ticks
+
+
+## Tracks how long guard has been held, and the perfect-block window of each new press.
+static func _track_guard_button(s: FighterState, b: FighterSim.Buttons, t: CombatTuning) -> void:
+	s.guard_cd = maxi(0, s.guard_cd - 1)
+	if b.guard:
+		if s.guard_age == 0:
+			s.parry_window = t.perfect_block_frames if s.guard_cd == 0 else t.perfect_block_spam_frames
+		s.guard_age = mini(s.guard_age + 1, 999)
+	else:
+		if s.guard_age > 0:
+			s.guard_cd = t.guard_spam_frames
+		s.guard_age = 0
 
 
 ## The MoveData of the attack in progress, or null.
@@ -189,6 +286,12 @@ static func move_of(s: FighterState, t: CombatTuning) -> MoveData:
 			return t.heavy
 		A.BARRAGE:
 			return t.barrage
+		A.DASH_BARRAGE:
+			return t.dash_barrage
+		A.DASH_JAB:
+			return t.dash_jab
+		A.DASH_HEAVY:
+			return t.dash_heavy
 		A.HAMON_STRIKE:
 			return t.hamon_strike
 		A.HAMON_SPECIAL:
@@ -201,18 +304,24 @@ static func is_invulnerable(s: FighterState, t: CombatTuning) -> bool:
 	return s.action == A.DASH and s.frame >= t.dash_iframe_start and s.frame < t.dash_iframe_end
 
 
-## Outcome of apply_hit, for effects.
-enum HitResult { IGNORED, HIT, BLOCKED, GUARD_BROKEN, KO, DODGED }
+## Outcome of apply_hit, for effects. New values go at the end (sent as numbers).
+enum HitResult { IGNORED, HIT, BLOCKED, GUARD_BROKEN, KO, DODGED, PERFECT_BLOCK, PERFECT_DODGE }
 
 
 ## The host's ruling on a hit. `from_front`: the attacker is inside the target's guard
 ## angle. Sets the target's action, stun, stamina and hp; returns what happened and the damage.
+## On PERFECT_BLOCK the host also staggers the attacker (apply_parried) and, on PERFECT_BLOCK
+## and PERFECT_DODGE, starts slow time for everyone (start_slow).
 static func apply_hit(target: FighterState, m: MoveData, from_front: bool, t: CombatTuning) -> Dictionary:
 	if target.action == A.KO:
 		return {"result": HitResult.IGNORED, "damage": 0, "blocked": false}
 	if is_invulnerable(target, t):
-		return {"result": HitResult.DODGED, "damage": 0, "blocked": false}
-	if target.action == A.BARRAGE:
+		var perfect: bool = target.frame < t.perfect_dash_frames
+		return {"result": HitResult.PERFECT_DODGE if perfect else HitResult.DODGED, "damage": 0, "blocked": false}
+	if is_perfect_guard(target) and from_front:
+		target.stamina = mini(CombatTuning.stamina_units(t.max_stamina), target.stamina + CombatTuning.stamina_units(t.perfect_block_stamina_refund))
+		return {"result": HitResult.PERFECT_BLOCK, "damage": 0, "blocked": true}
+	if target.is_barrage() or target.action == A.CLASH:
 		target.barrage_cd = t.barrage_cooldown
 	var result: HitResult = HitResult.HIT
 	var damage: int = m.damage
@@ -229,6 +338,8 @@ static func apply_hit(target: FighterState, m: MoveData, from_front: bool, t: Co
 		else:
 			result = HitResult.BLOCKED
 			blocked = true
+			if m.hit_interval > 0 and t.barrage_answer_from_block:
+				target.rush_answer = m.blockstun + 1
 			damage = roundi(m.damage * m.chip)
 			_set_action(target, A.BLOCKSTUN, true)
 			target.stun = m.blockstun
@@ -242,6 +353,104 @@ static func apply_hit(target: FighterState, m: MoveData, from_front: bool, t: Co
 	return {"result": result, "damage": damage, "blocked": blocked}
 
 
+## Whether a hit landing now would be perfectly blocked: guarding, with the guard pressed
+## within its window (FighterState.parry_window).
+static func is_perfect_guard(s: FighterState) -> bool:
+	return s.action == A.GUARD and s.guard_age > 0 and s.guard_age <= s.parry_window
+
+
+## Host: the attacker's swing was perfectly blocked. It reels, open to a punish.
+static func apply_parried(attacker: FighterState, t: CombatTuning) -> void:
+	if attacker.action == A.KO:
+		return
+	if attacker.is_barrage():
+		attacker.barrage_cd = t.barrage_cooldown
+	_set_action(attacker, A.STAGGERED, true)
+	attacker.stun = t.parry_stagger_frames
+
+
+## Host: slow time starts (or restarts) for this fighter in `delay` physics ticks (0: now).
+## Call it on every fighter at once with the same delay, so they stay in step.
+static func start_slow(s: FighterState, t: CombatTuning, delay: int = 0) -> void:
+	if t.slow_ticks <= 0 or t.slow_rate_percent >= 100:
+		return
+	if delay > 0:
+		s.slow_in = delay
+		return
+	s.slow_in = 0
+	if s.slow == 0:
+		s.time_acc = 0
+	s.slow = t.slow_ticks
+
+
+## Ticks to hold slow time back: one round trip to the slowest client plus a tick, so
+## every client hears of it before it starts (see CombatTuning.slow_max_delay).
+static func slow_time_delay(pings_ms: Array, t: CombatTuning) -> int:
+	var worst: int = 0
+	for ping: Variant in pings_ms:
+		worst = maxi(worst, int(ping))
+	var ticks: int = ceili(worst / 1000.0 * TICK_RATE) + 1
+	return mini(ticks, roundi(t.slow_max_delay * TICK_RATE))
+
+
+## How fast this fighter's time runs now (1 normally, less in slow time). For drawing.
+static func time_rate(s: FighterState, t: CombatTuning) -> float:
+	return t.slow_rate_percent / 100.0 if s.slow > 0 else 1.0
+
+
+## Whether two barrages lock into a clash: both going (startup counts), close, and aimed
+## at each other.
+static func can_clash(a: FighterState, a_pos: Vector3, a_yaw: float, b: FighterState, b_pos: Vector3, b_yaw: float, t: CombatTuning) -> bool:
+	if not a.is_barrage() or not b.is_barrage():
+		return false
+	if Vector2(a_pos.x - b_pos.x, a_pos.z - b_pos.z).length() > t.clash_distance or absf(a_pos.y - b_pos.y) > t.body_height:
+		return false
+	return is_in_front(a_pos, a_yaw, b_pos, t.clash_angle_deg) and is_in_front(b_pos, b_yaw, a_pos, t.clash_angle_deg)
+
+
+## Host: this fighter's barrage met another one. Both are locked in until the ruling.
+static func start_clash(s: FighterState) -> void:
+	_set_action(s, A.CLASH, true)
+	s.clash_taps = 0
+	s.stun = 0
+
+
+## Whether this fighter's clash has run its length and waits for the host's ruling.
+static func clash_done(s: FighterState, t: CombatTuning) -> bool:
+	return s.action == A.CLASH and s.frame >= t.clash_frames
+
+
+## Host: the clash's ruling. Returns 1 if `a` wins, -1 if `b` wins, 0 for a tie. Releases
+## both; the loser is then hit with t.clash_finisher (apply_clash_loss).
+static func rule_clash(a: FighterState, b: FighterState, t: CombatTuning) -> int:
+	var diff: int = a.clash_taps - b.clash_taps
+	for s: FighterState in [a, b]:
+		_set_action(s, A.NONE, true)
+		s.barrage_cd = t.barrage_cooldown
+	if absi(diff) < t.clash_win_margin:
+		return 0
+	return 1 if diff > 0 else -1
+
+
+## Host: a tied clash. Both are thrown back, guarding, and slide apart.
+static func apply_clash_tie(s: FighterState, t: CombatTuning) -> void:
+	_set_action(s, A.BLOCKSTUN, true)
+	s.stun = t.clash_tie_stun
+
+
+## Host: the clash's loser takes the winner's finisher. It can't be blocked.
+static func apply_clash_loss(loser: FighterState, t: CombatTuning) -> Dictionary:
+	var m: MoveData = t.clash_finisher
+	_set_action(loser, A.HITSTUN, true)
+	loser.stun = m.hitstun
+	loser.hp = maxi(0, loser.hp - m.damage)
+	var result: HitResult = HitResult.HIT
+	if loser.hp == 0:
+		result = HitResult.KO
+		_set_action(loser, A.KO, true)
+	return {"result": result, "damage": m.damage, "blocked": false}
+
+
 ## Back to a fresh round.
 static func reset(s: FighterState, t: CombatTuning) -> void:
 	_set_action(s, A.NONE, true)
@@ -253,14 +462,25 @@ static func reset(s: FighterState, t: CombatTuning) -> void:
 	s.stun = 0
 	s.hamon = 0
 	s.breath_cd = 0
+	s.guard_age = 0
+	s.parry_window = 0
+	s.guard_cd = 0
+	s.slow = 0
+	s.time_acc = 0
+	s.dash_grace = 0
+	s.clash_taps = 0
+	s.slow_in = 0
+	s.rush_answer = 0
+	s.barrage_held = 0
+	s.tap_cd = 0
 
 
 ## Dashing out of an attack once its hits are done (the flow Elijah asked for).
 static func _can_dash_cancel(s: FighterState, t: CombatTuning) -> bool:
 	if not t.dash_cancels_recovery:
 		return false
-	if s.action == A.BARRAGE:
-		return s.frame > t.barrage.startup
+	if s.is_barrage():
+		return s.frame > move_of(s, t).startup
 	var m: MoveData = move_of(s, t)
 	return m != null and s.frame >= m.startup + m.active
 
@@ -284,7 +504,7 @@ static func _regen(s: FighterState, t: CombatTuning, as_action: FighterState.Act
 		s.stamina_delay -= 1
 		return
 	var per_second: float = t.stamina_regen * (t.guard_regen_scale if as_action == A.GUARD else 1.0)
-	s.stamina = mini(CombatTuning.stamina_units(t.max_stamina), s.stamina + CombatTuning.stamina_units(per_second / Engine.physics_ticks_per_second))
+	s.stamina = mini(CombatTuning.stamina_units(t.max_stamina), s.stamina + CombatTuning.stamina_units(per_second / TICK_RATE))
 
 
 static func _set_action(s: FighterState, action: FighterState.Action, counts: bool) -> void:
@@ -292,6 +512,8 @@ static func _set_action(s: FighterState, action: FighterState.Action, counts: bo
 	s.frame = 0
 	if action != A.JAB:
 		s.combo = 0
+	if action != A.NONE:
+		s.dash_grace = 0
 	if counts:
 		s.serial += 1
 

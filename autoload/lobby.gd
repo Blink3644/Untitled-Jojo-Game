@@ -49,6 +49,13 @@ func _ready() -> void:
 		local_name = NetCodec.sanitize_name(args["name"])
 	if args.has("character"):
 		local_character = NetCodec.sanitize_model_id(args["character"])
+	if args.has("slowmo"):
+		# Dev, for recording on a slow machine: the whole game runs N times slower but
+		# still steps the fight 60 times per game second (Godot's own --time-scale keeps
+		# 60 ticks per real second, so fights ran N times too fast next to movement).
+		var n: int = clampi(args["slowmo"].to_int(), 1, 8)
+		Engine.time_scale = 1.0 / n
+		Engine.physics_ticks_per_second = FighterSim.TICK_RATE / n
 	if args.has("record"):
 		var rec := FrameRecorder.new()
 		rec.out_dir = args["record"]

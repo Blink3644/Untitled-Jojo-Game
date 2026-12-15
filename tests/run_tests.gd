@@ -24,6 +24,10 @@ func _initialize() -> void:
 	_test_foot_planting()
 	_test_hamon()
 	_test_fight_state_packing()
+	_test_perfect_block()
+	_test_slow_time()
+	_test_dash_attacks()
+	_test_barrage_clash()
 	_test_hit_geometry()
 	_test_model_ids()
 	_test_pause_menu()
@@ -252,7 +256,10 @@ func _test_fight_sim() -> void:
 	_check(s.stamina == CombatTuning.stamina_units(Combat.max_stamina - Combat.dash_stamina), "a dash costs stamina")
 	_run(s, idle, Combat.dash_iframe_start)
 	_check(FighterSim.is_invulnerable(s, Combat), "hits pass through early in a dash")
-	_check(FighterSim.apply_hit(s, jab, true, Combat)["result"] == FighterSim.HitResult.DODGED, "and are dodged")
+	_check(FighterSim.apply_hit(s, jab, true, Combat)["result"] == FighterSim.HitResult.PERFECT_DODGE, "and are dodged, perfectly this early")
+	_run(s, idle, Combat.perfect_dash_frames - Combat.dash_iframe_start)
+	_check(FighterSim.is_invulnerable(s, Combat) and FighterSim.apply_hit(s, jab, true, Combat)["result"] == FighterSim.HitResult.DODGED,
+		"later i-frames still dodge, without the perfect reward")
 	_run(s, idle, Combat.dash_frames)
 	_check(s.action == FighterState.Action.NONE and not FighterSim.is_invulnerable(s, Combat), "the dash ends")
 
@@ -310,7 +317,7 @@ func _test_fight_sim() -> void:
 	_check(target.action == FighterState.Action.HITSTUN and target.stun == jab.hitstun, "and stuns")
 	_check(_run(target, press, jab.hitstun - 1) == 0 and target.action == FighterState.Action.HITSTUN, "no attacking out of hitstun")
 	var guarding := FighterState.new()
-	FighterSim.step(guarding, guard, Combat)
+	_run(guarding, guard, Combat.perfect_block_frames + 1)
 	out = FighterSim.apply_hit(guarding, jab, true, Combat)
 	_check(out["result"] == FighterSim.HitResult.BLOCKED and guarding.action == FighterState.Action.BLOCKSTUN, "a guard blocks a jab from the front")
 	_check(bool(out["blocked"]), "and says it was blocked (for the reduced push)")
@@ -319,11 +326,11 @@ func _test_fight_sim() -> void:
 	out = FighterSim.apply_hit(guarding, jab, false, Combat)
 	_check(out["result"] == FighterSim.HitResult.HIT, "but not from behind")
 	guarding = FighterState.new()
-	FighterSim.step(guarding, guard, Combat)
+	_run(guarding, guard, Combat.perfect_block_frames + 1)
 	out = FighterSim.apply_hit(guarding, Combat.heavy, true, Combat)
 	_check(out["result"] == FighterSim.HitResult.GUARD_BROKEN and guarding.stun == Combat.guard_broken_frames, "heavy breaks a guard")
 	guarding = FighterState.new()
-	FighterSim.step(guarding, guard, Combat)
+	_run(guarding, guard, Combat.perfect_block_frames + 1)
 	var blocks: int = 0
 	while guarding.action != FighterState.Action.GUARD_BROKEN and blocks < 50:
 		guarding.action = FighterState.Action.GUARD
@@ -358,13 +365,25 @@ func _test_fight_state_packing() -> void:
 	s.dash_yaw = 1.5
 	s.hamon = 4321
 	s.breath_cd = 17
+	s.guard_age = 5
+	s.parry_window = 9
+	s.guard_cd = 3
+	s.slow = 11
+	s.time_acc = 40
+	s.dash_grace = 2
+	s.clash_taps = 13
 	var back: FighterState = FighterState.unpack(s.pack())
 	_check(back != null and back.same_as(s) and back.hp == 42, "fight state survives packing")
 	_check(FighterState.unpack([1, 2, 3]) == null, "fight state rejects the wrong size")
 	_check(back != null and back.hamon == 4321 and back.breath_cd == 17, "packing keeps Hamon")
-	_check(FighterState.unpack([99, 0, 0, 0, 0, 0, 0, 0, 0, 0.0, 0, 0]) == null, "fight state rejects an unknown action")
-	_check(FighterState.unpack([0, 0, 0, 0, 0, 0, 0, 0, 0, NAN, 0, 0]) == null, "fight state rejects NaN")
-	_check(FighterState.unpack([0, 0, 0, 0, 0, 0, 0, 0, 0, 0.0, 1.5, 0]) == null, "fight state rejects a non-integer Hamon")
+	_check(back != null and back.guard_age == 5 and back.parry_window == 9 and back.guard_cd == 3 and back.slow == 11 \
+		and back.time_acc == 40 and back.dash_grace == 2 and back.clash_taps == 13, "packing keeps perfect block, slow time, dash and clash fields")
+	var other_slow: FighterState = s.copy()
+	other_slow.slow += 1
+	_check(not other_slow.same_as(s), "same_as sees a different slow time")
+	_check(FighterState.unpack([99, 0, 0, 0, 0, 0, 0, 0, 0, 0.0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]) == null, "fight state rejects an unknown action")
+	_check(FighterState.unpack([0, 0, 0, 0, 0, 0, 0, 0, 0, NAN, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]) == null, "fight state rejects NaN")
+	_check(FighterState.unpack([0, 0, 0, 0, 0, 0, 0, 0, 0, 0.0, 1.5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]) == null, "fight state rejects a non-integer Hamon")
 	var other: FighterState = s.copy()
 	other.hp = 1
 	_check(other.same_as(s), "same_as ignores health (host-only)")
@@ -528,3 +547,229 @@ func _test_pause_menu() -> void:
 	menu.queue_free()
 	await process_frame
 	_check(not PauseMenu.is_open, "a freed menu doesn't leave input blocked")
+
+
+func _test_perfect_block() -> void:
+	var jab: MoveData = Combat.jabs[0]
+	var guard := _buttons()
+	guard.guard = true
+	var idle := _buttons()
+	# A fresh guard press just before the hit blocks it perfectly.
+	var s := FighterState.new()
+	_run(s, guard, Combat.perfect_block_frames)
+	var stamina: int = s.stamina
+	var out: Dictionary = FighterSim.apply_hit(s, jab, true, Combat)
+	_check(out["result"] == FighterSim.HitResult.PERFECT_BLOCK and int(out["damage"]) == 0, "a guard pressed just before the hit is a perfect block")
+	_check(s.action == FighterState.Action.GUARD and s.hp == Combat.max_hp and s.stamina >= stamina, "a perfect block costs nothing and keeps guarding")
+	# Even a guard break is beaten by perfect timing.
+	s = FighterState.new()
+	_run(s, guard, 2)
+	_check(FighterSim.apply_hit(s, Combat.heavy, true, Combat)["result"] == FighterSim.HitResult.PERFECT_BLOCK, "perfect timing beats a guard break")
+	# Not from behind.
+	s = FighterState.new()
+	_run(s, guard, 2)
+	_check(FighterSim.apply_hit(s, jab, false, Combat)["result"] == FighterSim.HitResult.HIT, "no perfect block from behind")
+	# Holding guard through a stun doesn't count as a fresh press.
+	s = FighterState.new()
+	FighterSim.apply_hit(s, jab, true, Combat)
+	_run(s, guard, jab.hitstun + 1)
+	_check(s.action == FighterState.Action.GUARD and not FighterSim.is_perfect_guard(s), "a guard held through hitstun isn't a perfect block")
+	# Mashing guard shrinks the window.
+	s = FighterState.new()
+	_run(s, guard, 3)
+	_run(s, idle, 2)
+	_run(s, guard, Combat.perfect_block_spam_frames + 1)
+	_check(s.action == FighterState.Action.GUARD and not FighterSim.is_perfect_guard(s), "re-pressing guard right away gets the short window")
+	s = FighterState.new()
+	_run(s, guard, 3)
+	_run(s, idle, Combat.guard_spam_frames + 1)
+	_run(s, guard, Combat.perfect_block_spam_frames + 1)
+	_check(FighterSim.is_perfect_guard(s), "after a pause the full window is back")
+	# The attacker staggers, open to a jab.
+	var attacker := FighterState.new()
+	var press := _buttons()
+	press.light = true
+	FighterSim.step(attacker, press, Combat)
+	FighterSim.apply_parried(attacker, Combat)
+	_check(attacker.action == FighterState.Action.STAGGERED and attacker.is_stunned(), "a perfectly blocked attacker staggers")
+	_check(_run(attacker, press, Combat.parry_stagger_frames - 1) == 0 and attacker.action == FighterState.Action.STAGGERED, "and can't act during the stagger")
+	_check(Combat.parry_stagger_frames > jab.startup + 2, "the stagger is long enough to punish with a jab")
+
+
+func _test_slow_time() -> void:
+	var idle := _buttons()
+	var s := FighterState.new()
+	var press := _buttons()
+	press.light = true
+	FighterSim.step(s, press, Combat)
+	FighterSim.start_slow(s, Combat)
+	_check(is_equal_approx(FighterSim.time_rate(s, Combat), Combat.slow_rate_percent / 100.0), "slow time slows the fighter")
+	var frame: int = s.frame
+	var hits: int = 0
+	var slowest: float = 1.0
+	for i: int in Combat.slow_ticks:
+		var r: FighterSim.StepResult = FighterSim.step(s, idle, Combat)
+		slowest = minf(slowest, r.time_rate)
+		if r.hit_move != null:
+			hits += 1
+	var advanced: int = s.frame - frame
+	_check(advanced == roundi(Combat.slow_ticks * Combat.slow_rate_percent / 100.0), "only rate x ticks of fight time pass in slow time (%d frames)" % advanced)
+	_check(slowest < 1.0, "steps report the slowed time rate")
+	_check(s.slow == 0 and is_equal_approx(FighterSim.time_rate(s, Combat), 1.0), "slow time ends after its ticks")
+	frame = s.frame
+	FighterSim.step(s, idle, Combat)
+	_check(s.frame == frame + 1, "and then every tick is a frame again")
+	# Held back online: starts after the delay, then runs its full length.
+	s = FighterState.new()
+	FighterSim.start_slow(s, Combat, 5)
+	_run(s, idle, 4)
+	_check(s.slow == 0 and is_equal_approx(FighterSim.time_rate(s, Combat), 1.0), "delayed slow time waits")
+	FighterSim.step(s, idle, Combat)
+	_check(s.slow == Combat.slow_ticks - 1, "then starts")
+	_check(FighterSim.slow_time_delay([0], Combat) == 1, "no latency: slow time starts next tick")
+	_check(FighterSim.slow_time_delay([0, 100], Combat) == 7, "100 ms round trip: held back 7 ticks")
+	_check(FighterSim.slow_time_delay([0, 900], Combat) == roundi(Combat.slow_max_delay * 60), "and capped")
+	# Two fighters slowed on the same tick stay in step (the host slows everyone at once).
+	var a := FighterState.new()
+	var b := FighterState.new()
+	FighterSim.start_slow(a, Combat)
+	FighterSim.start_slow(b, Combat)
+	b.action = FighterState.Action.GUARD
+	for i: int in 10:
+		FighterSim.step(a, idle, Combat)
+		FighterSim.step(b, idle, Combat)
+	_check(a.time_acc == b.time_acc and a.slow == b.slow, "fighters slowed together keep the same clock")
+
+
+func _test_dash_attacks() -> void:
+	var dash := _buttons()
+	dash.dash = true
+	var idle := _buttons()
+	var light := _buttons()
+	light.light = true
+	var heavy := _buttons()
+	heavy.heavy = true
+	# Shorter end lag.
+	_check(Combat.dash_frames - Combat.dash_move_frames <= 2, "the dash recovers in 2 frames or less")
+	# A press buffered during the dash comes out as the dash jab once allowed.
+	var s := FighterState.new()
+	FighterSim.step(s, dash, Combat)
+	_run(s, light, Combat.dash_attack_from - 2)
+	_check(s.action == FighterState.Action.DASH, "attacks wait for the late part of the dash")
+	_run(s, light, 2)
+	_check(s.action == FighterState.Action.DASH_JAB, "a buffered jab comes out of the dash as the dash jab")
+	# Just after the dash: the knee.
+	s = FighterState.new()
+	FighterSim.step(s, dash, Combat)
+	_run(s, idle, Combat.dash_frames)
+	_check(s.action == FighterState.Action.NONE and s.dash_grace > 0, "the dash ends with a short dash-attack window")
+	FighterSim.step(s, heavy, Combat)
+	_check(s.action == FighterState.Action.DASH_HEAVY, "heavy just after a dash is the dash knee")
+	_check(Combat.dash_heavy.guard_break, "the dash knee breaks guard")
+	# Too late: the normal jab.
+	s = FighterState.new()
+	FighterSim.step(s, dash, Combat)
+	_run(s, idle, Combat.dash_frames + Combat.dash_attack_grace + 1)
+	FighterSim.step(s, light, Combat)
+	_check(s.action == FighterState.Action.JAB, "after the window it's the normal jab")
+	# The dash barrage drives forward over its lunge frames, past its startup.
+	s = FighterState.new()
+	var barrage := _buttons()
+	barrage.barrage = true
+	FighterSim.step(s, dash, Combat)
+	_run(s, barrage, Combat.dash_attack_from)
+	_check(s.action == FighterState.Action.DASH_BARRAGE and s.is_barrage(), "holding barrage out of a dash is the dash barrage")
+	_run(s, barrage, Combat.dash_barrage.startup + 2)
+	var r: FighterSim.StepResult = FighterSim.step(s, barrage, Combat)
+	_check(r.lunge_speed > 0.0 and s.frame > Combat.dash_barrage.startup, "the dash barrage keeps driving forward while it hits")
+	var jab_hits: int = _run(s, barrage, 30)
+	_check(jab_hits > 3, "and keeps hitting (%d)" % jab_hits)
+
+
+func _test_barrage_clash() -> void:
+	var barrage := _buttons()
+	barrage.barrage = true
+	var a := FighterState.new()
+	var b := FighterState.new()
+	_run(a, barrage, Combat.barrage.startup + 2)
+	_run(b, barrage, Combat.barrage.startup + 2)
+	# Facing each other 1.5 m apart (yaw 0 faces -Z).
+	var pa := Vector3(0, 0, 0)
+	var pb := Vector3(0, 0, -1.5)
+	_check(FighterSim.can_clash(a, pa, 0.0, b, pb, PI, Combat), "two barrages face to face clash")
+	_check(not FighterSim.can_clash(a, pa, PI, b, pb, PI, Combat), "not when one faces away")
+	_check(not FighterSim.can_clash(a, pa, 0.0, b, Vector3(0, 0, -4.0), PI, Combat), "not from far away")
+	FighterSim.start_clash(a)
+	FighterSim.start_clash(b)
+	var tap := _buttons()
+	tap.barrage = true
+	var idle := _buttons()
+	var r: FighterSim.StepResult = FighterSim.step(a, idle, Combat)
+	FighterSim.step(b, idle, Combat)
+	_check(not r.input_moves and r.hit_move == null, "a clash holds both fighters in place")
+	for i: int in Combat.clash_frames:
+		# a taps every 8 ticks, b every 12; held down for half of each.
+		FighterSim.step(a, tap if i % 8 < 4 else idle, Combat)
+		FighterSim.step(b, tap if i % 12 < 6 else idle, Combat)
+	_check(FighterSim.clash_done(a, Combat) and FighterSim.clash_done(b, Combat), "the clash runs its length")
+	_check(a.clash_taps > b.clash_taps and a.clash_taps >= 10, "taps are counted on each press (%d vs %d)" % [a.clash_taps, b.clash_taps])
+	# Holding or toggling every tick doesn't beat the tap limit.
+	var cheat := FighterState.new()
+	FighterSim.start_clash(cheat)
+	for i: int in Combat.clash_frames:
+		FighterSim.step(cheat, tap if i % 2 == 0 else idle, Combat)
+	_check(cheat.clash_taps <= ceili(float(Combat.clash_frames) / Combat.clash_tap_min_ticks), "taps are capped (%d)" % cheat.clash_taps)
+	var holder := FighterState.new()
+	FighterSim.start_clash(holder)
+	_run(holder, tap, Combat.clash_frames)
+	_check(holder.clash_taps <= 1, "holding the button is one tap")
+	var winner: int = FighterSim.rule_clash(a, b, Combat)
+	_check(winner == 1 and a.action == FighterState.Action.NONE and a.barrage_cd > 0, "more taps wins the clash")
+	var out: Dictionary = FighterSim.apply_clash_loss(b, Combat)
+	_check(b.action == FighterState.Action.HITSTUN and b.hp == Combat.max_hp - Combat.clash_finisher.damage and int(out["damage"]) > 0, "the loser takes the finisher")
+	# Answering a blocked barrage: a barrage can start out of its blockstun.
+	var blocker := FighterState.new()
+	var guard := _buttons()
+	guard.guard = true
+	_run(blocker, guard, Combat.perfect_block_frames + 1)
+	var bo: Dictionary = FighterSim.apply_hit(blocker, Combat.barrage, true, Combat)
+	_check(bo["result"] == FighterSim.HitResult.BLOCKED and blocker.rush_answer > 0, "a blocked barrage hit can be answered")
+	FighterSim.step(blocker, barrage, Combat)
+	_check(blocker.action == FighterState.Action.BARRAGE, "holding barrage in its blockstun starts your own")
+	var jabbed := FighterState.new()
+	_run(jabbed, guard, Combat.perfect_block_frames + 1)
+	FighterSim.apply_hit(jabbed, Combat.jabs[0], true, Combat)
+	FighterSim.step(jabbed, barrage, Combat)
+	_check(jabbed.action == FighterState.Action.BLOCKSTUN, "but not out of a blocked jab")
+	# A barrage still in startup clashes too (otherwise the first hit would always win).
+	var late := FighterState.new()
+	FighterSim.step(late, barrage, Combat)
+	var early := FighterState.new()
+	_run(early, barrage, Combat.barrage.startup + 2)
+	_check(FighterSim.can_clash(early, pa, 0.0, late, pb, PI, Combat), "a barrage in startup clashes with one already hitting")
+	# A near tie pushes both apart.
+	var c := FighterState.new()
+	var d := FighterState.new()
+	FighterSim.start_clash(c)
+	FighterSim.start_clash(d)
+	c.clash_taps = 10
+	d.clash_taps = 11
+	_check(FighterSim.rule_clash(c, d, Combat) == 0, "a one-tap lead is a tie")
+	FighterSim.apply_clash_tie(c, Combat)
+	r = FighterSim.step(c, idle, Combat)
+	_check(c.action == FighterState.Action.BLOCKSTUN and not r.input_moves, "a tie throws both back so the push slides out")
+	# Dash-cancelling a barrage starts its cooldown (no endless dash barrages).
+	var dc := FighterState.new()
+	_run(dc, tap, Combat.barrage.startup + 3)
+	var dash_tap := _buttons()
+	dash_tap.dash = true
+	dash_tap.barrage = true
+	FighterSim.step(dc, dash_tap, Combat)
+	_check(dc.action == FighterState.Action.DASH and dc.barrage_cd > 0, "a dash out of a barrage starts the barrage cooldown")
+	_run(dc, tap, Combat.dash_frames + 2)
+	_check(dc.action != FighterState.Action.DASH_BARRAGE, "so it can't chain into a dash barrage")
+	# Without the host's ruling a clash lets go by itself.
+	var e := FighterState.new()
+	FighterSim.start_clash(e)
+	_run(e, idle, Combat.clash_frames + Combat.clash_ruling_timeout)
+	_check(e.action == FighterState.Action.NONE, "a clash with no ruling lets go")

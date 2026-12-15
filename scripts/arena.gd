@@ -224,17 +224,24 @@ func _on_peer_disconnected(id: int) -> void:
 
 # --- Fight (host) ---------------------------------------------------------------
 
+## Host: how far in the past `player` sees the others, in seconds (0 for the host's own).
+## Its view was half a round trip old and its input took the other half to get here; on
+## top of that it draws others interpolation_delay in the past. Hits cap the round trip
+## at lag_comp_max (`cap` false: no cap, for keeping bodies apart).
+func view_rewind(player: Player, cap: bool = true) -> float:
+	if player.peer_id == 1:
+		return 0.0
+	var trip: float = Lobby.pings.get(player.peer_id, 0) / 1000.0
+	return (minf(trip, COMBAT.lag_comp_max) if cap else trip) + NET.interpolation_delay
+
+
 ## Host: `attacker` is on a frame where `m` can hit. Checks every other player with lag
 ## compensation (each target is rewound to where the attacker saw it), applies the hit
 ## and tells every peer.
 func resolve_hit(attacker: Player, m: MoveData) -> void:
 	if not multiplayer.is_server():
 		return
-	var rewind: float = 0.0
-	if attacker.peer_id != 1:
-		# The attacker's view was half a round trip old and its input took the other half to
-		# get here; on top of that it draws others interpolation_delay in the past.
-		rewind = minf(Lobby.pings.get(attacker.peer_id, 0) / 1000.0, COMBAT.lag_comp_max) + NET.interpolation_delay
+	var rewind: float = view_rewind(attacker)
 	for target: Player in get_players():
 		if target == attacker:
 			continue
@@ -245,6 +252,9 @@ func resolve_hit(attacker: Player, m: MoveData) -> void:
 				print("[fight-debug] %s missed %s: %.2f m away, facing off by %.0f deg" % [attacker.display_name, target.display_name,
 					Vector2(to.x, to.z).length(), rad_to_deg(absf(angle_difference(attacker.facing_yaw(), atan2(-to.x, -to.z))))])
 			continue
+		# A barrage that reaches another barrage locks the two into a clash instead.
+		if attacker.fight.is_barrage() and _try_clash(attacker, target):
+			return
 		# The whole ruling uses where the attacker saw the target.
 		var front: bool = FighterSim.is_in_front(seen_at, target.facing_yaw(), attacker.global_position, COMBAT.guard_angle_deg)
 		var hp_before: int = target.fight.hp
@@ -252,15 +262,20 @@ func resolve_hit(attacker: Player, m: MoveData) -> void:
 		var result: FighterSim.HitResult = outcome["result"]
 		if result == FighterSim.HitResult.IGNORED:
 			continue
-		if result != FighterSim.HitResult.DODGED:
+		var dodged: bool = result == FighterSim.HitResult.DODGED or result == FighterSim.HitResult.PERFECT_DODGE
+		if result == FighterSim.HitResult.PERFECT_BLOCK:
+			FighterSim.apply_parried(attacker.fight, COMBAT)
+		elif not dodged:
 			target.apply_knockback(attacker.global_position, m, bool(outcome["blocked"]))
+		if result == FighterSim.HitResult.PERFECT_BLOCK or result == FighterSim.HitResult.PERFECT_DODGE:
+			_start_slow_time()
 		var from_front: bool = FighterSim.is_in_front(seen_at, target.facing_yaw(), attacker.global_position, 90.0)
 		# The swing's id (serial and frame), so the attacker can match it to the impact it predicted.
 		var swing: int = Player.swing_key(attacker.fight)
 		# Show the health actually lost: a finishing blow doesn't count its overkill.
 		var lost: int = clampi(hp_before - target.fight.hp, 0, int(outcome["damage"]))
 		var args: Array = [attacker.peer_id, target.peer_id, int(result), lost, target.fight.hp, from_front, m.hitstop, swing]
-		print("[fight] %s hit %s: %s, %d damage, %d hp left (rewind %d ms)" % [
+		print("[fight] t=%.2f %s hit %s: %s, %d damage, %d hp left (rewind %d ms)" % [Engine.get_physics_frames() / float(FighterSim.TICK_RATE),
 			attacker.display_name, target.display_name, FighterSim.HitResult.keys()[result], outcome["damage"], target.fight.hp, roundi(rewind * 1000.0)])
 		_show_hit(args)
 		for peer: int in ready_peers:
@@ -290,11 +305,22 @@ func _show_hit(args: Array) -> void:
 	target.fight.hp = int(args[4])
 	var predicted: bool = attacker != null and attacker.consume_predicted_hit(int(args[7]))
 	# The knockout blow holds longer, so the finish lands with weight.
-	var ko: bool = target.fight.hp <= 0 and result != FighterSim.HitResult.BLOCKED and result != FighterSim.HitResult.DODGED
+	var ko: bool = target.fight.hp <= 0 and (result == FighterSim.HitResult.HIT or result == FighterSim.HitResult.KO or result == FighterSim.HitResult.GUARD_BROKEN)
 	if ko:
 		hitstop = maxf(hitstop, HitFx.tuning().ko_hold)
-	if result == FighterSim.HitResult.DODGED:
-		_show_tag(target, "DODGE", Color(0.8, 0.8, 0.8))
+	if result == FighterSim.HitResult.DODGED or result == FighterSim.HitResult.PERFECT_DODGE:
+		var perfect_dodge: bool = result == FighterSim.HitResult.PERFECT_DODGE
+		_show_tag(target, "PERFECT DODGE" if perfect_dodge else "DODGE", Color(1.0, 0.92, 0.45) if perfect_dodge else Color(0.8, 0.8, 0.8))
+		hit_shown.emit(int(args[0]), int(args[1]), result, 0)
+		return
+	if result == FighterSim.HitResult.PERFECT_BLOCK:
+		if not predicted:
+			var pdir: Vector3 = target.global_position - attacker.global_position if attacker != null else Vector3.ZERO
+			HitFx.impact(self, contact_point(attacker, target), HitFx.Kind.BLOCK, pdir)
+			if attacker != null:
+				attacker.show_landed(hitstop)
+		target.show_hit(result, bool(args[5]), hitstop)
+		_show_tag(target, "PERFECT BLOCK", Color(1.0, 0.92, 0.45))
 		hit_shown.emit(int(args[0]), int(args[1]), result, 0)
 		return
 	var kind: HitFx.Kind = HitFx.Kind.BLOCK if result == FighterSim.HitResult.BLOCKED else \
@@ -312,6 +338,84 @@ func _show_hit(args: Array) -> void:
 	target.show_hit(result, bool(args[5]), hitstop, ko)
 	_show_damage(target, damage, result)
 	hit_shown.emit(int(args[0]), int(args[1]), result, damage)
+
+
+## Host: slow time for every fighter at once (a perfect block or perfect dash).
+func _start_slow_time() -> void:
+	var delay: int = FighterSim.slow_time_delay(Lobby.pings.values(), COMBAT)
+	for p: Player in get_players():
+		FighterSim.start_slow(p.fight, COMBAT, delay)
+
+
+
+## Host: locks two barrages that meet into a clash, and rules on clashes that are done.
+## Runs before the players step (parents process first), so it acts on last tick's states.
+func _update_clashes() -> void:
+	var players: Array[Player] = get_players()
+	for i: int in players.size():
+		for j: int in range(i + 1, players.size()):
+			var a: Player = players[i]
+			var b: Player = players[j]
+			if _try_clash(a, b):
+				pass
+			elif a.fight.action == FighterState.Action.CLASH and b.fight.action == FighterState.Action.CLASH \
+					and (FighterSim.clash_done(a.fight, COMBAT) or FighterSim.clash_done(b.fight, COMBAT)):
+				# Ruled as soon as either side's clash is over: a client whose inputs stall
+				# can't hold it open (its unsent taps don't count).
+				_rule_clash(a, b)
+	# A fighter left alone in a clash (the other left the game) lets go.
+	for p: Player in players:
+		if p.fight.action == FighterState.Action.CLASH:
+			var partner: bool = false
+			for o: Player in players:
+				partner = partner or (o != p and o.fight.action == FighterState.Action.CLASH)
+			if not partner:
+				FighterSim.rule_clash(p.fight, FighterState.new(), COMBAT)
+
+
+## Host: starts a clash if these two players' barrages meet. Returns whether it did.
+func _try_clash(a: Player, b: Player) -> bool:
+	if not FighterSim.can_clash(a.fight, a.global_position, a.facing_yaw(), b.fight, b.global_position, b.facing_yaw(), COMBAT):
+		return false
+	FighterSim.start_clash(a.fight)
+	FighterSim.start_clash(b.fight)
+	print("[fight] t=%.2f barrage clash: %s vs %s" % [Engine.get_physics_frames() / float(FighterSim.TICK_RATE), a.display_name, b.display_name])
+	return true
+
+
+func _rule_clash(a: Player, b: Player) -> void:
+	var taps: Vector2i = Vector2i(a.fight.clash_taps, b.fight.clash_taps)
+	var winner: int = FighterSim.rule_clash(a.fight, b.fight, COMBAT)
+	print("[fight] clash ruling: %s %d taps, %s %d taps" % [a.display_name, taps.x, b.display_name, taps.y])
+	if winner == 0:
+		for pair: Array in [[a, b], [b, a]]:
+			var pushed: Player = pair[0]
+			var from: Player = pair[1]
+			FighterSim.apply_clash_tie(pushed.fight, COMBAT)
+			var away := Vector3(pushed.global_position.x - from.global_position.x, 0.0, pushed.global_position.z - from.global_position.z)
+			var push: Vector3 = away.normalized() * COMBAT.clash_tie_knockback if away.length_squared() > 0.0001 else Vector3.ZERO
+			pushed.velocity.x = push.x
+			pushed.velocity.z = push.z
+			_broadcast_hit([from.peer_id, pushed.peer_id, int(FighterSim.HitResult.BLOCKED), 0, pushed.fight.hp, true, COMBAT.clash_tie_hitstop, -1])
+		return
+	var won: Player = a if winner > 0 else b
+	var lost: Player = b if winner > 0 else a
+	var outcome: Dictionary = FighterSim.apply_clash_loss(lost.fight, COMBAT)
+	lost.apply_knockback(won.global_position, COMBAT.clash_finisher, false)
+	var result: FighterSim.HitResult = outcome["result"]
+	var args: Array = [won.peer_id, lost.peer_id, int(result), int(outcome["damage"]), lost.fight.hp, true, COMBAT.clash_finisher.hitstop, -1]
+	print("[fight] %s won the clash: %d damage, %d hp left" % [won.display_name, outcome["damage"], lost.fight.hp])
+	_broadcast_hit(args)
+	if result == FighterSim.HitResult.KO:
+		_on_knockout(won.peer_id)
+
+
+## Host: shows a hit here and sends it to every client.
+func _broadcast_hit(args: Array) -> void:
+	_show_hit(args)
+	for peer: int in ready_peers:
+		if peer != 1:
+			Lobby.send(self, peer, &"_hit_event", [args])
 
 
 ## The impact frame for `seconds` (big Hamon hits): a flat two-tone field with speed
@@ -447,6 +551,8 @@ func _process(delta: float) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if multiplayer.is_server() and not _round_over:
+		_update_clashes()
 	if reset_left > 0.0:
 		reset_left = maxf(0.0, reset_left - delta)
 	if not multiplayer.is_server() or not _round_over or reset_left > 0.0:

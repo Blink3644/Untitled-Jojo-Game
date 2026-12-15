@@ -93,6 +93,11 @@ var _last_draw_pos: Vector3 = Vector3.ZERO
 var _anim_serial: int = -1
 var _anim_action: FighterState.Action = A.NONE
 
+# --bot: the opponent swing last answered, how many answers so far, and guard held left.
+var _bot_answered: int = -1
+var _bot_answers: int = 0
+var _bot_guard_ticks: int = 0
+
 # Owning client: impacts shown before the host confirmed them (see _predict_impact),
 # swing key -> time shown.
 var _predicted_swings: Dictionary[int, float] = {}
@@ -189,6 +194,10 @@ func _simulate(f: NetCodec.InputFrame) -> FighterSim.StepResult:
 	var r: FighterSim.StepResult = FighterSim.step(fight, b, combat)
 	if r.can_turn:
 		_facing_yaw = f.face
+	# Slow time: velocity stays in fight time; accelerations use the slowed clock and the
+	# body moves `rate` as far (see the move below).
+	var rate: float = r.time_rate
+	var fdt: float = dt * rate
 	var horizontal := Vector3(velocity.x, 0.0, velocity.z)
 	if r.dashing:
 		horizontal = r.dash_velocity
@@ -197,10 +206,10 @@ func _simulate(f: NetCodec.InputFrame) -> FighterSim.StepResult:
 	elif r.input_moves:
 		var speed: float = (movement.sprint_speed if f.sprint and r.can_sprint else movement.walk_speed) * r.speed_scale
 		var accel: float = movement.ground_accel if _grounded else movement.air_accel
-		horizontal = horizontal.move_toward(dir * speed, accel * dt)
+		horizontal = horizontal.move_toward(dir * speed, accel * fdt)
 	else:
 		# Knocked back or knocked out: slide to a stop.
-		horizontal = horizontal.move_toward(Vector3.ZERO, combat.knockback_friction * dt)
+		horizontal = horizontal.move_toward(Vector3.ZERO, combat.knockback_friction * fdt)
 	horizontal = _keep_apart(horizontal)
 	velocity.x = horizontal.x
 	velocity.z = horizontal.z
@@ -211,8 +220,13 @@ func _simulate(f: NetCodec.InputFrame) -> FighterSim.StepResult:
 		# Gravity applies on the ground too, so every tick pushes into the floor and move_and_slide
 		# finds it. Otherwise floor detection would lean on CharacterBody3D's internal "was on floor"
 		# flag, which a rewind can't reset, and replayed jumps got dropped.
-		velocity.y -= movement.gravity * dt
-	move_and_slide()
+		velocity.y -= movement.gravity * fdt
+	if rate < 1.0:
+		velocity *= rate
+		move_and_slide()
+		velocity /= rate
+	else:
+		move_and_slide()
 	_grounded = is_on_floor()
 	return r
 
@@ -220,14 +234,20 @@ func _simulate(f: NetCodec.InputFrame) -> FighterSim.StepResult:
 ## Fighters don't collide (a hard collision made predictions disagree, see
 ## docs/progress.md), but walking into someone stops at their body: inside
 ## `personal_space` metres, the part of our velocity that heads toward them is removed.
-## Nothing is ever pushed, so a slightly stale view of the other player only costs a
-## small correction.
+## Nothing is ever pushed.
 func _keep_apart(horizontal: Vector3) -> Vector3:
+	# The host stops a client's player where that client saw the other player (lag
+	# compensated, like hits), so fast lunges and dash attacks stop at the same spot on
+	# both and don't get pulled back.
+	var rewind: float = 0.0
+	if multiplayer.is_server() and not is_local() and _arena() != null:
+		rewind = _arena().view_rewind(self, false)
 	for sibling: Node in get_parent().get_children():
 		var p := sibling as Player
 		if p == null or p == self:
 			continue
-		var away := Vector3(global_position.x - p.global_position.x, 0.0, global_position.z - p.global_position.z)
+		var other: Vector3 = p.position_at(rewind) if rewind > 0.0 else p.global_position
+		var away := Vector3(global_position.x - other.x, 0.0, global_position.z - other.z)
 		var d: float = away.length()
 		if d >= combat.personal_space or d < 0.0001:
 			continue
@@ -311,6 +331,12 @@ func _bot_input(f: NetCodec.InputFrame) -> void:
 		_heavy_buffer = movement.input_buffer_time
 	elif beat == 200:
 		_dash_buffer = movement.input_buffer_time
+	elif beat == 204:
+		# Buffered into the dash: comes out as the dash jab or dash knee.
+		if cycle % 2 == 0:
+			_light_buffer = movement.input_buffer_time
+		else:
+			_heavy_buffer = movement.input_buffer_time
 	f.guard = beat >= 120 and beat < 150
 	f.barrage = beat >= 160 and beat < 190 and cycle % 2 == 1
 	# Every other cycle: breathe instead of barraging, then spend the Hamon.
@@ -324,6 +350,40 @@ func _bot_input(f: NetCodec.InputFrame) -> void:
 			_heavy_buffer = movement.input_buffer_time
 	if t % 150 == 0:
 		_jump_buffer = movement.input_buffer_time
+	_bot_react(f, Vector2(to.x, to.z).length(), cycle)
+
+
+## --bot: answers what the opponent does, so bot runs show the timing mechanics. Meets a
+## barrage with its own (a clash) and mashes in it; takes turns answering an attack about
+## to land with a perfect guard, a last-moment dash, or nothing.
+func _bot_react(f: NetCodec.InputFrame, distance: float, cycle: int) -> void:
+	var their: FighterState = lock_target.display_fight
+	if fight.action == A.CLASH:
+		f.guard = false
+		# Mashing speeds alternate between clashes, so either side can win.
+		var every: int = 6 if (peer_id == 1) == ((_seq / 600) % 2 == 0) else 8
+		f.barrage = _seq % every < every / 2
+		return
+	if their.is_barrage() and distance < combat.clash_distance + 0.3 and fight.barrage_cd == 0:
+		f.barrage = true
+		f.guard = false
+		f.breathe = false
+		return
+	var m: MoveData = FighterSim.move_of(their, combat)
+	if m != null and not their.is_barrage() and m.startup - their.frame == 4 and their.serial != _bot_answered:
+		_bot_answered = their.serial
+		match _bot_answers % 3:
+			0:
+				_bot_guard_ticks = 24
+			1:
+				_dash_buffer = movement.input_buffer_time
+				f.move = Vector2(1.0, 0.0)
+		_bot_answers += 1
+	if _bot_guard_ticks > 0:
+		_bot_guard_ticks -= 1
+		f.guard = true
+		f.barrage = false
+		f.breathe = false
 
 
 func _use_buffers(r: FighterSim.StepResult) -> void:
@@ -409,7 +469,7 @@ func _server_after_step(r: FighterSim.StepResult) -> void:
 func position_at(seconds: float) -> Vector3:
 	if seconds <= 0.0 or _history.is_empty():
 		return global_position
-	var frame: int = Engine.get_physics_frames() - roundi(seconds * Engine.physics_ticks_per_second)
+	var frame: int = Engine.get_physics_frames() - roundi(seconds * FighterSim.TICK_RATE)
 	for i: int in range(_history.size() - 1, -1, -1):
 		if int(_history[i][0]) <= frame:
 			return _history[i][1]
@@ -631,9 +691,14 @@ func _animate(delta: float) -> void:
 	if s.serial != _anim_serial or s.action != _anim_action:
 		_anim_serial = s.serial
 		_start_animation(s)
-	elif s.action != A.BARRAGE and _anim_action == A.BARRAGE:
+	elif not s.is_barrage() and (_anim_action == A.BARRAGE or _anim_action == A.DASH_BARRAGE):
 		_animator.stop_barrage()
+	if _anim_action == A.CLASH and s.action != A.CLASH:
+		_anim_call(&"set_clash", [false])
 	_anim_action = s.action
+	# Slow time slows the drawn body with the fight (both fighters at once).
+	if &"time_scale" in _animator:
+		_animator.set(&"time_scale", FighterSim.time_rate(s, combat))
 	_animator.set_guard(s.is_guarding())
 	_hamon_fx.set_state(s.action == A.BREATHE, s.hamon_fraction(combat.max_hamon),
 		s.hamon >= CombatTuning.hamon_units(combat.hamon_strike_cost),
@@ -700,14 +765,38 @@ func _start_animation(s: FighterState) -> void:
 			var hm: MoveData = FighterSim.move_of(s, combat)
 			var hand: String = "r" if s.action == A.HAMON_SPECIAL else "l"
 			_animator.play_move(hand, true, hm.startup, hm.active, hm.recovery)
-			_hamon_fx.play_strike(hand, float(hm.startup + hm.active) / Engine.physics_ticks_per_second)
-		A.BARRAGE:
+			_hamon_fx.play_strike(hand, float(hm.startup + hm.active) / FighterSim.TICK_RATE)
+		A.DASH_JAB, A.DASH_HEAVY:
+			var dm: MoveData = FighterSim.move_of(s, combat)
+			var knee: bool = s.action == A.DASH_HEAVY
+			var kind: StringName = &"knee" if knee else &"dash_jab"
+			if not _anim_call(&"play_move_kind", ["r", kind, dm.startup, dm.active, dm.recovery]):
+				_animator.play_move("r", knee, dm.startup, dm.active, dm.recovery)
+		A.BARRAGE, A.DASH_BARRAGE:
 			_animator.cancel_moves()
 			_animator.start_barrage()
+		A.CLASH:
+			# Locked fist to fist: the barrage keeps going until the ruling.
+			if not _anim_call(&"set_clash", [true]):
+				_animator.start_barrage()
+		A.STAGGERED:
+			# Perfectly blocked: reels back, open.
+			_animator.cancel_moves()
+			if not _anim_call(&"stagger", []):
+				_animator.hit_by(true, true)
 		A.DASH:
 			_animator.dash(combat.dash_move_frames)
 		_:
 			_animator.cancel_moves()
+
+
+## Calls a RigAnimator function that may not exist yet (the animation work lands it).
+## Returns whether it was called.
+func _anim_call(method: StringName, args: Array) -> bool:
+	if not _animator.has_method(method):
+		return false
+	_animator.callv(method, args)
+	return true
 
 
 ## Every peer: the host says this player was hit. Recoil, flash and hitstop.
@@ -717,6 +806,13 @@ func show_hit(result: FighterSim.HitResult, from_front: bool, hitstop: float, ko
 	hold_for_hitstop(hitstop, result != FighterSim.HitResult.BLOCKED, not ko)
 	# Heavier hits (longer hitstop) throw the body further.
 	var heavy: bool = hitstop >= HitFx.tuning().heavy_hitstop
+	if result == FighterSim.HitResult.PERFECT_BLOCK:
+		if not _anim_call(&"perfect_block", []):
+			_animator.block_hit(false)
+		_flash(Color(1.0, 0.95, 0.6, 0.6))
+		if _camera_rig != null:
+			_camera_rig.shake(0.15)
+		return
 	if result != FighterSim.HitResult.BLOCKED:
 		_animator.hit_by(from_front, heavy)
 	else:
