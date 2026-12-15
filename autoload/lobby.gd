@@ -149,6 +149,9 @@ func _deliver(target: Variant, peer: int, method: StringName, args: Array) -> vo
 	var node: Node = target
 	if not node.is_inside_tree():
 		return
+	# A message queued (or sent late) for a peer that has since left would error.
+	if peer != 0 and peer != multiplayer.get_unique_id() and not multiplayer.get_peers().has(peer):
+		return
 	Callable(node, &"rpc_id").callv([peer, method] + args)
 
 
