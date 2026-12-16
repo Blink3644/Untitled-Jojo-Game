@@ -334,6 +334,23 @@ static func resolve_path(id: String) -> String:
 	return ""
 
 
+## Whether a model has animation parts (an <id>_parts set in its sidecar). Models without
+## them load as one rigid body that the animator can't pose, so they look frozen.
+static func has_rig(id: String) -> bool:
+	return not model_parts_info(resolve_path(id)).is_empty()
+
+
+## Models that can be animated (see has_rig); every model if none can. The training
+## dummy picks from these, since a model without parts stands frozen.
+static func animated_models() -> PackedStringArray:
+	var all: PackedStringArray = list_models()
+	var rigged := PackedStringArray()
+	for id: String in all:
+		if has_rig(id):
+			rigged.append(id)
+	return rigged if not rigged.is_empty() else all
+
+
 ## The name to show for a model: "display_name" in its sidecar, else the id in words
 ## ("star_platinum" -> "Star Platinum").
 ## How this character blocks: "chin" (fists up at the chin, the default) or "cross"
