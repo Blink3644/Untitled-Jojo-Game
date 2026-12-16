@@ -46,6 +46,7 @@
 
 ## Version switcher (PR, stacked on the changelog PR)
 - Named test builds (`-Test "Name"`), Versions card in the main menu corner, amber test tag, channel-aware auto-update, exact build match on join with "Switch and join". End-to-end check needs a real main release with this code, then a test release.
+- Network version is automatic: `Lobby.PROTOCOL_VERSION` is gone. Joins compare a `NetFingerprint` (hash of the game's scripts, scenes and data, baked into exports by the build scripts), so parallel branches no longer collide on the number and a forgotten bump can't let mismatched builds desync. Two downloaded builds still compare release tags first, so a friend on another release always gets "Switch and join".
 
 ## Known bugs
 - Not yet tested on two real machines or with a controller.

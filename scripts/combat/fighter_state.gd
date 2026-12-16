@@ -10,7 +10,7 @@ enum Action { NONE, JAB, HEAVY, BARRAGE, DASH, GUARD, HITSTUN, BLOCKSTUN, GUARD_
 	STAGGERED, DASH_JAB, DASH_HEAVY, DASH_BARRAGE, CLASH }
 const LAST_ACTION: Action = Action.CLASH
 
-## Fields in network order. Bump Lobby.PROTOCOL_VERSION if this changes.
+## Fields in network order. Host and client must match: NetFingerprint checks that on join.
 const PACKED_SIZE: int = 23
 ## Stamina is kept in tenths of a point, so it stays a whole number (exact on host and client).
 const STAMINA_SCALE: int = 10

@@ -36,6 +36,8 @@ echo "== Importing project"
 "$GODOT" --headless --path "$ROOT" --import
 echo "== Running tests"
 "$GODOT" --headless --path "$ROOT" --script res://tests/run_tests.gd
+echo "== Baking the network fingerprint"
+"$GODOT" --headless --path "$ROOT" --script res://tools/write_net_fingerprint.gd
 echo "== Exporting Windows build"
 "$GODOT" --headless --path "$ROOT" --export-release "Windows Desktop" "$OUT/StandGame.exe"
 [[ -f "$OUT/StandGame.exe" ]] || { echo "Export failed: no StandGame.exe" >&2; exit 1; }

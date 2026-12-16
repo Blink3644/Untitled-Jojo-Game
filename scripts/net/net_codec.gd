@@ -1,7 +1,7 @@
 class_name NetCodec
 extends RefCounted
 ## Encoding and validation helpers for network messages.
-## Bump Lobby.PROTOCOL_VERSION whenever a message layout here changes.
+## Layout changes need no version bump: NetFingerprint rejects joins between different builds.
 
 const FLAG_JUMP: int = 1
 const FLAG_SPRINT: int = 2
