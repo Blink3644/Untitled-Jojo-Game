@@ -1,5 +1,5 @@
 extends SceneTree
-## Renders the version switcher mockups over the real main menu with made-up data.
+## Renders the version switcher UI (real classes) over the real main menu with made-up data.
 ## OUT=dir xvfb-run -a godot --rendering-method gl_compatibility --resolution 1280x720 --script res://tools/mockups/version_switcher_mockup.gd
 
 const MAIN := {"tag": "playtest-d52c26b", "kind": "main", "title": "Update 8", "date": "2026-12-16",
@@ -26,7 +26,9 @@ func _initialize() -> void:
 		var o := VersionPanel.Overlay.new(_entries(ANIM.tag), "You're on Combat animations test.", "Switching downloads that version and restarts the game.")
 		menu.add_child(o))
 	await _shot("5_join_mismatch.png", false, func(menu: Control) -> void:
-		menu.add_child(MismatchMock.new()))
+		var p := VersionPanel.MismatchPrompt.new("Elijah", "Combat animations test", "Update 8", 39, true)
+		menu.add_child(p)
+		p.set_busy("Downloading 14 / 39 MB..."))
 	quit()
 
 
@@ -43,7 +45,16 @@ func _shot(file: String, on_test: bool, setup: Callable) -> void:
 	var menu: Control = load("res://scenes/main_menu.tscn").instantiate()
 	root.add_child(menu)
 	await process_frame
-	menu.add_child(CornerMock.new(on_test))
+	var corner := VersionPanel.CornerLinks.new("Combat animations test" if on_test else "Update 8", on_test, true, true)
+	corner.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 18)
+	corner.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	corner.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	menu.add_child(corner)
+	if on_test:
+		var banner := VersionPanel.TestBanner.new("Combat animations test")
+		banner.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 18)
+		banner.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		menu.add_child(banner)
 	setup.call(menu)
 	for i: int in 12:
 		await process_frame
@@ -52,75 +63,3 @@ func _shot(file: String, on_test: bool, setup: Callable) -> void:
 	await process_frame
 
 
-## Bottom-right corner: "Update 8 · Versions · What's new", or the amber test tag on a test build.
-class CornerMock extends Control:
-	var on_test: bool
-
-	func _init(on_test_: bool) -> void:
-		on_test = on_test_
-		set_anchors_preset(Control.PRESET_FULL_RECT)
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-	func _draw() -> void:
-		var font: Font = get_theme_default_font()
-		var w: float = size.x
-		var h: float = size.y
-		var muted: Color = WhatsNewPanel.MUTED
-		if on_test:
-			# Top-right banner so a test build never passes for the main release.
-			var bw: float = 330.0
-			var tag := PackedVector2Array([Vector2(w - bw, 18), Vector2(w - 18, 18), Vector2(w - 30, 62), Vector2(w - bw - 12, 62)])
-			draw_colored_polygon(tag, VersionPanel.AMBER)
-			draw_string(font, Vector2(w - bw, 36), "TEST BUILD", HORIZONTAL_ALIGNMENT_CENTER, bw - 24, 13, PauseMenu.INK)
-			draw_string(font, Vector2(w - bw, 56), "COMBAT ANIMATIONS TEST", HORIZONTAL_ALIGNMENT_CENTER, bw - 24, 19, PauseMenu.INK)
-			_links(font, w, h, "Combat animations test", VersionPanel.AMBER, muted)
-		else:
-			_links(font, w, h, "Update 8", muted, muted)
-
-	func _links(font: Font, w: float, h: float, name: String, name_col: Color, muted: Color) -> void:
-		var parts: Array = [[name, name_col], ["  ·  ", muted], ["Versions", PauseMenu.PINK], ["  ·  ", muted], ["What's new", muted]]
-		var total: float = 0.0
-		for p: Array in parts:
-			total += font.get_string_size(p[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
-		var x: float = w - 24 - total
-		for p: Array in parts:
-			draw_string(font, Vector2(x, h - 26), p[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 18, p[1])
-			x += font.get_string_size(p[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
-
-
-## Join refused because the host runs another version: one press switches and rejoins.
-class MismatchMock extends CanvasLayer:
-	func _init() -> void:
-		layer = 30
-		var dim := ColorRect.new()
-		dim.color = Color(PauseMenu.INK, 0.7)
-		dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-		add_child(dim)
-		var card := Card.new()
-		card.position = Vector2(1280 * 0.5 - 330, 720 * 0.5 - 150)
-		card.size = Vector2(660, 320)
-		add_child(card)
-		var go := PauseMenu.SlantButton.new("SWITCH AND JOIN")
-		go.centered = true
-		go.font_size = 24
-		go.custom_minimum_size = Vector2(290, 54)
-		go.size = go.custom_minimum_size
-		go.position = Vector2(70, 222)
-		card.add_child(go)
-		var no := PauseMenu.SlantButton.new("CANCEL")
-		no.centered = true
-		no.font_size = 24
-		no.custom_minimum_size = Vector2(170, 54)
-		no.size = no.custom_minimum_size
-		no.position = Vector2(395, 222)
-		card.add_child(no)
-		card.ready.connect(go.grab_focus)
-
-	class Card extends Control:
-		func _draw() -> void:
-			WhatsNewPanel.draw_card(self, size)
-			var font: Font = get_theme_default_font()
-			draw_string(font, Vector2(70, 72), "DIFFERENT VERSION", HORIZONTAL_ALIGNMENT_LEFT, -1, 40, PauseMenu.PINK)
-			draw_string(font, Vector2(70, 120), "Elijah is playing", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, PauseMenu.PAPER)
-			draw_string(font, Vector2(70, 152), "COMBAT ANIMATIONS TEST", HORIZONTAL_ALIGNMENT_LEFT, -1, 28, VersionPanel.AMBER)
-			draw_string(font, Vector2(70, 186), "You're on Update 8. Switch to join them (39 MB, then rejoins).", HORIZONTAL_ALIGNMENT_LEFT, 540, 17, WhatsNewPanel.MUTED)

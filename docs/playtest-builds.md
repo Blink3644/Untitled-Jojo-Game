@@ -46,6 +46,14 @@ Canon-named models and names stay on Elijah's PC and are never committed. They r
 - The build copies the folder next to the exe. At runtime `CharacterPack.resolve("characters/<id>.vox")` (`scripts/core/character_pack.gd`) returns the file's absolute OS path (read it with FileAccess, or `GLTFDocument.append_from_file` for .glb, not `load()`), or "" if the pack or file is missing. In the editor it always returns "", so the editor keeps reading `user://characters/`.
 - Still to do when the character model loader merges (PR 6): make `CharacterModel` try `CharacterPack.resolve()` before `user://` and `res://`. The log prints `[pack] using local character pack at ...` when a pack is found.
 
+## Test builds (Versions card)
+
+- Publish a branch as a named test build: `tools\build_windows.ps1 -Test "Combat animations test"` (implies `-Release`). Tag `test-<slug>-<commit>` (`test-combat-animations-ab12cd3`), release title = the name, release text starts "Built on Update N." then the notes. The first note line is the card's one-line description, so put the headline note first.
+- Players open **Versions** in the main menu corner and press Play: the game downloads that build and restarts into it. Main-release players are never moved onto a test; a test build follows the newest release of the same test. When every release of a test is deleted, its players move back to the main release on next launch.
+- The branch must contain this switcher (merge main into it first), or the test build won't show its name or let players switch back.
+- End a test: delete its releases (`gh release delete <tag> --repo Blink3644/untitled-jojo-game`). Builds older than the switcher only read playtest-* releases, so they never see tests.
+- Main releases are titled "Update N" now (from the changelog), not "Playtest <commit>".
+
 ## Menu
 
 - Shows your Tailscale IP (100.64.0.0/10) with a Copy button, or your LAN IP if Tailscale is off. Re-checked when the window regains focus. The host's HUD also shows it while hosting.
@@ -56,6 +64,6 @@ Canon-named models and names stay on Elijah's PC and are never committed. They r
 
 - Windows SmartScreen warns about the unsigned exe: More info > Run anyway.
 - The host's first Host press triggers a Windows Firewall prompt. Allow both Private and Public, since Tailscale's adapter often counts as public.
-- Both players need the same build. The join handshake only rejects a different protocol version, so compare `version.txt` (commit, plus `-dirty` for uncommitted builds).
+- Both players need the same build. Downloaded builds (playtest-*/test-*) must match exactly; the client is offered "Switch and join". Local builds are only checked by protocol version, so compare `version.txt` (commit, plus `-dirty` for uncommitted builds).
 - Building inside OneDrive syncs about 140 MB of `build\` output each time. Pause OneDrive or exclude the folder if that's a problem.
 - Release builds don't flush stdout, so headless smoke tests should end with `--quit-after N` rather than `timeout` to see their logs.

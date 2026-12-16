@@ -8,6 +8,8 @@ extends SceneTree
 ##   --version  release tag of this build (playtest-<commit>); leave out for a local build
 ##   --out      changelog.json to write (goes next to the exe)
 ##   --notes    also write this build's notes as Markdown, for the GitHub release text
+##   --title    name of a test build ("Combat animations test"); its notes are the ones not in
+##              any playtest-* release yet, and its text starts "Built on Update N."
 ## Exits 1 if a note file can't be read, so a typo never ships silently.
 
 const TAG_PREFIX: String = "playtest-"
@@ -28,7 +30,8 @@ func _initialize() -> void:
 		return
 	_root = ProjectSettings.globalize_path("res://")
 	var version: String = str(args.get("version", ""))
-	var result: Dictionary = build(version)
+	var test_title: String = str(args.get("title", ""))
+	var result: Dictionary = build(version, test_title)
 	for e: String in result.errors:
 		printerr("make_changelog: ", e)
 	if not result.errors.is_empty():
@@ -40,13 +43,17 @@ func _initialize() -> void:
 		printerr("make_changelog: can't write ", args.out)
 		quit(1)
 		return
-	f.store_string(JSON.stringify({"format": Changelog.FORMAT_VERSION, "entries": entries}, "\t"))
-	f.close()
 	var current: Dictionary = result.current
+	f.store_string(JSON.stringify({"format": Changelog.FORMAT_VERSION,
+		"build": {"version": version, "title": str(current.get("title", ""))}, "entries": entries}, "\t"))
+	f.close()
 	if args.has("notes"):
 		var n := FileAccess.open(str(args.notes), FileAccess.WRITE)
 		if n != null:
-			n.store_string(Changelog.to_markdown(current))
+			var md: String = Changelog.to_markdown(current)
+			if not test_title.is_empty():
+				md = "Built on %s.\n\n%s" % [result.base, md]
+			n.store_string(md)
 			n.close()
 	if current.get("items", []).is_empty():
 		print("make_changelog: WARNING no notes for this build. Add a file in changes/ (see changes/README.md).")
@@ -55,7 +62,7 @@ func _initialize() -> void:
 
 
 ## Returns {"entries": newest-first non-empty entries, "current": this build's entry, "errors": [...]}
-func build(version: String) -> Dictionary:
+func build(version: String, test_title: String = "") -> Dictionary:
 	var errors: PackedStringArray = []
 	var tags: PackedStringArray = []
 	for t: String in _git(["tag", "--list", TAG_PREFIX + "*", "--sort=committerdate"]).split("\n", false):
@@ -103,7 +110,8 @@ func build(version: String) -> Dictionary:
 			return Changelog.KINDS.find(a.kind) < Changelog.KINDS.find(b.kind))
 		var entry: Dictionary = {
 			"version": t,
-			"title": "Update %d" % (i + 1) if not t.is_empty() else Changelog.UNRELEASED_TITLE,
+			"title": test_title if t == current_key and not test_title.is_empty() \
+				else ("Update %d" % (i + 1) if not t.is_empty() else Changelog.UNRELEASED_TITLE),
 			"date": _tag_date(t),
 			"items": items,
 		}
@@ -111,7 +119,9 @@ func build(version: String) -> Dictionary:
 			current = entry
 		if not items.is_empty():
 			entries.push_front(entry)
-	return {"entries": entries, "current": current, "errors": errors}
+	# A test build is "built on" the newest main release before it.
+	var base: String = "Update %d" % (tags.size() - 1) if tags.size() > 1 else "the first release"
+	return {"entries": entries, "current": current, "errors": errors, "base": base}
 
 
 ## path -> hash of the commit that first added it, for every file ever added under changes/.

@@ -232,3 +232,146 @@ class Overlay extends CanvasLayer:
 			_return_focus.grab_focus()
 		dismissed.emit()
 		queue_free()
+
+
+## Menu corner: "Update 8 · Versions · What's new". On a test build the name is amber.
+class CornerLinks extends HBoxContainer:
+	signal versions_pressed
+	signal whats_new_pressed
+
+	func _init(build_title: String, on_test: bool, show_versions: bool, show_whats_new: bool) -> void:
+		add_theme_constant_override(&"separation", 0)
+		if not build_title.is_empty():
+			var name_label := Label.new()
+			name_label.text = build_title
+			name_label.tooltip_text = Changelog.build_version()
+			name_label.mouse_filter = Control.MOUSE_FILTER_PASS
+			name_label.add_theme_font_size_override(&"font_size", 18)
+			name_label.add_theme_color_override(&"font_color", AMBER if on_test else MUTED)
+			add_child(name_label)
+		if show_versions:
+			_add(_link("Versions", "Switch to a test build or back to the main release"), versions_pressed)
+		if show_whats_new:
+			_add(_link("What's new", ""), whats_new_pressed)
+
+	func _add(b: Button, sig: Signal) -> void:
+		if get_child_count() > 0:
+			var dot := Label.new()
+			dot.text = "  ·  "
+			dot.add_theme_font_size_override(&"font_size", 18)
+			dot.add_theme_color_override(&"font_color", MUTED)
+			add_child(dot)
+		b.pressed.connect(func() -> void: sig.emit())
+		add_child(b)
+
+	func _link(text_: String, tip: String) -> Button:
+		var b := WhatsNewPanel.Link.new("")
+		b.text = text_
+		b.tooltip_text = tip
+		b.add_theme_constant_override(&"h_separation", 0)
+		for s: StringName in [&"normal", &"hover", &"pressed", &"focus", &"hover_pressed"]:
+			var e := StyleBoxEmpty.new()
+			b.add_theme_stylebox_override(s, e)
+		return b
+
+
+## Amber "TEST BUILD / COMBAT ANIMATIONS TEST" tag for the top-right of the main menu.
+class TestBanner extends Control:
+	var title: String
+
+	func _init(title_: String) -> void:
+		title = title_
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		custom_minimum_size = Vector2(maxf(330.0, 120.0 + title.length() * 12.0), 46)
+
+	func _draw() -> void:
+		var font: Font = get_theme_default_font()
+		var w: float = size.x
+		draw_colored_polygon(PackedVector2Array([Vector2(12, 0), Vector2(w, 0), Vector2(w - 12, 44), Vector2(0, 44)]), AMBER)
+		draw_string(font, Vector2(12, 18), "TEST BUILD", HORIZONTAL_ALIGNMENT_CENTER, w - 24, 13, INK)
+		draw_string(font, Vector2(12, 38), title.to_upper(), HORIZONTAL_ALIGNMENT_CENTER, w - 24, 19, INK)
+
+
+## "Different version" card after a host refused us: one press switches and rejoins.
+class MismatchPrompt extends CanvasLayer:
+	signal switch_pressed
+	signal dismissed
+
+	var _card: Card
+	var _go: PauseMenu.SlantButton
+	var _no: PauseMenu.SlantButton
+
+	func _init(host_player: String, host_title: String, my_title: String, size_mb: int, on_test: bool) -> void:
+		layer = 30
+		var dim := ColorRect.new()
+		dim.color = Color(INK, 0.7)
+		dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+		dim.mouse_filter = Control.MOUSE_FILTER_STOP
+		add_child(dim)
+		_card = Card.new()
+		_card.who = "%s is playing" % host_player
+		_card.title = host_title.to_upper()
+		_card.accent = AMBER if on_test else PAPER
+		_card.note = "You're on %s. Switch to join them%s." % [my_title, " (%d MB, then rejoins)" % size_mb if size_mb > 0 else ""]
+		_card.set_anchors_preset(Control.PRESET_CENTER)
+		_card.offset_left = -330.0
+		_card.offset_right = 330.0
+		_card.offset_top = -160.0
+		_card.offset_bottom = 160.0
+		add_child(_card)
+		_go = _button("SWITCH AND JOIN", Vector2(290, 54), Vector2(70, 222))
+		_go.pressed.connect(func() -> void: switch_pressed.emit())
+		_no = _button("CANCEL", Vector2(170, 54), Vector2(395, 222))
+		_no.pressed.connect(_close)
+
+	func _button(t: String, s: Vector2, p: Vector2) -> PauseMenu.SlantButton:
+		var b := PauseMenu.SlantButton.new(t)
+		b.centered = true
+		b.font_size = 24
+		b.custom_minimum_size = s
+		b.size = s
+		b.position = p
+		_card.add_child(b)
+		return b
+
+	func _ready() -> void:
+		_go.grab_focus()
+
+	func _unhandled_input(event: InputEvent) -> void:
+		if event.is_action_pressed(&"ui_cancel") and not _go.disabled:
+			get_viewport().set_input_as_handled()
+			_close()
+
+	## Swaps the note for download progress and locks the buttons; "" text restores them.
+	func set_busy(text_: String) -> void:
+		var busy: bool = not text_.is_empty()
+		_go.disabled = busy
+		_no.disabled = busy
+		_go.modulate.a = 0.35 if busy else 1.0
+		_no.modulate.a = 0.35 if busy else 1.0
+		_card.status = text_
+		_card.queue_redraw()
+
+	func show_error(text_: String) -> void:
+		set_busy("")
+		_card.note = text_
+		_card.queue_redraw()
+
+	func _close() -> void:
+		dismissed.emit()
+		queue_free()
+
+	class Card extends Control:
+		var who: String
+		var title: String
+		var note: String
+		var status: String = ""
+		var accent: Color = AMBER
+
+		func _draw() -> void:
+			WhatsNewPanel.draw_card(self, size)
+			var font: Font = get_theme_default_font()
+			draw_string(font, Vector2(70, 72), "DIFFERENT VERSION", HORIZONTAL_ALIGNMENT_LEFT, -1, 40, PINK)
+			draw_string(font, Vector2(70, 120), who, HORIZONTAL_ALIGNMENT_LEFT, 540, 20, PAPER)
+			draw_string(font, Vector2(70, 152), title, HORIZONTAL_ALIGNMENT_LEFT, 540, 28, accent)
+			draw_string(font, Vector2(70, 186), status if not status.is_empty() else note, HORIZONTAL_ALIGNMENT_LEFT, 540, 17, PAPER if not status.is_empty() else MUTED)

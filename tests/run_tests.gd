@@ -190,6 +190,21 @@ func _test_updater_helpers() -> void:
 	_check(U.pick_latest_playtest("junk").is_empty(), "ignores a bad API answer")
 	_check(U.strip_top_folder("StandGame/character_pack/a.vox") == "character_pack/a.vox", "strips the zip's top folder")
 	_check(U.strip_top_folder("StandGame/") == "", "top folder itself maps to nothing")
+	# Test builds: channels never cross.
+	var mixed: Array = releases.duplicate()
+	mixed.append({"tag_name": "test-combat-animations-1111111", "name": "Combat animations test", "draft": false, "published_at": "2026-12-16T09:00:00Z",
+		"body": "Built on Update 8.\n\n**New**\n- Weightier punches.", "assets": [{"name": "StandGame-1111111.zip", "size": 39_000_000}]})
+	mixed.append({"tag_name": "test-combat-animations-2222222", "name": "Combat animations test", "draft": false, "published_at": "2026-12-16T11:00:00Z",
+		"body": "Built on Update 8.\n\n**New**\n- Weightier punches v2.", "assets": [{"name": "StandGame-2222222.zip", "size": 39_000_000}]})
+	_check(U.is_release_tag("test-x-1") and U.is_release_tag("playtest-1") and not U.is_release_tag("abc1234"), "release tags: playtest-* and test-* only")
+	_check(U.channel_of("playtest-abc1234") == "" and U.channel_of("test-combat-animations-2222222") == "combat-animations", "channel comes from the tag")
+	_check(U.pick_for_channel(mixed, "").get("tag_name") == "playtest-abc1234", "main players are never moved onto a test build")
+	_check(U.pick_for_channel(mixed, "combat-animations").get("tag_name") == "test-combat-animations-2222222", "test players get the newest build of their test")
+	_check(U.pick_for_channel(mixed, "loose-parts").is_empty(), "an ended test has no release (falls back to main)")
+	var entries: Array[Dictionary] = U.version_entries(mixed, "test-combat-animations-2222222", "Combat animations test")
+	_check(entries.size() == 2 and entries[0].kind == "main" and entries[1].kind == "test", "Versions lists main, then one row per test")
+	_check(entries[1].current and entries[1].title == "Combat animations test" and entries[1].detail == "Built on Update 8" \
+		and entries[1].about == "Weightier punches v2." and entries[1].size_mb == 39, "test row: name, base, first note, size, current")
 
 
 # --- Fight ---------------------------------------------------------------------

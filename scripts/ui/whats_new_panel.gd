@@ -212,7 +212,7 @@ class Rule extends Control:
 ## Small "Update 7 · What's new" text link for menu corners. Pink when hovered or focused.
 class Link extends Button:
 	func _init(update_title: String) -> void:
-		text = "%s  ·  What's new" % update_title
+		text = "%s  ·  What's new" % update_title if not update_title.is_empty() else "What's new"
 		flat = true
 		focus_mode = Control.FOCUS_ALL
 		add_theme_font_size_override(&"font_size", 18)
@@ -226,6 +226,9 @@ class Link extends Button:
 
 ## Title of the update this build is ("Update 8", or "This build" for local builds).
 static func current_title(entries: Array[Dictionary]) -> String:
+	var named: String = Changelog.build_title()
+	if not named.is_empty():
+		return named
 	var version: String = Changelog.build_version()
 	for e: Dictionary in entries:
 		if str(e.get("version", "")) == version:

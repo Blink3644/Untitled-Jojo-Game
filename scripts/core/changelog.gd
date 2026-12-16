@@ -52,6 +52,20 @@ static func load_entries(path: String = default_path()) -> Array[Dictionary]:
 	return out
 
 
+## This build's name: "Update 8", "Combat animations test", or "" for local builds.
+## Written by tools/make_changelog.gd into changelog.json ("build": {"version", "title"}).
+static func build_title(path: String = default_path()) -> String:
+	if not FileAccess.file_exists(path):
+		return ""
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if not parsed is Dictionary:
+		return ""
+	var b: Variant = (parsed as Dictionary).get("build", {})
+	if b is Dictionary and str((b as Dictionary).get("version", "")) == build_version():
+		return str((b as Dictionary).get("title", ""))
+	return ""
+
+
 ## This build's version.txt (same as CrashReporter.build_version(), usable without autoloads).
 static func build_version() -> String:
 	var path: String = OS.get_executable_path().get_base_dir().path_join("version.txt")
