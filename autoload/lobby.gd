@@ -6,7 +6,7 @@ signal players_changed
 signal pings_changed
 signal join_failed(reason: String)
 
-const PROTOCOL_VERSION: int = 8
+const PROTOCOL_VERSION: int = 10
 const DEFAULT_PORT: int = 7000
 ## M1 is a two-player duel: the host plus one client.
 const MAX_CLIENTS: int = 1
@@ -28,6 +28,8 @@ var pings: Dictionary[int, int] = {}
 var sim_latency_ms: int = 0
 ## --bot: the local player walks in circles and jumps on its own, for hands-free network tests.
 var bot_mode: bool = false
+## --bot-focus=grab: the bots stage one mechanic for demo videos (see Player._bot_input).
+var bot_focus: String = ""
 ## --net-debug: print details of every prediction correction over 10 cm.
 var net_debug: bool = false
 ## Shown on the main menu after a session ends.
@@ -41,6 +43,7 @@ var last_join_address: String = ""
 var auto_start_pending: bool = true
 ## Dev: --record-side films the duel from the side (CameraRig.film_side).
 var film_side: bool = false
+var film_side_fixed: int = 0
 
 var _outbox: Array[Dictionary] = []
 var _ping_elapsed: float = 0.0
@@ -51,6 +54,7 @@ func _ready() -> void:
 	if args.has("sim-latency"):
 		sim_latency_ms = maxi(0, args["sim-latency"].to_int())
 	bot_mode = args.has("bot")
+	bot_focus = args.get("bot-focus", "")
 	net_debug = args.has("net-debug")
 	if args.has("name"):
 		local_name = NetCodec.sanitize_name(args["name"])
@@ -64,6 +68,8 @@ func _ready() -> void:
 		Engine.time_scale = 1.0 / n
 		Engine.physics_ticks_per_second = FighterSim.TICK_RATE / n
 	film_side = args.has("record-side")
+	# --record-side=1 / -1 keeps the camera on one side (default: the roomier side).
+	film_side_fixed = signi(args.get("record-side", "0").to_int())
 	if args.has("record"):
 		var rec := FrameRecorder.new()
 		rec.out_dir = args["record"]
