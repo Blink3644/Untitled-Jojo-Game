@@ -824,7 +824,7 @@ func _update_combat_fx() -> void:
 		var at: Vector3 = _clash_fx.contact()
 		_clash_fx.finish(winner)
 		if winner != 0:
-			impact_frame(minf(HitFx.tuning().impact_frame_time, 0.12), at)
+			impact_frame(0.12, at)  # clash break: kept as it was before the Hamon flash went back to 0.1 s
 		_clash_pair = []
 
 

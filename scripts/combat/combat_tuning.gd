@@ -129,8 +129,9 @@ extends Resource
 @export var round_reset_delay: float = 3.0
 
 @export_group("Hamon")
-## Hold breathe to fill the Hamon meter. Breathe + light spends it on the Hamon strike,
-## breathe + heavy on the Hamon special.
+## Hold breathe to fill the Hamon meter. It banks: the next fresh jab with at least
+## hamon_strike_cost becomes the Hamon strike, the next heavy with at least
+## hamon_special_cost the Hamon special. No button needs holding to spend it.
 @export var max_hamon: float = 100.0
 ## Points per second while breathing.
 @export var hamon_charge_per_second: float = 50.0

@@ -54,7 +54,7 @@ class Buttons:
 	var grab: bool = false
 	var barrage: bool = false
 	var guard: bool = false
-	## Held: breathe to charge Hamon; with light or heavy, spend it.
+	## Held: breathe to charge Hamon (attacks spend it whenever the meter is high enough).
 	var breathe: bool = false
 	var sprint: bool = false
 	## Stick direction in world space (length 0..1), for the dash and sprint.
@@ -169,7 +169,9 @@ static func step(s: FighterState, b: FighterSim.Buttons, t: CombatTuning) -> Ste
 				s.barrage_cd = t.barrage_cooldown
 
 	# Start a new action if allowed: every one needs some stamina left. Dash first, so it
-	# can always get you out.
+	# can always get you out. Hamon is banked: a fresh heavy or jab spends the meter on its
+	# Hamon version whenever there's enough, breathing or not. Dash attacks stay dash
+	# attacks, so a dash in never loses its lunge to the meter.
 	var free: bool = s.action == A.NONE or s.action == A.GUARD or s.action == A.BREATHE
 	var has_stamina: bool = s.stamina > 0
 	# Late in a dash, or just after it, attacks come out as their dash versions.
@@ -188,12 +190,12 @@ static func step(s: FighterState, b: FighterSim.Buttons, t: CombatTuning) -> Ste
 		_set_action(s, A.GRAB, true)
 		_spend(s, t, t.grab_stamina)
 		r.used_grab = true
-	elif b.heavy and b.breathe and free and has_stamina and _can_spend_hamon(s, t.hamon_special, t.hamon_special_cost):
+	elif b.heavy and free and not from_dash and has_stamina and _can_spend_hamon(s, t.hamon_special, t.hamon_special_cost):
 		_set_action(s, A.HAMON_SPECIAL, true)
 		_spend(s, t, t.hamon_special.stamina_cost)
 		s.hamon -= CombatTuning.hamon_units(t.hamon_special_cost)
 		r.used_heavy = true
-	elif b.light and b.breathe and free and has_stamina and _can_spend_hamon(s, t.hamon_strike, t.hamon_strike_cost):
+	elif b.light and free and not from_dash and has_stamina and _can_spend_hamon(s, t.hamon_strike, t.hamon_strike_cost):
 		_set_action(s, A.HAMON_STRIKE, true)
 		_spend(s, t, t.hamon_strike.stamina_cost)
 		s.hamon -= CombatTuning.hamon_units(t.hamon_strike_cost)
@@ -635,6 +637,18 @@ static func in_reach(attacker_pos: Vector3, attacker_yaw: float, m: MoveData, ta
 	if flat.length() > m.radius + t.body_radius:
 		return false
 	return absf(target_pos.y - attacker_pos.y) < t.body_height
+
+
+## Horizontal push on a target `away` from the attacker (flat offset, attacker -> target).
+## A move with hold_distance slides an unblocked target to that distance instead of away:
+## knockback slows at a steady knockback_friction, so a start speed of
+## sqrt(2 * friction * gap) stops exactly on it.
+static func knockback_push(away: Vector3, m: MoveData, blocked: bool, t: CombatTuning) -> Vector3:
+	var dir: Vector3 = away.normalized()
+	if not blocked and m.hold_distance > 0.0:
+		var gap: float = m.hold_distance - away.length()
+		return dir * signf(gap) * sqrt(2.0 * t.knockback_friction * absf(gap))
+	return dir * m.knockback * (t.block_knockback_scale if blocked else 1.0)
 
 
 ## Whether an attacker at `attacker_pos` is in front of a target facing `target_yaw`,
