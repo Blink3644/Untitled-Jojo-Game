@@ -96,6 +96,14 @@ var _stagger_t: float = -1.0
 var _stagger_frames: float = 40.0
 ## Barrage clash: two barrages locked together, the body braced and leaning in.
 var _clash: bool = false
+## Keyframe track being played (grab, throw, grabbed): RigAnimationTuning track entries,
+## its clock in frames (-1: none), and whether the hands are open this frame.
+var _track: Array = []
+var _track_t: float = -1.0
+var _track_open: bool = false
+## Legs the track lifts off the ground (the knee; both while hanging from a grip), which
+## foot planting then lets go of.
+var _track_free: PackedStringArray = []
 ## Slow-time: every clock runs this much slower or faster (1 = normal).
 var time_scale: float = 1.0
 var _punch_t: float = 0.0
@@ -308,8 +316,40 @@ func set_clash(on: bool) -> void:
 	_clash = on
 
 
+## Plays a grab keyframe track from its start: &"grab" (the reach and its whiff),
+## &"throw" (the thrower's hold, knee and headbutt) or &"grabbed" (the caught fighter).
+func play_track(kind: StringName) -> void:
+	cancel_moves()
+	match kind:
+		&"grab":
+			_track = tuning.grab_track
+		&"throw":
+			_track = tuning.throw_track
+		&"grabbed":
+			_track = tuning.grabbed_track
+		_:
+			_track = []
+	_track_t = 0.0 if not _track.is_empty() else -1.0
+	_track_free = PackedStringArray(["l", "r"]) if kind == &"grabbed" else PackedStringArray()
+
+
+## Keeps the track on the fight's own frame (the move's frame since it started), so the
+## knee and headbutt land on the frames their hits do. Held while hitstop freezes the body.
+func sync_track(frame: float) -> void:
+	if _track_t >= 0.0 and _freeze_left <= 0.0:
+		_track_t = frame
+
+
+## Whether a grab track is playing.
+func is_tracking() -> bool:
+	return _track_t >= 0.0
+
+
 ## Drops any punch, barrage or dash (for when the fighter is hit out of a move).
 func cancel_moves() -> void:
+	_track_t = -1.0
+	_track_open = false
+	_track_free = PackedStringArray()
 	_punch_side = ""
 	_move_kind = ""
 	_barrage = false
@@ -387,7 +427,7 @@ func freeze(seconds: float) -> void:
 
 
 func is_busy() -> bool:
-	return _punch_side != "" or _barrage
+	return _punch_side != "" or _barrage or _track_t >= 0.0
 
 
 ## Frames since the current punch started (0 when none).
@@ -495,6 +535,18 @@ func step(dt: float) -> void:
 		_hit_t += frames
 		if _hit_t >= (tuning.hit_heavy_frames if _hit_heavy else tuning.hit_frames):
 			_hit_t = -1.0
+	if _track_t >= 0.0:
+		# The track eases between its own keys, so it lands on the pose without the spring
+		# (a grip or headbutt that lags behind reads as a miss).
+		_apply_track(pose)
+		snap = true
+		_whip = false
+		_track_t += frames
+		var last: float = float((_track[-1] as Array)[0])
+		var ends_on_stance: bool = String((_track[-1] as Array)[1]) == ""
+		if ends_on_stance and _track_t > last:
+			_track_t = -1.0
+			_track_open = false
 	if _squash_t >= 0.0:
 		_squash_t += frames
 		if _squash_t >= tuning.hit_squash_frames:
@@ -515,7 +567,7 @@ func step(dt: float) -> void:
 	# Fists, except (when tuning allows open hands) in a relaxed idle out of any fight.
 	var fighting: bool = fight_stance or _guard or _punch_side != "" or _barrage or _dash_t >= 0.0 \
 			or _hit_t >= 0.0 or _block_t >= 0.0 or _deflect_t >= 0.0 or _stagger_t >= 0.0
-	_set_fists(fighting or not tuning.open_hands_idle)
+	_set_fists((fighting or not tuning.open_hands_idle) and not _track_open)
 
 	_age_afterimages(frames)
 	if barrage_image != "":
@@ -975,6 +1027,44 @@ func _apply_punch(pose: Dictionary) -> bool:
 	return snap
 
 
+## Lays the grab track's pose at its clock over `pose`: between two keys each part eases
+## (smoothstep) from one to the other; a part only one key names fades in or out. A track
+## that ends on a pose holds it until the fight state moves on.
+func _apply_track(pose: Dictionary) -> void:
+	var poses: Dictionary = tuning.grab_poses
+	var prev: Array = _track[0]
+	var next: Array = _track[-1]
+	for i: int in _track.size() - 1:
+		if _track_t >= float(_track[i][0]) and _track_t < float(_track[i + 1][0]):
+			prev = _track[i]
+			next = _track[i + 1]
+			break
+	if _track_t >= float(next[0]):
+		prev = next
+	var span: float = maxf(float(next[0]) - float(prev[0]), 1.0)
+	var u: float = clampf((_track_t - float(prev[0])) / span, 0.0, 1.0)
+	u = u * u * (3.0 - 2.0 * u)
+	var pa: Dictionary = poses.get(String(prev[1]), {})
+	var pb: Dictionary = poses.get(String(next[1]), {})
+	var keys: Dictionary = {}
+	for k: String in pa:
+		keys[k] = true
+	for k: String in pb:
+		keys[k] = true
+	for k: String in keys:
+		var base: Vector3 = pose.get(k, Vector3.ZERO)
+		var va: Vector3 = pa.get(k, base)
+		var vb: Vector3 = pb.get(k, base)
+		pose[k] = va.lerp(vb, u)
+	_track_open = bool(prev[2]) if u < 0.5 else bool(next[2])
+	# A key that raises a thigh past horizontal-ish (the knee) frees that foot.
+	if _track != tuning.grabbed_track:
+		_track_free = PackedStringArray()
+		for side: String in SIDES:
+			if ((pa.get("leg_" + side, Vector3.ZERO) as Vector3).x > 60.0) or ((pb.get("leg_" + side, Vector3.ZERO) as Vector3).x > 60.0):
+				_track_free.append(side)
+
+
 ## Elbow and knee fillers (CharacterModel joint copies) turn half as far as their part,
 ## bridging the notch a sharp bend opens.
 func _turn_joint_fillers() -> void:
@@ -1409,6 +1499,9 @@ func _look_chest(pose: Dictionary, dt: float) -> void:
 	if look_enabled and _rig_root != null:
 		want = t.look_hit_weight if _hit_t >= 0.0 else 1.0
 	_look_w = move_toward(_look_w, want, t.look_fade * dt)
+	# A grab track poses the head itself (the headbutt, a head thrown back).
+	if _track_t >= 0.0:
+		_look_w = 0.0
 	if _look_w <= 0.0 or _rig_root == null:
 		return
 	var local: Vector3 = _world_xf().affine_inverse() * look_target
@@ -1490,7 +1583,7 @@ func _plant_feet(dt: float, gait: float) -> void:
 		if not _has_leg(side):
 			continue
 		var ft: Dictionary = _feet[side]
-		if side == knee_leg:
+		if side == knee_leg or (_track_t >= 0.0 and side in _track_free):
 			ft["planted"] = false
 			ft["step"] = -1.0
 			ft["w"] = maxf(0.0, float(ft["w"]) - t.release_rate * 2.0 * dt)
