@@ -39,6 +39,7 @@ func _initialize() -> void:
 ## Tests that need nodes inside the scene tree run on the first frame, once it is live.
 func _process(_delta: float) -> bool:
 	_test_loose_parts()
+	_test_breakable()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures > 0 else 0)
 	return true
@@ -1045,3 +1046,37 @@ func _test_barrage_hold() -> void:
 		_check(absf(absf(z) - m.hold_distance) < 0.06, "barrage hit from %.1f m settles at the hold distance (%.2f)" % [start, absf(z)])
 	var blocked: Vector3 = FighterSim.knockback_push(Vector3(0, 0, -0.8), m, true, t)
 	_check(blocked.z < 0.0, "a blocked barrage still pushes away")
+
+
+## A column of 4 chunks holding the middle of a 3-chunk beam whose ends are anchored.
+func _make_breakable() -> Breakable:
+	var b := Breakable.new()
+	root.add_child(b)
+	b.add_grid(AABB(Vector3(-0.25, 0, -0.25), Vector3(0.5, 2.0, 0.5)), Vector3i(1, 4, 1), &"stone", &"column", 0)
+	b.add_grid(AABB(Vector3(-0.75, 2.0, -0.25), Vector3(1.5, 0.4, 0.5)), Vector3i(3, 1, 1), &"stone", &"beam", -1, 0)
+	b.build()
+	return b
+
+
+func _test_breakable() -> void:
+	var b := _make_breakable()
+	_check(b.chunk_count() == 7, "breakable: 4 column + 3 beam chunks")
+	_check(b.damage_sphere(Vector3(5, 1, 5), 0.5, 1000.0).is_empty(), "breakable: far hit breaks nothing")
+	var ids := b.damage_sphere(Vector3(0, 0.75, 0), 0.2, 1000.0)
+	_check(ids == PackedInt32Array([1]), "breakable: hit breaks the chunk it reaches (%s)" % ids)
+	b.apply_breaks(ids, Vector3(1, 0, 0), true)
+	_check(not b.is_alive(1) and b.is_alive(2), "breakable: broken chunk gone, the rest still exists")
+	_check(b.chunk_box(3).position.y < 1.4, "breakable: column above the break fell (top at y %.2f)" % b.chunk_box(3).position.y)
+	_check(b.chunk_box(5).position.y < 2.0, "breakable: beam middle lost its support and swung down")
+	_check(is_equal_approx(b.chunk_box(4).position.y, 2.0), "breakable: anchored beam end stays")
+	var twin := _make_breakable()
+	twin.apply_breaks(PackedInt32Array([1]), Vector3(1, 0, 0), true)
+	var same: bool = true
+	for i: int in b.chunk_count():
+		if b.is_alive(i) and not b.chunk_box(i).is_equal_approx(twin.chunk_box(i)):
+			same = false
+	_check(same, "breakable: same breaks give the same result on every peer")
+	b.repair()
+	_check(b.is_alive(1) and is_equal_approx(b.chunk_box(3).position.y, 1.5), "breakable: repair puts everything back")
+	b.queue_free()
+	twin.queue_free()
