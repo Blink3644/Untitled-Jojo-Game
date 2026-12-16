@@ -7,11 +7,11 @@ extends RefCounted
 ## FighterSim.step() (deterministic from inputs) or FighterSim.apply_hit() (host only).
 
 enum Action { NONE, JAB, HEAVY, BARRAGE, DASH, GUARD, HITSTUN, BLOCKSTUN, GUARD_BROKEN, KO, BREATHE, HAMON_STRIKE, HAMON_SPECIAL,
-	STAGGERED, DASH_JAB, DASH_HEAVY, DASH_BARRAGE, CLASH }
-const LAST_ACTION: Action = Action.CLASH
+	STAGGERED, DASH_JAB, DASH_HEAVY, DASH_BARRAGE, CLASH, GRAB, THROWING, GRABBED }
+const LAST_ACTION: Action = Action.GRABBED
 
 ## Fields in network order. Bump Lobby.PROTOCOL_VERSION if this changes.
-const PACKED_SIZE: int = 23
+const PACKED_SIZE: int = 24
 ## Stamina is kept in tenths of a point, so it stays a whole number (exact on host and client).
 const STAMINA_SCALE: int = 10
 ## Hamon is kept in hundredths, fine enough for its slow fade to be exact per tick.
@@ -66,11 +66,15 @@ var tap_cd: int = 0
 var dash_grace: int = 0
 ## Barrage clash: taps of the barrage button so far.
 var clash_taps: int = 0
+## Caught in a grab: the last frame of the hold on which grab breaks free. The host sets
+## it from the break window plus this fighter's round trip, so a remote player who sees
+## the catch late still gets the whole window.
+var break_until: int = 0
 
 
 func pack() -> Array:
 	return [int(action), frame, combo, stamina, stamina_delay, barrage_cd, stun, serial, hp, dash_yaw, hamon, breath_cd,
-		guard_age, parry_window, guard_cd, slow, time_acc, dash_grace, clash_taps, slow_in, rush_answer, barrage_held, tap_cd]
+		guard_age, parry_window, guard_cd, slow, time_acc, dash_grace, clash_taps, slow_in, rush_answer, barrage_held, tap_cd, break_until]
 
 
 ## Returns null if the data is malformed.
@@ -109,6 +113,7 @@ static func unpack(data: Variant) -> FighterState:
 	s.rush_answer = a[20]
 	s.barrage_held = a[21]
 	s.tap_cd = a[22]
+	s.break_until = a[23]
 	return s
 
 
@@ -140,6 +145,7 @@ func copy_from(other: FighterState) -> void:
 	rush_answer = other.rush_answer
 	barrage_held = other.barrage_held
 	tap_cd = other.tap_cd
+	break_until = other.break_until
 
 
 ## Same simulation state (hp is left out: only the host changes it).
@@ -150,12 +156,12 @@ func same_as(other: FighterState) -> bool:
 		and hamon == other.hamon and breath_cd == other.breath_cd and guard_age == other.guard_age \
 		and parry_window == other.parry_window and guard_cd == other.guard_cd and slow == other.slow \
 		and time_acc == other.time_acc and dash_grace == other.dash_grace and clash_taps == other.clash_taps and slow_in == other.slow_in and rush_answer == other.rush_answer \
-		and barrage_held == other.barrage_held and tap_cd == other.tap_cd
+		and barrage_held == other.barrage_held and tap_cd == other.tap_cd and break_until == other.break_until
 
 
 func is_stunned() -> bool:
 	return action == Action.HITSTUN or action == Action.BLOCKSTUN or action == Action.GUARD_BROKEN \
-		or action == Action.STAGGERED
+		or action == Action.STAGGERED or action == Action.GRABBED
 
 
 func is_attacking() -> bool:

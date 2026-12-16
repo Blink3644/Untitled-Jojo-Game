@@ -148,6 +148,29 @@ extends Resource
 @export var hamon_special: MoveData
 @export var hamon_special_cost: float = 70.0
 
+@export_group("Grab")
+## Grab: beats a guard (perfect block too), loses to strikes. The reach is a MoveData
+## (startup, active catch frames, whiff recovery, reach, lunge); damage comes from the
+## knee and the throw below.
+@export var grab: MoveData
+@export var grab_stamina: float = 15.0
+## Once caught: the knee lands on this frame of the hold and the throw on throw_frame;
+## the thrower is free at throw_total_frames.
+@export var throw_knee_frame: int = 20
+@export var throw_frame: int = 34
+@export var throw_total_frames: int = 50
+@export var throw_knee: MoveData
+@export var throw_finish: MoveData
+## The caught fighter presses grab within this many frames of being caught to break free.
+@export var throw_break_frames: int = 12
+## A break pushes both apart (m/s) and leaves both unable to act this many frames.
+@export var throw_break_push: float = 5.0
+@export var throw_break_stun: int = 14
+## A grab pulls the caught fighter in to this far (metres between centres).
+@export var throw_hold_distance: float = 0.95
+## Can't catch someone this far above or below you (in the air), metres.
+@export var grab_max_height: float = 0.4
+
 @export_group("Netcode")
 ## Host hit checks rewind the target to where the attacker saw it: the attacker's round
 ## trip (its view was half a trip old, and its input took the other half to arrive),

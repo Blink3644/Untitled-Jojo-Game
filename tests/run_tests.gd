@@ -28,6 +28,7 @@ func _initialize() -> void:
 	_test_slow_time()
 	_test_dash_attacks()
 	_test_barrage_clash()
+	_test_grab()
 	_test_hit_geometry()
 	_test_barrage_hold()
 	_test_model_ids()
@@ -67,6 +68,9 @@ func _test_input_roundtrip() -> void:
 	_check(back.move.is_equal_approx(f.move) and is_equal_approx(back.yaw, 1.25), "roundtrip keeps move and yaw")
 	_check(back.heavy and back.guard and not back.light and not back.dash and not back.barrage, "roundtrip keeps fight buttons")
 	_check(back.breathe, "roundtrip keeps breathe")
+	_check(not back.grab, "roundtrip keeps grab off")
+	f.grab = true
+	_check(Codec.unpack_input(Codec.pack_input(f)).grab, "roundtrip keeps grab")
 	_check(is_equal_approx(back.face, -2.0), "roundtrip keeps facing")
 
 
@@ -832,6 +836,90 @@ func _test_barrage_clash() -> void:
 	FighterSim.start_clash(e)
 	_run(e, idle, Combat.clash_frames + Combat.clash_ruling_timeout)
 	_check(e.action == FighterState.Action.NONE, "a clash with no ruling lets go")
+
+
+func _test_grab() -> void:
+	var idle := _buttons()
+	var grab := _buttons()
+	grab.grab = true
+	var g: MoveData = Combat.grab
+	_check(g != null and Combat.throw_knee != null and Combat.throw_finish != null, "grab moves load")
+	# Pressing grab starts the reach; it checks a catch on each active frame.
+	var s := FighterState.new()
+	FighterSim.reset(s, Combat)
+	var stamina: int = s.stamina
+	var r: FighterSim.StepResult = FighterSim.step(s, grab, Combat)
+	_check(s.action == FighterState.Action.GRAB and r.used_grab and s.stamina < stamina, "grab starts and costs stamina")
+	var checks: int = _run(s, idle, g.startup + g.active)
+	_check(checks == g.active, "a grab checks a catch on each active frame (%d)" % checks)
+	_run(s, idle, g.recovery)
+	_check(s.action == FighterState.Action.NONE, "a whiffed grab recovers after its recovery")
+	# What a grab can catch: guards (perfect ones too), idle, breathing, whiff recovery.
+	var target := FighterState.new()
+	FighterSim.reset(target, Combat)
+	var guard := _buttons()
+	guard.guard = true
+	FighterSim.step(target, guard, Combat)
+	_check(FighterSim.is_perfect_guard(target) and FighterSim.can_be_grabbed(target, Combat), "a grab catches a perfect guard")
+	var jabbing := FighterState.new()
+	FighterSim.reset(jabbing, Combat)
+	var light := _buttons()
+	light.light = true
+	FighterSim.step(jabbing, light, Combat)
+	_check(not FighterSim.can_be_grabbed(jabbing, Combat), "a strike in startup slips a grab")
+	_run(jabbing, idle, Combat.jabs[0].startup + Combat.jabs[0].active)
+	_check(jabbing.action == FighterState.Action.JAB and FighterSim.can_be_grabbed(jabbing, Combat), "a jab's recovery can be grabbed")
+	var dashing := FighterState.new()
+	FighterSim.reset(dashing, Combat)
+	var dash := _buttons()
+	dash.dash = true
+	FighterSim.step(dashing, dash, Combat)
+	FighterSim.step(dashing, idle, Combat)
+	_check(not FighterSim.can_be_grabbed(dashing, Combat), "the dash's i-frames slip a grab")
+	var reaching := FighterState.new()
+	FighterSim.reset(reaching, Combat)
+	FighterSim.step(reaching, grab, Combat)
+	_check(FighterSim.is_reaching(reaching, Combat) and not FighterSim.can_be_grabbed(reaching, Combat), "a grab in its reach isn't caught (it's a break)")
+	# Caught: the thrower knees, then throws, at fixed frames; the victim can't act.
+	var thrower := FighterState.new()
+	FighterSim.reset(thrower, Combat)
+	var victim := FighterState.new()
+	FighterSim.reset(victim, Combat)
+	FighterSim.start_throw(thrower, victim, Combat)
+	_check(thrower.action == FighterState.Action.THROWING and victim.action == FighterState.Action.GRABBED and victim.is_stunned(), "a catch holds both")
+	var knee_at: int = -1
+	var throw_at: int = -1
+	for i: int in Combat.throw_total_frames:
+		var tr: FighterSim.StepResult = FighterSim.step(thrower, idle, Combat)
+		if tr.hit_move == Combat.throw_knee:
+			knee_at = i + 1
+		elif tr.hit_move == Combat.throw_finish:
+			throw_at = i + 1
+		FighterSim.step(victim, idle, Combat)
+	_check(knee_at == Combat.throw_knee_frame and throw_at == Combat.throw_frame, "the knee and throw land on their frames (%d, %d)" % [knee_at, throw_at])
+	_check(thrower.action == FighterState.Action.NONE, "the thrower is free after the throw")
+	_check(victim.action == FighterState.Action.NONE, "a victim whose throw never came is let go")
+	var hp: int = victim.hp
+	FighterSim.start_throw(thrower, victim, Combat)
+	FighterSim.apply_throw_hit(victim, Combat.throw_knee, false)
+	_check(victim.action == FighterState.Action.GRABBED and victim.hp == hp - Combat.throw_knee.damage, "the knee hurts but keeps them held")
+	FighterSim.apply_throw_hit(victim, Combat.throw_finish, true)
+	_check(victim.action == FighterState.Action.HITSTUN and victim.stun == Combat.throw_finish.hitstun, "the throw leaves them in hitstun")
+	_check(victim.hp == hp - Combat.throw_knee.damage - Combat.throw_finish.damage, "a throw deals knee + throw damage")
+	# Breaking free: grab pressed within the window.
+	FighterSim.reset(victim, Combat)
+	FighterSim.start_throw(thrower, victim, Combat)
+	_run(victim, idle, Combat.throw_break_frames - 1)
+	var br: FighterSim.StepResult = FighterSim.step(victim, grab, Combat)
+	_check(br.broke_free and victim.action == FighterState.Action.BLOCKSTUN, "grab pressed in the window breaks free")
+	FighterSim.reset(victim, Combat)
+	FighterSim.start_throw(thrower, victim, Combat)
+	_run(victim, idle, Combat.throw_break_frames)
+	br = FighterSim.step(victim, grab, Combat)
+	_check(not br.broke_free and victim.action == FighterState.Action.GRABBED, "too late to break")
+	# New actions pack and unpack.
+	var back: FighterState = FighterState.unpack(victim.pack())
+	_check(back != null and back.action == FighterState.Action.GRABBED, "GRABBED packs")
 
 
 func _test_changelog() -> void:
