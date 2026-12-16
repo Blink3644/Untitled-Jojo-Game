@@ -29,6 +29,7 @@ func _initialize() -> void:
 	_test_dash_attacks()
 	_test_barrage_clash()
 	_test_hit_geometry()
+	_test_barrage_hold()
 	_test_model_ids()
 	_test_pause_menu()
 	_test_changelog()
@@ -529,24 +530,44 @@ func _test_hamon() -> void:
 	_run(s, breathe, Combat.winded_frames - 1)
 	_check(s.action == A.BREATHE, "and can once winded_frames pass")
 
-	# Spend it: breathe + heavy = special (needs the most), breathe + light = strike.
+	# Spend it: the meter banks, so a plain heavy = special (needs the most), a plain jab = strike.
 	var special := _buttons()
-	special.breathe = true
 	special.heavy = true
 	r = FighterSim.step(s, special, Combat)
-	_check(s.action == A.HAMON_SPECIAL and r.used_heavy, "breathe + heavy with a full meter throws the Hamon special")
+	_check(s.action == A.HAMON_SPECIAL and r.used_heavy, "a heavy with a full meter throws the Hamon special, no breathe held")
 	_check(s.hamon < CombatTuning.hamon_units(Combat.max_hamon - Combat.hamon_special_cost + 1.0), "the special spends its cost")
 	s = FighterState.new()
 	s.hamon = CombatTuning.hamon_units(Combat.hamon_strike_cost + 1.0)
 	var strike := _buttons()
-	strike.breathe = true
 	strike.light = true
 	r = FighterSim.step(s, strike, Combat)
-	_check(s.action == A.HAMON_STRIKE and r.used_light and s.hamon < CombatTuning.hamon_units(1.0), "breathe + light spends the meter on the Hamon strike")
+	_check(s.action == A.HAMON_STRIKE and r.used_light and s.hamon < CombatTuning.hamon_units(1.0), "a jab with enough banked Hamon becomes the Hamon strike")
+	s = FighterState.new()
+	s.hamon = CombatTuning.hamon_units(Combat.hamon_strike_cost + 1.0)
+	var breathe_jab := _buttons()
+	breathe_jab.breathe = true
+	breathe_jab.light = true
+	FighterSim.step(s, breathe_jab, Combat)
+	_check(s.action == A.HAMON_STRIKE, "jabbing while still breathing works too")
+	s = FighterState.new()
+	s.hamon = CombatTuning.hamon_units(Combat.hamon_strike_cost + 1.0)
+	FighterSim.step(s, special, Combat)
+	_check(s.action == A.HEAVY and s.hamon >= CombatTuning.hamon_units(Combat.hamon_strike_cost), "a heavy without enough for the special is a plain heavy and keeps the meter")
 	s = FighterState.new()
 	s.hamon = CombatTuning.hamon_units(Combat.hamon_strike_cost - 1.0)
 	FighterSim.step(s, strike, Combat)
-	_check(s.action == A.JAB, "without enough Hamon, breathe + light is a plain jab")
+	_check(s.action == A.JAB, "without enough Hamon, a jab is a plain jab")
+	s = FighterState.new()
+	FighterSim.step(s, strike, Combat)
+	_run(s, _buttons(), Combat.combo_cancel_frame - 1)
+	s.hamon = CombatTuning.hamon_units(Combat.max_hamon)
+	FighterSim.step(s, strike, Combat)
+	_check(s.action == A.JAB and s.combo == 1, "a chained jab stays a jab; only a fresh one spends Hamon")
+	s = FighterState.new()
+	s.hamon = CombatTuning.hamon_units(Combat.max_hamon)
+	s.dash_grace = 2
+	FighterSim.step(s, strike, Combat)
+	_check(s.action == A.DASH_JAB and s.hamon > CombatTuning.hamon_units(Combat.max_hamon - 1.0), "a dash jab stays a dash jab and keeps the meter")
 	var hits: int = 0
 	s = FighterState.new()
 	s.hamon = CombatTuning.hamon_units(Combat.hamon_strike_cost + 1.0)
@@ -933,3 +954,21 @@ func _test_net_fingerprint() -> void:
 	_check(NetFingerprint.digest(a) != NetFingerprint.digest(c), "a changed number changes the fingerprint")
 	var d: Dictionary[String, String] = {"res://c.gd": "var x = 1\n", "res://b.tres": "[res]\n"}
 	_check(NetFingerprint.digest(a) != NetFingerprint.digest(d), "a renamed file changes the fingerprint")
+
+
+## The barrage reaches only as far as its fists, and each hit slides the victim to the
+## hold distance instead of pushing them out of it.
+func _test_barrage_hold() -> void:
+	var t: CombatTuning = load("res://data/combat/combat_tuning.tres") as CombatTuning
+	var m: MoveData = load("res://data/combat/barrage.tres") as MoveData
+	_check(FighterSim.in_reach(Vector3.ZERO, 0.0, m, Vector3(0, 0, -1.2), t), "barrage reaches 1.2 m ahead")
+	_check(not FighterSim.in_reach(Vector3.ZERO, 0.0, m, Vector3(0, 0, -1.6), t), "barrage misses at 1.6 m")
+	for start: float in [0.6, 1.0, 1.3]:
+		var v: Vector3 = FighterSim.knockback_push(Vector3(0, 0, -start), m, false, t)
+		var z: float = -start
+		for i: int in 120:  # slide to a stop the way the player does, at 60 ticks a second
+			v = v.move_toward(Vector3.ZERO, t.knockback_friction / 60.0)
+			z += v.z / 60.0
+		_check(absf(absf(z) - m.hold_distance) < 0.06, "barrage hit from %.1f m settles at the hold distance (%.2f)" % [start, absf(z)])
+	var blocked: Vector3 = FighterSim.knockback_push(Vector3(0, 0, -0.8), m, true, t)
+	_check(blocked.z < 0.0, "a blocked barrage still pushes away")
