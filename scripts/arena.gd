@@ -62,6 +62,12 @@ var _dummy_victims: Dictionary = {}
 var _late_watch: Dictionary = {}
 var _readout: TimingReadout
 var _menu: PauseMenu
+## Breakable map pieces (index = id on the network) and, host only, the physics frame
+## each attacker last damaged one (a move is active for several frames).
+var _breakables: Array[Breakable] = []
+var _break_hit_frame: Dictionary = {}
+var _repaired_round: int = -1
+const DESTRUCTION: DestructionTuning = preload("res://data/destruction_tuning.tres")
 
 
 func _ready() -> void:
@@ -69,6 +75,7 @@ func _ready() -> void:
 		get_tree().change_scene_to_file.call_deferred(Lobby.MENU_SCENE)
 		return
 	_add_pause_menu()
+	_find_breakables()
 	if multiplayer.is_server():
 		multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 		ready_peers.append(1)
@@ -208,6 +215,11 @@ func _client_ready() -> void:
 	ready_peers.append(sender)
 	_server_spawn(sender)
 	_broadcast_round()
+	# After the round state (a new round repairs the map), so the joiner keeps these.
+	for i: int in _breakables.size():
+		var broken := _breakables[i].broken_ids()
+		if not broken.is_empty():
+			Lobby.send(self, sender, &"_breaks_event", [i, broken, Vector3.ZERO, true])
 
 
 func _server_spawn(id: int) -> void:
@@ -307,6 +319,7 @@ func resolve_hit(attacker: Player, m: MoveData) -> void:
 	if attacker.fight.action == FighterState.Action.THROWING:
 		_resolve_throw(attacker, m)
 		return
+	_damage_breakables(attacker, m)
 	var rewind: float = view_rewind(attacker)
 	for target: Player in get_players():
 		if target == attacker:
@@ -466,6 +479,57 @@ func _grab_event(attacker: Player, target: Player, result: FighterSim.HitResult)
 	for peer: int in ready_peers:
 		if peer != 1:
 			Lobby.send(self, peer, &"_hit_event", [args])
+
+
+# ---------------------------------------------------------------- destruction
+
+func _find_breakables() -> void:
+	var map := get_node_or_null("Map")
+	if map and map.has_method("breakables"):
+		_breakables.assign(map.call("breakables"))
+	round_changed.connect(_repair_on_new_round)
+
+
+## Host: the attack's damage sphere (where the move reaches) hits breakable chunks.
+## The host decides what broke and every peer replays the same ids.
+func _damage_breakables(attacker: Player, m: MoveData) -> void:
+	if _breakables.is_empty():
+		return
+	var frame: int = Engine.get_physics_frames()
+	if frame - int(_break_hit_frame.get(attacker.peer_id, -1000)) < DESTRUCTION.hit_cooldown_frames:
+		return
+	var forward: Vector3 = Basis(Vector3.UP, attacker.facing_yaw()) * Vector3.FORWARD
+	var centre: Vector3 = attacker.global_position + forward * m.reach + Vector3.UP * 1.1
+	var radius: float = m.radius * DESTRUCTION.reach_scale
+	var amount: float = m.damage * DESTRUCTION.damage_scale
+	var touched: bool = false
+	for i: int in _breakables.size():
+		var ids := _breakables[i].damage_sphere(centre, radius, amount)
+		touched = touched or _breakables[i].last_hit_count > 0
+		if ids.size() > 0:
+			_breaks_event(i, ids, forward, false)
+			for peer: int in ready_peers:
+				if peer != 1:
+					Lobby.send(self, peer, &"_breaks_event", [i, ids, forward, false])
+	if touched:
+		_break_hit_frame[attacker.peer_id] = frame
+
+
+@rpc("authority", "call_remote", "reliable")
+func _breaks_event(index: int, ids: PackedInt32Array, push: Vector3, quiet: bool) -> void:
+	if index < 0 or index >= _breakables.size() or ids.size() > 4096:
+		return
+	print("[break] t=%.2f piece %d: %d chunks" % [Engine.get_physics_frames() / float(FighterSim.TICK_RATE), index, ids.size()])
+	_breakables[index].apply_breaks(ids, push, quiet)
+
+
+## Every peer: a new round puts the map back together.
+func _repair_on_new_round() -> void:
+	if round_number == _repaired_round:
+		return
+	_repaired_round = round_number
+	for b: Breakable in _breakables:
+		b.repair()
 
 
 @rpc("authority", "call_remote", "reliable")

@@ -22,15 +22,13 @@ const COLUMN_X: float = 9.4
 const COLUMN_Z: Array[float] = [-6.5, -2.0, 2.5, 7.0]
 const COLUMN_W: float = 0.7
 const BREAK_COLUMN: Vector2 = Vector2(9.4, 2.5)   # x, z of the one collapsible column
+const BAY_SLAB_X: float = 10.5            # the breakable slab strip runs from the edge to here
 const SIDE_WINDOWS_Z: Array[float] = [-5.0, 0.0, 5.0]
 
 const MOON_DIR: Vector3 = Vector3(-0.035, -0.259, 0.965)  # a low moon in the north, seen through the great window
 
 var _static: MapKit
-var _intact: Node3D
-var _broken: Node3D
-var _intact_kit: MapKit
-var _broken_kit: MapKit
+var _breakable: Breakable
 var _rng := RandomNumberGenerator.new()
 
 
@@ -38,16 +36,6 @@ func _ready() -> void:
 	_rng.seed = 1888
 	_static = MapKit.new(self)
 	_define_materials(_static)
-	_intact = Node3D.new()
-	_intact.name = "BreakableIntact"
-	add_child(_intact)
-	_intact_kit = MapKit.new(_intact)
-	_define_materials(_intact_kit)
-	_broken = Node3D.new()
-	_broken.name = "BreakableBroken"
-	add_child(_broken)
-	_broken_kit = MapKit.new(_broken)
-	_define_materials(_broken_kit)
 
 	_build_shell()
 	_build_galleries()
@@ -58,11 +46,8 @@ func _ready() -> void:
 	_build_breakable()
 	_build_outside()
 	_static.commit()
-	_intact_kit.commit()
-	_broken_kit.commit()
 	_set_glass_shadows(self)
 	_build_lights()
-	preview_state("intact")
 
 
 ## Where fighters spawn: two transforms facing each other across the middle of the hall.
@@ -72,13 +57,27 @@ func spawn_points() -> Array[Transform3D]:
 	return [a, b]
 
 
-## Mockup states: "intact" or "collapsed".
+## Breakable pieces, in a fixed order (their index is their id on the network).
+func breakables() -> Array[Breakable]:
+	return [_breakable]
+
+
+## Preview states for the shot tool: "intact" or "collapsed" (the column knocked out
+## low down, everything settled).
 func preview_state(state: String) -> void:
-	var broken := state == "collapsed"
-	_intact.visible = not broken
-	_broken.visible = broken
-	_intact_kit.body.process_mode = Node.PROCESS_MODE_DISABLED if broken else Node.PROCESS_MODE_INHERIT
-	_broken_kit.body.process_mode = Node.PROCESS_MODE_INHERIT if broken else Node.PROCESS_MODE_DISABLED
+	_breakable.repair()
+	if state == "collapsed":
+		_breakable.apply_breaks(column_row_ids(1), Vector3(-1, 0, 0.3), true)
+
+
+## Chunk ids of one row of the breakable column (0 = bottom).
+func column_row_ids(row: int) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	# The column grid is added first: 2 x 7 x 2, iterated x, then y, then z.
+	for ix: int in 2:
+		for iz: int in 2:
+			out.append(ix * 7 * 2 + row * 2 + iz)
+	return out
 
 
 ## Camera shots for the preview tool: name -> {pos, look, fov, [ortho], [fighters], [state]}.
@@ -94,6 +93,7 @@ func shots() -> Dictionary:
 		"stairs": {"pos": Vector3(8.2, 7.0, 8.0), "look": Vector3(-1.5, 3.2, -8.5), "fov": 60.0},
 		"collapse": {"pos": Vector3(3.4, 1.8, 9.4), "look": Vector3(8.6, 1.9, 2.4), "fov": 56.0, "state": "collapsed",
 			"fighters": [["dio", Vector3(5.2, 0, 6.9), Vector3(3.4, 0, 9.4)]]},
+		"column": {"pos": Vector3(3.4, 1.8, 9.4), "look": Vector3(8.6, 1.9, 2.4), "fov": 56.0},
 		"moon": {"pos": Vector3(0.6, 1.7, 3.0), "look": Vector3(0.0, 6.4, -11.5), "fov": 60.0},
 		"plan": {"pos": Vector3(0, 40, 0), "look": Vector3(0, 0, 0), "ortho": 25.5, "hide": ["Ceiling"], "no_fog": true, "exposure": 2.2},
 	}
@@ -245,6 +245,8 @@ func _build_galleries() -> void:
 		if sx > 0.0:
 			k.span(&"wood", Vector3(inner, GALLERY_Y - 0.5, -HALF_Z), Vector3(outer, GALLERY_Y, bay.x))
 			k.span(&"wood", Vector3(inner, GALLERY_Y - 0.5, bay.y), Vector3(outer, GALLERY_Y, HALF_Z))
+			# Over the breakable bay only the half next to the wall is solid.
+			k.span(&"wood", Vector3(BAY_SLAB_X, GALLERY_Y - 0.5, bay.x), Vector3(outer, GALLERY_Y, bay.y))
 		else:
 			k.span(&"wood", Vector3(inner, GALLERY_Y - 0.5, -HALF_Z), Vector3(outer, GALLERY_Y, HALF_Z))
 		# Stone beam along the front edge, resting on the columns.
@@ -511,72 +513,37 @@ func _candle_light(at: Vector3, energy: float, reach: float) -> void:
 
 func _build_breakable() -> void:
 	var bay := _break_bay()
-	var base := Vector3(BREAK_COLUMN.x, 0, BREAK_COLUMN.y)
-	var inner := GALLERY_EDGE
-	# Intact: the column, its bay of gallery slab, beam and railing.
-	var ki := _intact_kit
-	ki.column(&"stone", &"stone_plain", base, GALLERY_Y - 0.9, COLUMN_W)
-	ki.span(&"wood", Vector3(inner, GALLERY_Y - 0.5, bay.x), Vector3(HALF_X, GALLERY_Y, bay.y))
-	ki.span(&"stone_plain", Vector3(inner - 0.05, GALLERY_Y - 0.9, bay.x), Vector3(inner + 0.85, GALLERY_Y - 0.45, bay.y))
-	ki.balustrade(&"stone_plain", Vector3(inner + 0.12, GALLERY_Y, bay.x), Vector3(inner + 0.12, GALLERY_Y, bay.y))
-
-	# Broken: a jagged stump, the bay's slab cracked and sagging onto the hall floor,
-	# the railing hanging, and rubble spread toward the middle of the hall.
-	var kb := _broken_kit
-	kb.box(&"stone_plain", base + Vector3(0, 0.22, 0), Vector3(COLUMN_W + 0.3, 0.45, COLUMN_W + 0.3))
-	var cells: int = int(COLUMN_W / 0.1)
-	for ix: int in cells:
-		for iz: int in cells:
-			var h: float = 1.1 + _rng.randf() * 0.9 - absf(ix - cells * 0.5) * 0.05
-			if _rng.randf() < 0.12:
-				h -= 0.5
-			var p := base + Vector3((ix - cells * 0.5 + 0.5) * 0.1, 0.45 + h * 0.5, (iz - cells * 0.5 + 0.5) * 0.1)
-			kb.box(&"stone", p, Vector3(0.1, h, 0.1), ix == 0 and iz == 0)
-	kb.box(&"stone", base + Vector3(0, 0.95, 0), Vector3(COLUMN_W - 0.15, 1.0, COLUMN_W - 0.15))
-	# Sagging slab: two halves hinged at the neighbouring supports, meeting low in the middle.
-	var mid_z: float = BREAK_COLUMN.y
-	var drop: float = 2.4
-	for s: float in [-1.0, 1.0]:
-		var hinge_z: float = bay.x if s < 0.0 else bay.y
-		var length: float = absf(mid_z - hinge_z) - 0.15
-		var angle: float = atan2(drop, length)
-		var centre := Vector3((inner + HALF_X) * 0.5 - 0.2, GALLERY_Y - 0.25 - drop * 0.5, (hinge_z + mid_z) * 0.5)
-		var basis := Basis(Vector3.RIGHT, angle * -s)
-		kb.box(&"wood", centre, Vector3(HALF_X - inner - 0.4, 0.5, length / cos(angle)), true, basis)
-		# The beam snapped with it.
-		kb.box(&"stone_plain", centre + Vector3(inner + 0.4 - (inner + HALF_X) * 0.5 + 0.2, -0.45, 0), Vector3(0.9, 0.45, length / cos(angle)), false, basis)
-		# Bent railing on top.
-		var rail_c := Vector3(inner + 0.12, centre.y + 0.75, centre.z)
-		kb.box(&"stone_plain", rail_c + Vector3(0, 0.45, 0), Vector3(0.22, 0.12, length / cos(angle)), false, basis * Basis(Vector3.FORWARD, 0.25 * s))
-		for i: int in 5:
-			if _rng.randf() < 0.3:
-				continue
-			var t: float = (i + 0.5) / 5.0 - 0.5
-			var off := basis * Vector3(0, 0, t * length)
-			kb.box(&"stone_plain", rail_c + off, Vector3(0.1, 0.9, 0.1), false, Basis(Vector3.FORWARD, _rng.randf_range(-0.3, 0.3)) * basis)
-	# Rubble: chunks of column drum and slab, bigger near the column, spreading inward.
-	var top_drum := base + Vector3(-1.4, 0.35, 0.6)
-	kb.box(&"stone", top_drum, Vector3(COLUMN_W, 0.7, COLUMN_W), true, Basis(Vector3.FORWARD, 1.45) * Basis(Vector3.UP, 0.4))
-	kb.box(&"stone", base + Vector3(-2.6, 0.33, -0.7), Vector3(COLUMN_W, 0.66, COLUMN_W), true, Basis(Vector3.FORWARD, 1.2) * Basis(Vector3.UP, -0.7))
-	kb.box(&"stone_plain", base + Vector3(-0.9, 0.22, -1.1), Vector3(1.1, 0.25, 1.0), false, Basis(Vector3.UP, 0.8) * Basis(Vector3.RIGHT, 0.3))
-	for i: int in 90:
-		var dist: float = pow(_rng.randf(), 1.6) * 4.2
-		var ang: float = PI + _rng.randf_range(-1.1, 1.1)
-		var p := base + Vector3(cos(ang) * dist, 0, sin(ang) * dist * 0.8)
-		var sz: float = lerpf(0.4, 0.06, dist / 4.2) * _rng.randf_range(0.6, 1.2)
-		var key: StringName = [&"stone", &"stone_plain", &"plaster", &"wood"][_rng.randi() % 4]
-		var basis := Basis(Vector3.UP, _rng.randf() * TAU) * Basis(Vector3.RIGHT, _rng.randf_range(-0.5, 0.5))
-		kb.box(key, p + Vector3(0, sz * 0.4, 0), Vector3(sz, sz * 0.8, sz * _rng.randf_range(0.7, 1.4)), false, basis)
-	# Dust haze over the rubble.
-	var dust := FogVolume.new()
-	dust.size = Vector3(5, 2.5, 5)
-	dust.position = base + Vector3(-1.5, 1.0, 0)
-	var fm := FogMaterial.new()
-	fm.density = 0.6
-	fm.albedo = Color(0.55, 0.48, 0.4)
-	fm.edge_fade = 0.5
-	dust.material = fm
-	_broken.add_child(dust)
+	var cx: float = BREAK_COLUMN.x
+	var cz: float = BREAK_COLUMN.y
+	var hw: float = COLUMN_W * 0.5
+	var top: float = GALLERY_Y - 0.9   # underside of the beam
+	_breakable = Breakable.new()
+	_breakable.name = "BreakableColumn"
+	add_child(_breakable)
+	for key: StringName in [&"stone", &"stone_plain", &"wood"]:
+		_breakable.set_material(key, _static.get_material(key))
+	# The plinth stays put; the shaft, capital, beam, slab strip and railing can break.
+	_static.box(&"stone_plain", Vector3(cx, 0.225, cz), Vector3(COLUMN_W + 0.3, 0.45, COLUMN_W + 0.3))
+	# Shaft: 2 x 7 x 2 chunks, bottom row anchored (column_row_ids depends on this order).
+	_breakable.add_grid(AABB(Vector3(cx - hw, 0.45, cz - hw), Vector3(COLUMN_W, top - 0.5 - 0.45, COLUMN_W)),
+		Vector3i(2, 7, 2), &"stone", &"column", 0)
+	_breakable.add_chunk(AABB(Vector3(cx - hw - 0.2, top - 0.5, cz - hw - 0.2), Vector3(COLUMN_W + 0.4, 0.5, COLUMN_W + 0.4)),
+		&"stone_plain", false, &"column", 2.0)
+	# The gallery bay it holds up: beam, slab strip and railing, built into the next
+	# bays at both ends (the end chunks are anchors).
+	var len_z: float = bay.y - bay.x
+	_breakable.add_grid(AABB(Vector3(GALLERY_EDGE - 0.05, top, bay.x), Vector3(0.9, 0.4, len_z)),
+		Vector3i(1, 1, 4), &"stone_plain", &"bay", -1, 2, 2.0)
+	_breakable.add_grid(AABB(Vector3(GALLERY_EDGE, top + 0.4, bay.x), Vector3(BAY_SLAB_X - GALLERY_EDGE, GALLERY_Y - top - 0.4, len_z)),
+		Vector3i(1, 1, 4), &"wood", &"bay", -1, 2, 1.5)
+	var rx: float = GALLERY_EDGE + 0.12
+	_breakable.add_grid(AABB(Vector3(rx - 0.11, GALLERY_Y, bay.x), Vector3(0.22, 0.12, len_z)), Vector3i(1, 1, 4), &"stone_plain", &"bay", -1, 2)
+	var posts: int = int(len_z / 0.3)
+	for i: int in posts:
+		var z: float = bay.x + (i + 0.5) * len_z / posts
+		_breakable.add_chunk(AABB(Vector3(rx - 0.05, GALLERY_Y + 0.12, z - 0.05), Vector3(0.1, 0.76, 0.1)), &"stone_plain", false, &"bay")
+	_breakable.add_grid(AABB(Vector3(rx - 0.11, GALLERY_Y + 0.88, bay.x), Vector3(0.22, 0.12, len_z)), Vector3i(1, 1, 4), &"stone_plain", &"bay", -1, 2)
+	_breakable.build()
 
 
 # ---------------------------------------------------------------- outside

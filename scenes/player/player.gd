@@ -349,6 +349,9 @@ func _bot_input(f: NetCodec.InputFrame) -> void:
 	if Lobby.bot_focus == "grab" and lock_target != null:
 		_bot_grab_demo(f)
 		return
+	if Lobby.bot_focus == "column":
+		_bot_column_demo(f)
+		return
 	var t: int = _seq
 	if lock_target == null:
 		f.move = Vector2(sin(t / 48.0), cos(t / 48.0))
@@ -401,6 +404,35 @@ func _bot_input(f: NetCodec.InputFrame) -> void:
 
 ## --bot-focus=grab: a staged grab demo. The host walks in and grabs every 3 s; the
 ## client blocks, and in turn lets the grab land, breaks it, or jabs into its startup.
+## Dev (--bot-focus=column): the host walks up to the mansion's breakable column from
+## the gallery side and barrages it, then throws heavies; the other bot just watches.
+func _bot_column_demo(f: NetCodec.InputFrame) -> void:
+	if peer_id != 1:
+		f.guard = true
+		return
+	lock_target = null
+	var column := Vector3(MansionHall.BREAK_COLUMN.x, 0.0, MansionHall.BREAK_COLUMN.y)
+	var stand := column + Vector3(1.25, 0, 0)
+	var cam_yaw: float = _camera_rig.yaw if _camera_rig != null else 0.0
+	var to: Vector3 = stand - global_position
+	if _demo_count == 0 and Vector2(to.x, to.z).length() > 0.25:
+		var local: Vector3 = Basis(Vector3.UP, -cam_yaw) * Vector3(to.x, 0.0, to.z)
+		f.move = Vector2(local.x, local.z).normalized() * (1.0 if Vector2(to.x, to.z).length() > 1.0 else 0.4)
+		return
+	if _demo_count == 0:
+		_demo_count = 1
+		_demo_serial = _seq
+	var since: int = _seq - _demo_serial
+	if since < 8:
+		# Turn to face the column with a small step toward it.
+		var face: Vector3 = Basis(Vector3.UP, -cam_yaw) * (column - global_position)
+		f.move = Vector2(face.x, face.z).normalized() * 0.15
+	elif since < 140:
+		f.barrage = true
+	elif since == 170 or since == 230 or since == 290:
+		_heavy_buffer = movement.input_buffer_time
+
+
 func _bot_grab_demo(f: NetCodec.InputFrame) -> void:
 	var to: Vector3 = lock_target.global_position - global_position
 	var cam_yaw: float = _camera_rig.yaw if _camera_rig != null else 0.0

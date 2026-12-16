@@ -40,6 +40,10 @@ func material(key: StringName, params: Dictionary) -> ShaderMaterial:
 	return m
 
 
+func get_material(key: StringName) -> Material:
+	return _materials.get(key)
+
+
 ## Any other material (glass, flames) under a key.
 func custom_material(key: StringName, m: Material) -> void:
 	_materials[key] = m
