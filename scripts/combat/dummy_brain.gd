@@ -9,7 +9,9 @@ enum Defense { NONE, BLOCK, PERFECT_BLOCK, DASH, PERFECT_DASH, MIX }
 enum When { ALWAYS, AFTER_FIRST, P25, P50, P75 }
 enum Offense { IDLE, JABS, HEAVY, BARRAGE, DASH_ATTACK, HAMON, RANDOM }
 enum Movement { STILL, STRAFE, CHASE }
-enum Health { INFINITE, REFILL }
+## INFINITE: never loses health. REFILL: back to full a moment after a combo. RESPAWN:
+## normal damage with no regen. Any knockout but INFINITE's gets back up where it fell.
+enum Health { INFINITE, REFILL, RESPAWN }
 enum Reaction { INSTANT, FAST, HUMAN }
 
 const A := FighterState.Action

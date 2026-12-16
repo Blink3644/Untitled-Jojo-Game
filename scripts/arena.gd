@@ -817,12 +817,14 @@ func _dummy_after_damage(attacker: Player, target: Player, lost: int) -> void:
 
 
 ## Host, every tick: dummy health refills, getting back up, and late-press readouts.
+## Respawn has no refill: it only gets back up (full health, same spot) after a knockout.
 func _update_dummy() -> void:
 	var dummy: Player = get_dummy()
 	if dummy != null:
 		if _dummy_revive_at >= 0.0 and clock >= _dummy_revive_at:
 			_dummy_revive_at = -1.0
 			FighterSim.reset(dummy.fight, COMBAT)
+			print("[arena] training dummy back up at full health")
 		elif _dummy_brain.get_setting(&"health") == DummyBrain.Health.REFILL and dummy.fight.action != FighterState.Action.KO \
 				and dummy.fight.hp < COMBAT.max_hp and clock - _dummy_hurt_at > DummyBrain.TUNING.refill_s:
 			dummy.fight.hp = COMBAT.max_hp
