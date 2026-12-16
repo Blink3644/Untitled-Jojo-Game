@@ -216,6 +216,9 @@ extends Resource
 @export var barrage_rock: float = 9.0
 ## Degrees the head dips with each landing fist.
 @export var barrage_head_bob: float = 4.0
+## How much of the chest's barrage turn the head cancels, so the eyes stay on the
+## target (0 = head turns with the chest, 1 = head holds still).
+@export_range(0.0, 1.0) var barrage_head_steady: float = 0.8
 ## Lean into range: within this distance (m, to the opponent) the fists land without
 ## leaning; further out the body drives forward up to barrage_max_lean metres and the
 ## chest pitches this many degrees per metre of lean (the head stays on the target).
