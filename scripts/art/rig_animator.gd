@@ -106,6 +106,13 @@ var _p_recovery: int = 0
 var _barrage: bool = false
 var _barrage_t: float = 0.0
 var _barrage_index: int = -1
+var _barrage_next_t: float = 0.0
+var _barrage_start: Dictionary = {}
+var _barrage_aim: Dictionary = {}
+var _barrage_imaged: Dictionary = {}
+var _barrage_prev: Dictionary = {}
+## Barrage: arms land exactly on their poses, the chest, head and hips follow on a spring.
+var _barrage_body: bool = false
 var _image_age: Array[float] = []
 var _hit_t: float = -1.0
 var _hit_sign: float = 1.0
@@ -319,6 +326,11 @@ func start_barrage() -> void:
 	_barrage = true
 	_barrage_t = 0.0
 	_barrage_index = -1
+	_barrage_next_t = 0.0
+	_barrage_start = {}
+	_barrage_aim = {}
+	_barrage_imaged = {}
+	_barrage_prev = {}
 
 
 func stop_barrage() -> void:
@@ -430,9 +442,12 @@ func step(dt: float) -> void:
 		else:
 			snap = _apply_punch(pose)
 			_whip = snap
-	var new_barrage_punch: bool = false
+	var barrage_image: String = ""
+	_barrage_body = false
 	if _barrage:
-		new_barrage_punch = _apply_barrage(pose)
+		_barrage_body = _hit_t < 0.0
+		_apply_barrage(pose)
+		barrage_image = _barrage_contact_side()
 		if _clash:
 			_lay(pose, tuning.clash_pose, 1.0)
 			_hips_offset += Vector3(0, -tuning.clash_drop, -tuning.clash_lean_in)
@@ -489,8 +504,8 @@ func step(dt: float) -> void:
 	_set_fists(fighting or not tuning.open_hands_idle)
 
 	_age_afterimages(frames)
-	if new_barrage_punch:
-		_spawn_afterimage("r" if _barrage_index % 2 == 0 else "l")
+	if barrage_image != "":
+		_spawn_afterimage(barrage_image)
 
 
 ## Moves each part toward its target pose: legs tightly, the rest through a spring
@@ -505,7 +520,14 @@ func _follow(pose: Dictionary, snap: bool, dt: float, gait: float) -> void:
 		var goal: Vector3 = pose.get(key, Vector3.ZERO)
 		var cur: Vector3 = _cur.get(key, goal)
 		var vel: Vector3 = _cur_vel.get(key, Vector3.ZERO)
-		if big_step or (snap and not _whip):
+		if _barrage_body and not big_step and not key in LEGS and _chain_rank(key) != 2.0 \
+				and not key.begins_with("forearm_") and not key.begins_with("hand_"):
+			# The chest rocks after the arms and the head after the chest: drag, not lockstep.
+			var bf: float = t.barrage_body_freq / (1.0 + t.whip_trail * _chain_rank(key))
+			var bres: Array = _spring(cur, vel, goal, bf, t.whip_damping, dt)
+			cur = bres[0]
+			vel = bres[1]
+		elif big_step or (snap and not _whip):
 			cur = goal
 			vel = Vector3.ZERO
 		elif snap and not key in LEGS:
@@ -900,12 +922,14 @@ func _apply_punch(pose: Dictionary) -> bool:
 			v = v.lerp(chamber[key], w.x)
 		if out.has(key):
 			var wy: float = w.y
-			# Arcs: on the way out the upper arm leads and the elbow opens late; on the way
-			# back the shoulder drops first and the elbow folds late, so the fist comes home
-			# low and level instead of looping up past the head.
+			# Arcs: on the way out the upper arm leads and the elbow opens late (a heavy's
+			# big arc; a jab travels nearly straight). On the way back the elbow and shoulder
+			# share the return (back_*_lag) so the fist retraces its line to the guard
+			# instead of drifting on past the target or looping up.
 			var back: bool = _punch_t + lead >= float(_p_startup + _p_active + _follow_frames())
-			var lag_fore: float = 1.0 / sqrt(t.elbow_lag) if back else t.elbow_lag
-			var lag_arm: float = t.elbow_lag if back else 1.0 / sqrt(t.elbow_lag)
+			var lag_out: float = t.elbow_lag if _punch_heavy else t.jab_elbow_lag
+			var lag_fore: float = t.back_fore_lag if back else lag_out
+			var lag_arm: float = t.back_arm_lag if back else 1.0 / sqrt(lag_out)
 			if key == "forearm_" + _punch_side:
 				wy = pow(wy, lag_fore)
 			elif key == "arm_" + _punch_side:
@@ -1078,10 +1102,23 @@ func _punch_weights(f: float) -> Vector2:
 		var k: float = (f - snap_start) / maxf(startup - snap_start, 1.0)
 		return Vector2(1.0 + t.wind_creep * (1.0 - k), k * k)
 	if f < hold_end:
-		return Vector2(1.0, 1.0)
-	var r: float = clampf((f - hold_end) / maxf(float(_frames_total()) - hold_end, 1.0), 0.0, 1.0)
-	var e: float = (1.0 - r) * (1.0 - r)
-	return Vector2(e, e)
+		# Moving hold at contact: the body keeps driving through the target a little.
+		var hk: float = (f - startup) / maxf(hold_end - startup, 1.0)
+		return Vector2(1.0, 1.0 + t.contact_creep * hk)
+	# Recovery in two beats: a quick recoil off the target (anime snap), then the weight
+	# settles home slow-in, slow-out (Sifu), instead of one constant-speed drift.
+	var span: float = maxf(float(_frames_total()) - hold_end, 1.0)
+	var rf: float = minf(t.recoil_frames, span * 0.5)
+	var g: float = f - hold_end
+	var top: float = 1.0 + t.contact_creep
+	var e: float
+	if g < rf:
+		var k: float = g / maxf(rf, 1.0)
+		e = top - (top - (1.0 - t.recoil_share)) * (1.0 - (1.0 - k) * (1.0 - k))
+	else:
+		var r: float = clampf((g - rf) / maxf(span - rf, 1.0), 0.0, 1.0)
+		e = (1.0 - t.recoil_share) * (1.0 - r * r * (3.0 - 2.0 * r))
+	return Vector2(minf(e, 1.0), e)
 
 
 ## The stretch frame: the punching forearm stretches along its length just before the
@@ -1099,40 +1136,111 @@ func _apply_smear(frames: float) -> void:
 		_smear_left = 0.0
 
 
-## Lays the barrage over the pose. Returns true on the frame a new punch goes out.
-func _apply_barrage(pose: Dictionary) -> bool:
+## Lays the barrage over the pose.
+## Each arm runs its own cycle (snap out, a contact frame, ease back toward the chamber),
+## the two arms half a cycle apart so one fist is always driving out while the other comes
+## home. Every punch picks its own aim, reach and rhythm, and the chest rocks toward the
+## extended arm on a spring, so the flurry never reads as one punch on a loop.
+func _apply_barrage(pose: Dictionary) -> void:
 	var t: RigAnimationTuning = tuning
-	var index: int = int(_barrage_t / float(t.barrage_period))
-	var local: float = _barrage_t - index * t.barrage_period
-	var side: String = "r" if index % 2 == 0 else "l"
+	while _barrage_t >= _barrage_next_t:
+		_barrage_index += 1
+		var side_new: String = "r" if _barrage_index % 2 == 0 else "l"
+		_barrage_prev[side_new] = _barrage_start.get(side_new, -1000.0)
+		_barrage_start[side_new] = _barrage_next_t
+		_barrage_aim[side_new] = _barrage_index
+		_barrage_next_t += _barrage_interval(_barrage_index + 1)
 	_lay(pose, t.barrage_pose, 1.0)
-	_lay(pose, _side(t.chamber_pose, "l"), 1.0)
-	_lay(pose, _side(t.chamber_pose, "r"), 1.0)
-	# Both arms come back to the chamber between punches; only the punching arm goes out.
-	var out: Dictionary = {}
-	var jab: Dictionary = _side(t.jab_pose, side)
-	for key: String in ["arm_", "forearm_", "hand_"]:
-		var k: String = key + side
-		if jab.has(k):
-			out[k] = jab[k]
-	# Each fist lands somewhere new (pitch, yaw), so the afterimages fan out.
-	var k: String = "arm_" + side
-	if out.has(k):
-		# Low-discrepancy steps: one arm's punches (every other index) never repeat a spot.
-		var r1: float = fposmod(index * 0.381966, 1.0) * 2.0 - 1.0
-		var r2: float = fposmod(index * 0.276393 + 0.3, 1.0) * 2.0 - 1.0
+	# Both arms chambered, but the body stays square to the target: the chamber poses'
+	# hip and chest twist belongs to single punches (laid on both sides it turned the
+	# whole flurry off line, fists punching past the opponent).
+	for side: String in SIDES:
+		var ch: Dictionary = _side(t.chamber_pose, side)
+		for key: String in ch:
+			if key.ends_with("_" + side):
+				pose[key] = ch[key]
+	var ext: Dictionary = {}
+	for side: String in SIDES:
+		var e: float = 0.0
+		var n: int = int(_barrage_aim.get(side, -1))
+		if n >= 0:
+			# A punch that sets off before the last one is home takes over from it smoothly.
+			e = maxf(_barrage_ext(_barrage_t - float(_barrage_start[side])),
+					_barrage_ext(_barrage_t - float(_barrage_prev.get(side, -1000.0)), true))
+		ext[side] = e
+		if e <= 0.0:
+			continue
+		# Low-discrepancy steps: one arm's punches never repeat a spot, a reach, a hook.
+		var r1: float = fposmod(n * 0.381966, 1.0) * 2.0 - 1.0
+		var r2: float = fposmod(n * 0.276393 + 0.3, 1.0) * 2.0 - 1.0
+		var r3: float = fposmod(n * 0.618034 + 0.1, 1.0)
 		var spread: Vector2 = t.clash_spread if _clash else t.barrage_spread
-		out[k] = (out[k] as Vector3) + Vector3(r1 * spread.x, 0, r2 * spread.y * (1.0 if side == "r" else -1.0))
-	_lay(pose, out, 1.0 if local < t.barrage_out_frames else 0.0)
-	var jitter: float = sin(_barrage_t * 1.7) * t.barrage_jitter
-	# The shoulders drive each punch: the chest turns a little toward the punching arm.
-	var drive: float = t.barrage_jitter * (1.0 if side == "r" else -1.0) * (1.0 if local < t.barrage_out_frames else 0.4)
-	pose["torso"] = (pose.get("torso", Vector3.ZERO) as Vector3) + Vector3(0, jitter + drive, jitter * 0.3)
-	pose["hips"] = (pose.get("hips", Vector3.ZERO) as Vector3) + Vector3(0, -jitter * 0.5, 0)
-	_hips_offset += Vector3(0, -t.jab_body_shift.y, -t.jab_body_shift.x)
-	var fresh: bool = index != _barrage_index
-	_barrage_index = index
-	return fresh
+		var mirror: float = 1.0 if side == "r" else -1.0
+		var reach: float = 1.0 - t.barrage_reach_var * r3
+		var jab: Dictionary = _side(t.jab_pose, side)
+		var out: Dictionary = {}
+		for key: String in ["arm_", "forearm_", "hand_"]:
+			var k: String = key + side
+			if jab.has(k):
+				out[k] = jab[k]
+		var ak: String = "arm_" + side
+		if out.has(ak):
+			out[ak] = (out[ak] as Vector3) + Vector3(r1 * spread.x, 0, r2 * spread.y * mirror)
+		# A shorter punch keeps more bend in the elbow (a tight hook, not a stiff arm).
+		var fk: String = "forearm_" + side
+		if out.has(fk) and pose.has(fk):
+			out[fk] = (out[fk] as Vector3).lerp(pose[fk] as Vector3, 1.0 - reach)
+		_lay(pose, out, e)
+	# The shoulders drive each punch: the chest turns and rolls toward the arm that's out,
+	# the hips counter a little, and the head bobs with each landing fist.
+	var drive: float = float(ext["r"]) - float(ext["l"])
+	var landing: float = maxf(float(ext["r"]), float(ext["l"]))
+	pose["torso"] = (pose.get("torso", Vector3.ZERO) as Vector3) + Vector3(-t.barrage_rock * 0.25 * landing, t.barrage_rock * drive, t.barrage_rock * 0.35 * drive)
+	pose["hips"] = (pose.get("hips", Vector3.ZERO) as Vector3) + Vector3(0, -t.barrage_rock * 0.35 * drive, 0)
+	pose["head"] = (pose.get("head", Vector3.ZERO) as Vector3) + Vector3(t.barrage_head_bob * landing, -t.barrage_rock * 0.4 * drive, 0)
+	_hips_offset += Vector3(0, -t.jab_body_shift.y, -t.jab_body_shift.x * (0.7 + 0.3 * landing))
+
+
+## The side whose barrage fist reaches full reach this frame (once per punch), or "": the
+## afterimage is left where the fist lands, so the fan shows the hits, not the chamber.
+func _barrage_contact_side() -> String:
+	var out_f: float = maxf(float(tuning.barrage_out_frames), 1.0)
+	for side: String in SIDES:
+		var n: int = int(_barrage_aim.get(side, -1))
+		if n < 0 or int(_barrage_imaged.get(side, -1)) == n:
+			continue
+		if _barrage_t - float(_barrage_start[side]) >= out_f:
+			_barrage_imaged[side] = n
+			return side
+	return ""
+
+
+## Frames until barrage punch n goes out after punch n - 1: the base period, nudged by a
+## repeating uneven pattern so the rhythm stutters like hands, not like a motor.
+func _barrage_interval(n: int) -> float:
+	var t: RigAnimationTuning = tuning
+	var pattern: Array[float] = [0.0, 0.5, -0.5, 1.0, -0.5, 0.0, -1.0, 0.5]
+	return maxf(float(t.barrage_period) + t.barrage_rhythm * pattern[n % pattern.size()], 2.0)
+
+
+## One barrage arm's extension (0 chamber .. 1 full reach) a frames after it set off:
+## snaps out with an ease-out (fast off the chamber, slowing into the hit), holds the
+## contact, then eases back in-out toward the chamber.
+func _barrage_ext(a: float, returning: bool = false) -> float:
+	var t: RigAnimationTuning = tuning
+	var out_f: float = maxf(float(t.barrage_out_frames), 1.0)
+	if a < 0.0:
+		return 0.0
+	if returning and a < out_f + t.barrage_contact_frames:
+		return 0.0
+	if a < out_f:
+		var k: float = a / out_f
+		return 1.0 - (1.0 - k) * (1.0 - k)
+	a -= out_f + t.barrage_contact_frames
+	if a < 0.0:
+		return 1.0
+	var r: float = clampf(a / maxf(t.barrage_back_frames, 1.0), 0.0, 1.0)
+	return 1.0 - r * r * (3.0 - 2.0 * r)
 
 
 func _apply_hit(pose: Dictionary) -> void:
@@ -1389,6 +1497,14 @@ func _plant_feet(dt: float, gait: float) -> void:
 			w = minf(1.0, w + t.plant_rate * dt)
 			flat = 1.0
 			target = fk.lerp(target, w)
+			if st < 0.0:
+				# A planted foot the body has lunged away from skids after it along the
+				# ground; it never hangs in the air on a straight leg (that leg pops bent
+				# the frame it comes back in reach).
+				var kept: Vector3 = _keep_in_reach(side, target, world, to_rig, dt)
+				if not kept.is_equal_approx(target):
+					ft["lock"] = Vector3(kept.x, ground_y, kept.z)
+					target = kept
 		else:
 			# Walking: lock at touchdown, let go as the foot lifts or swings forward.
 			ft["step"] = -1.0
@@ -1415,6 +1531,27 @@ func _plant_feet(dt: float, gait: float) -> void:
 	_drop_pelvis(solves, dt)
 	for sv: Array in solves:
 		_solve_leg(sv[0], sv[1], sv[2], sv[3])
+
+
+## `target` (world) pulled in along the ground until the leg can reach it, allowing for as
+## much as the pelvis can drop by this frame.
+func _keep_in_reach(side: String, target: Vector3, world: Transform3D, to_rig: Transform3D, dt: float) -> Vector3:
+	var a: Vector3 = _in_rig(rig["leg_" + side]).origin
+	var lab: float = (_in_rig(rig["shin_" + side]).origin - a).length()
+	var lcb: float = (_in_rig(rig["foot_" + side]).origin - _in_rig(rig["shin_" + side]).origin).length()
+	var reach: float = (lab + lcb) * 0.97 * (1.0 - tuning.ik_soft * 0.5)
+	var to_units: float = 1.0 / maxf(world.basis.get_scale().y, 0.0001)
+	var drop: float = minf(tuning.max_pelvis_drop * to_units, _pelvis_drop + tuning.pelvis_rate * to_units * dt)
+	var tr: Vector3 = to_rig * target
+	var v: float = maxf(a.y - drop - tr.y, 0.0)
+	if v >= reach:
+		return target
+	var h_max: float = sqrt(reach * reach - v * v)
+	var h: Vector2 = Vector2(tr.x - a.x, tr.z - a.z)
+	if h.length() <= h_max:
+		return target
+	h = h.normalized() * h_max
+	return world * Vector3(a.x + h.x, tr.y, a.z + h.y)
 
 
 ## When a planted foot is out of reach (a wide lunge, a thigh swung far by a pose), the
@@ -1479,11 +1616,11 @@ func _solve_leg(side: String, target: Vector3, flat_w: float, foot_yaw: float) -
 	var v2: Vector3 = (c - b).normalized()
 	var now: float = acos(clampf(v1.dot(v2), -1.0, 1.0))
 	var want: float = acos(clampf((lab * lab + lcb * lcb - lat * lat) / (2.0 * lab * lcb), -1.0, 1.0))
-	var hinge: Vector3 = b_xf.basis.x.normalized()
-	var sgn: float = signf(hinge.cross(v2).dot(v1))
-	if sgn == 0.0:
-		sgn = 1.0
-	var bend: float = (now - want) * sgn
+	# Turning the shin further -X (a deeper bend) always closes the knee, so the turn is
+	# want - now. (Reading the bend's direction off the bones fails when the leg is near
+	# straight: the sign is noise there, the knee flipped backwards, got clamped straight
+	# and stayed stuck until it popped bent again.)
+	var bend: float = want - now
 	shin.rotate_object_local(Vector3.RIGHT, bend)
 	# Never bend the knee the wrong way (shin -X is a bent knee).
 	if shin.rotation.x > 0.02:

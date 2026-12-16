@@ -205,8 +205,19 @@ extends Resource
 @export var barrage_pose: Dictionary = {}
 ## Random aim per fist (degrees up/down, in/out), so the fists and afterimages fan out.
 @export var barrage_spread: Vector2 = Vector2.ZERO
-## Torso jitter (degrees) so the lean doesn't look frozen.
-@export var barrage_jitter: float = 0.0
+## Frames each fist holds at full reach, then frames it eases back toward the chamber.
+@export var barrage_contact_frames: float = 1.0
+@export var barrage_back_frames: float = 3.0
+## Rhythm stutter: frames each punch's timing is nudged by an uneven repeating pattern.
+@export var barrage_rhythm: float = 1.0
+## How much shorter (0..1) the shortest punches are; short ones keep a bent elbow (hooks).
+@export var barrage_reach_var: float = 0.25
+## Degrees the chest turns and rolls toward the punching arm (hips and head counter it).
+@export var barrage_rock: float = 9.0
+## Degrees the head dips with each landing fist.
+@export var barrage_head_bob: float = 4.0
+## Spring (Hz) the chest, head and hips follow the flurry on, so they drag behind the arms.
+@export var barrage_body_freq: float = 9.0
 ## Afterimages of the forearm and fist: life in frames, the most alive at once, and
 ## the opacity of a fresh one.
 @export var afterimage_life: int = 0
@@ -314,9 +325,20 @@ extends Resource
 ## fist travels a curve up and out of the chamber instead of a straight line (power on the
 ## forearm's blend weight; 1 = no arc).
 @export var elbow_lag: float = 2.2
+## The jab's arc (1 = the fist goes straight out from the guard).
+@export var jab_elbow_lag: float = 1.0
+## Recovery: powers on the forearm's and upper arm's return weights (>1 returns sooner).
+@export var back_fore_lag: float = 1.5
+@export var back_arm_lag: float = 1.0
 ## Moving hold in a wind-up: after reaching the chamber, keep coiling this much further
 ## (fraction of the chamber pose) until the strike.
 @export var wind_creep: float = 0.12
+## Contact: the strike pose keeps pushing this much further (fraction) through the hold.
+@export var contact_creep: float = 0.06
+## Recovery: in the first recoil_frames the strike drops this share of the way home fast,
+## then the rest settles with an ease in and out.
+@export var recoil_frames: float = 3.0
+@export var recoil_share: float = 0.4
 ## Soft IK: over the last this-fraction of a leg's reach, the knee eases toward straight
 ## instead of popping straight (the foot may stop a few mm short).
 @export var ik_soft: float = 0.08

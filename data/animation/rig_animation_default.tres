@@ -144,9 +144,9 @@ jab_pose = {
 "forearm_l": Vector3(125, 0, 0),
 "forearm_r": Vector3(5, 0, 0),
 "hand_r": Vector3(0, 0, 0),
-"head": Vector3(-10, -25, -6),
-"hips": Vector3(0, 28, 0),
-"torso": Vector3(-18, 18, 8)
+"head": Vector3(-10, -16, -6),
+"hips": Vector3(0, 10, 0),
+"torso": Vector3(-18, 8, 8)
 }
 heavy_pose = {
 "arm_l": Vector3(-35, 0, -25),
@@ -154,13 +154,13 @@ heavy_pose = {
 "forearm_l": Vector3(20, 0, 0),
 "forearm_r": Vector3(0, 0, 0),
 "hand_r": Vector3(0, 0, 0),
-"head": Vector3(-12, -40, -8),
-"hips": Vector3(0, 50, 0),
+"head": Vector3(-12, -24, -8),
+"hips": Vector3(0, 15, 0),
 "leg_l": Vector3(45, -20, 0),
 "leg_r": Vector3(-45, -20, 0),
 "shin_l": Vector3(-40, 0, 0),
 "shin_r": Vector3(0, 0, 0),
-"torso": Vector3(-34, 34, 12)
+"torso": Vector3(-34, 12, 12)
 }
 heavy_chamber_pose = {
 "arm_l": Vector3(85, 0, -5),
@@ -168,13 +168,13 @@ heavy_chamber_pose = {
 "forearm_l": Vector3(60, 0, 0),
 "forearm_r": Vector3(140, 0, 0),
 "hand_l": Vector3(0, 0, 0),
-"head": Vector3(-12, 35, 0),
-"hips": Vector3(0, -50, 0),
+"head": Vector3(-12, 25, 0),
+"hips": Vector3(0, -35, 0),
 "leg_l": Vector3(22, 0, -8),
 "leg_r": Vector3(-16, 0, 8),
 "shin_l": Vector3(-45, 0, 0),
 "shin_r": Vector3(-50, 0, 0),
-"torso": Vector3(0, -28, 0)
+"torso": Vector3(0, -20, 0)
 }
 punch_lead = {
 "arm": 1.5,
@@ -205,7 +205,13 @@ barrage_pose = {
 "torso": Vector3(-20, 0, 0)
 }
 barrage_spread = Vector2(14, 12)
-barrage_jitter = 6.0
+barrage_contact_frames = 1.0
+barrage_back_frames = 3.0
+barrage_rhythm = 1.0
+barrage_reach_var = 0.25
+barrage_rock = 9.0
+barrage_head_bob = 4.0
+barrage_body_freq = 9.0
 afterimage_life = 16
 afterimage_max = 10
 afterimage_alpha = 0.55
@@ -331,12 +337,12 @@ dash_jab_pose = {
 "forearm_l": Vector3(130, 0, 0),
 "forearm_r": Vector3(0, 0, 0),
 "hand_r": Vector3(0, 0, 0),
-"head": Vector3(-10, -30, 0),
-"hips": Vector3(0, 35, 0),
+"head": Vector3(-10, -18, 0),
+"hips": Vector3(0, 12, 0),
 "leg_l": Vector3(38, -15, 0),
 "leg_r": Vector3(-38, -15, 0),
 "shin_l": Vector3(-20, 0, 0),
-"torso": Vector3(-24, 22, 0)
+"torso": Vector3(-24, 8, 0)
 }
 knee_chamber_pose = {
 "arm_l": Vector3(62, 0, -18),
