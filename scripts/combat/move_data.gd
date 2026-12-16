@@ -28,6 +28,9 @@ extends Resource
 ## Push on the target, in m/s, away from the attacker.
 @export var knockback: float = 3.0
 @export var knockback_up: float = 0.0
+## Above 0: an unblocked hit slides the target to this distance from the attacker (metres)
+## instead of pushing it away, so a multi-hit move like a barrage keeps its victim in reach.
+@export var hold_distance: float = 0.0
 ## Where the hit is checked: this far in front of the attacker, in metres.
 @export var reach: float = 1.0
 ## Radius of the hit check around that point, in metres.

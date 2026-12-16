@@ -513,7 +513,7 @@ func apply_knockback(from: Vector3, m: MoveData, blocked: bool) -> void:
 	var away := Vector3(global_position.x - from.x, 0.0, global_position.z - from.z)
 	if away.length_squared() < 0.0001:
 		away = Basis(Vector3.UP, _facing_yaw) * Vector3.BACK
-	var push: Vector3 = away.normalized() * m.knockback * (combat.block_knockback_scale if blocked else 1.0)
+	var push: Vector3 = FighterSim.knockback_push(away, m, blocked, combat)
 	velocity.x = push.x
 	velocity.z = push.z
 	if not blocked and m.knockback_up > 0.0:

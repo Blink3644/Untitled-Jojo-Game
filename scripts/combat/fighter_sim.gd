@@ -545,6 +545,18 @@ static func in_reach(attacker_pos: Vector3, attacker_yaw: float, m: MoveData, ta
 	return absf(target_pos.y - attacker_pos.y) < t.body_height
 
 
+## Horizontal push on a target `away` from the attacker (flat offset, attacker -> target).
+## A move with hold_distance slides an unblocked target to that distance instead of away:
+## knockback slows at a steady knockback_friction, so a start speed of
+## sqrt(2 * friction * gap) stops exactly on it.
+static func knockback_push(away: Vector3, m: MoveData, blocked: bool, t: CombatTuning) -> Vector3:
+	var dir: Vector3 = away.normalized()
+	if not blocked and m.hold_distance > 0.0:
+		var gap: float = m.hold_distance - away.length()
+		return dir * signf(gap) * sqrt(2.0 * t.knockback_friction * absf(gap))
+	return dir * m.knockback * (t.block_knockback_scale if blocked else 1.0)
+
+
 ## Whether an attacker at `attacker_pos` is in front of a target facing `target_yaw`,
 ## within `angle_deg` either side.
 static func is_in_front(target_pos: Vector3, target_yaw: float, attacker_pos: Vector3, angle_deg: float) -> bool:
