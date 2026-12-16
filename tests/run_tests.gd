@@ -35,6 +35,7 @@ func _initialize() -> void:
 	_test_pause_menu()
 	_test_changelog()
 	_test_net_fingerprint()
+	_test_replay_clip_files()
 
 
 ## Tests that need nodes inside the scene tree run on the first frame, once it is live.
@@ -1088,3 +1089,42 @@ func _test_barrage_hold() -> void:
 		_check(absf(absf(z) - m.hold_distance) < 0.06, "barrage hit from %.1f m settles at the hold distance (%.2f)" % [start, absf(z)])
 	var blocked: Vector3 = FighterSim.knockback_push(Vector3(0, 0, -0.8), m, true, t)
 	_check(blocked.z < 0.0, "a blocked barrage still pushes away")
+
+
+func _test_replay_clip_files() -> void:
+	# AviWriter: three real JPEG frames give a valid RIFF/AVI with an index.
+	var frames: Array[PackedByteArray] = []
+	for i: int in 3:
+		var img := Image.create(64, 36, false, Image.FORMAT_RGB8)
+		img.fill(Color(i / 3.0, 0.5, 0.2))
+		frames.append(img.save_jpg_to_buffer(0.8))
+	var root: String = "user://test_clips"
+	DirAccess.make_dir_recursive_absolute(root)
+	var path: String = root.path_join("t.avi")
+	_check(AviWriter.write(path, frames, 64, 36, 30) == OK, "avi: writes")
+	var bytes: PackedByteArray = FileAccess.get_file_as_bytes(path)
+	_check(bytes.slice(0, 4).get_string_from_ascii() == "RIFF" and bytes.slice(8, 12).get_string_from_ascii() == "AVI ", "avi: RIFF AVI header")
+	_check(bytes.decode_u32(4) == bytes.size() - 8, "avi: RIFF size matches file")
+	_check(bytes.decode_u32(48) == 3, "avi: frame count in avih")
+	var idx: int = bytes.size() - 8 - 3 * 16
+	_check(bytes.slice(idx, idx + 4).get_string_from_ascii() == "idx1", "avi: index at the end")
+	var movi: int = -1
+	for i: int in bytes.size() - 4:
+		if bytes[i] == 0x6D and bytes.slice(i, i + 4).get_string_from_ascii() == "movi":
+			movi = i
+			break
+	var first: int = movi + bytes.decode_u32(idx + 8 + 8)
+	_check(bytes.slice(first, first + 4).get_string_from_ascii() == "00dc", "avi: index points at the first frame")
+	_check(bytes[first + 8] == 0xFF and bytes[first + 9] == 0xD8, "avi: frame holds a JPEG")
+	# prune keeps the newest folders only (names sort by date).
+	for name: String in ["2026-01-01_00-00-01", "2026-01-01_00-00-02", "2026-01-01_00-00-03"]:
+		DirAccess.make_dir_recursive_absolute(root.path_join(name))
+		FileAccess.open(root.path_join(name).path_join("x.txt"), FileAccess.WRITE).store_string("x")
+	ClipFolders.prune(root, 2)
+	var left: PackedStringArray = DirAccess.get_directories_at(root)
+	_check(left.size() == 2 and not left.has("2026-01-01_00-00-01"), "clips: prune drops the oldest")
+	for name: String in left:
+		DirAccess.remove_absolute(root.path_join(name).path_join("x.txt"))
+		DirAccess.remove_absolute(root.path_join(name))
+	DirAccess.remove_absolute(path)
+	DirAccess.remove_absolute(root)
