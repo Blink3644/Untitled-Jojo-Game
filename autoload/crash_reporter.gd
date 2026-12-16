@@ -103,12 +103,21 @@ static func _write_beat(n: int) -> void:
 
 
 func _exit_tree() -> void:
+	release_lock()
+
+
+## Marks this run as cleanly ended: stops the heartbeat and deletes the lock. The updater
+## calls it before starting the new exe, which would otherwise find this run's lock, report
+## a crash, and later lose its own lock when this run's _exit_tree deleted it.
+func release_lock() -> void:
 	if _beat_thread != null:
 		# Stop the heartbeat first, or it could write the lock again after it's deleted.
 		_beat_stop = true
 		_beat_thread.wait_to_finish()
+		_beat_thread = null
 	if _enabled and helper_mode.is_empty():
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(LOCK_PATH))
+		_enabled = false
 
 
 func has_pending_report() -> bool:
