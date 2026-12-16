@@ -16,6 +16,10 @@ var _settings: MenuSettings
 var _share_ip: String = ""
 ## Command-line --host/--join runs (tests, bots) don't overwrite the remembered name and address.
 var _auto_started: bool = false
+## Player-facing changelog shipped next to the exe (newest first); empty in the editor.
+var _changelog: Array[Dictionary] = []
+var _corner: VersionPanel.CornerLinks
+var _versions: VersionPanel.Overlay
 
 
 func _ready() -> void:
@@ -36,6 +40,10 @@ func _ready() -> void:
 		if not _join_button.disabled:
 			_on_join_pressed())
 	_status_label.text = Lobby.last_message
+	_add_corner()
+	if not Lobby.pending_mismatch.is_empty():
+		_offer_switch_and_join.call_deferred(Lobby.pending_mismatch)
+		Lobby.pending_mismatch = {}
 	_host_button.pressed.connect(_on_host_pressed)
 	_join_button.pressed.connect(_on_join_pressed)
 	Lobby.join_failed.connect(_on_join_failed)
@@ -191,3 +199,117 @@ func _on_update_status(text: String) -> void:
 
 func _on_update_finished() -> void:
 	_set_buttons_enabled(true)
+	# Deferred: with no update to install this fires inside _ready, before --host/--join is known.
+	_show_whats_new_after_update.call_deferred()
+
+
+## "Update 8 · Versions · What's new" in the bottom-right corner, plus the amber tag on a test build.
+func _add_corner() -> void:
+	_changelog = Changelog.load_entries()
+	var title: String = WhatsNewPanel.current_title(_changelog)
+	var on_test: bool = not Updater.channel_of(CrashReporter.build_version()).is_empty()
+	_corner = VersionPanel.CornerLinks.new(title, on_test, Updater.can_update(), not _changelog.is_empty())
+	if _corner.get_child_count() == 0:
+		_corner.queue_free()
+		_corner = null
+	else:
+		_corner.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 18)
+		_corner.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		_corner.grow_vertical = Control.GROW_DIRECTION_BEGIN
+		_corner.versions_pressed.connect(_open_versions)
+		_corner.whats_new_pressed.connect(func() -> void:
+			_open_whats_new(_changelog, "You're on %s." % title))
+		add_child(_corner)
+	if on_test:
+		var banner := VersionPanel.TestBanner.new(title)
+		banner.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 18)
+		banner.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		add_child(banner)
+
+
+## The Versions card: lists the main release and test builds; Play switches and restarts.
+func _open_versions() -> void:
+	if _versions != null or Updater.busy:
+		return
+	_versions = VersionPanel.Overlay.new([], "Checking for versions...", "", _host_button)
+	_versions.dismissed.connect(func() -> void: _versions = null)
+	_versions.card.switch_requested.connect(_switch_from_card)
+	add_child(_versions)
+	if Updater.releases.is_empty() and not await Updater.fetch_releases():
+		if _versions != null:
+			_versions.card.show_versions([], "Couldn't reach GitHub. Check your internet and try again.", "")
+		return
+	_fill_versions("")
+
+
+func _fill_versions(footer: String) -> void:
+	if _versions == null:
+		return
+	var title: String = WhatsNewPanel.current_title(_changelog)
+	var entries: Array[Dictionary] = Updater.version_entries(Updater.releases, CrashReporter.build_version(), title)
+	_versions.card.show_versions(entries, "You're on %s." % title if not title.is_empty() else "",
+		footer if not footer.is_empty() else "Switching downloads that version and restarts the game.")
+
+
+func _switch_from_card(tag: String) -> void:
+	var on_progress := func(done: int, total: int) -> void:
+		if _versions != null:
+			_versions.card.set_progress(tag, done / 1_000_000.0, total / 1_000_000.0)
+	Updater.progress.connect(on_progress)
+	_versions.card.set_progress(tag, 0.0, 0.0, "Starting...")
+	var err: String = await Updater.switch_to(tag)
+	Updater.progress.disconnect(on_progress)
+	_fill_versions(err)
+
+
+## A host refused us for running another version: offer to switch to theirs and rejoin.
+func _offer_switch_and_join(info: Dictionary) -> void:
+	if not Updater.can_update():
+		return
+	var size_mb: int = 0
+	for e: Dictionary in Updater.version_entries(Updater.releases, "", ""):
+		if e.tag == info.tag:
+			size_mb = int(e.size_mb)
+	var prompt := VersionPanel.MismatchPrompt.new(str(info.player), str(info.title),
+		WhatsNewPanel.current_title(_changelog), size_mb, not Updater.channel_of(str(info.tag)).is_empty())
+	add_child(prompt)
+	prompt.switch_pressed.connect(func() -> void:
+		var on_progress := func(done: int, total: int) -> void:
+			prompt.set_busy("Downloading %d / %d MB..." % [done / 1_000_000, total / 1_000_000])
+		Updater.progress.connect(on_progress)
+		prompt.set_busy("Starting...")
+		var err: String = await Updater.switch_to(str(info.tag), PackedStringArray(["--join=" + str(info.address), "--name=" + _name_edit.text]))
+		Updater.progress.disconnect(on_progress)
+		prompt.show_error(err))
+
+
+## The first launch of a new release shows what changed since the version the player last
+## saw. Brand new players and local builds skip it (the link is still there).
+func _show_whats_new_after_update() -> void:
+	var version: String = CrashReporter.build_version()
+	if _auto_started or _changelog.is_empty() or not Updater.is_release_tag(version) or _settings.last_seen_version == version:
+		return
+	var last_seen: String = _settings.last_seen_version
+	var first_run: bool = not _settings.existed
+	_settings.last_seen_version = version
+	_settings.save_to()
+	if first_run:
+		return
+	var unseen: Array[Dictionary] = Changelog.unseen(_changelog, last_seen)
+	if unseen.is_empty():
+		return
+	var subtitle: String = "You're on %s." % WhatsNewPanel.current_title(_changelog)
+	if unseen.size() > 1:
+		subtitle = "You're on %s. Here's everything since %s." % [WhatsNewPanel.current_title(_changelog), _title_of(last_seen)]
+	_open_whats_new(unseen, subtitle)
+
+
+func _title_of(version: String) -> String:
+	for e: Dictionary in _changelog:
+		if str(e.get("version", "")) == version:
+			return str(e.get("title", ""))
+	return "your last version"
+
+
+func _open_whats_new(entries: Array[Dictionary], subtitle: String) -> void:
+	add_child(WhatsNewPanel.Overlay.new(entries, subtitle, _host_button))

@@ -99,7 +99,7 @@ func _add_pause_menu() -> void:
 		Lobby.last_message = ""
 		get_tree().change_scene_to_file(Lobby.MENU_SCENE))
 	# Dev: --menu-demo=2:open,3:next,5:close,9:leave drives the menu on a timer (seconds
-	# into the match), for screenshots and clips. Steps: open, next, prev, close, feedback, leave.
+	# into the match), for screenshots and clips. Steps: open, next, prev, close, feedback, whatsnew, leave.
 	var args: Dictionary[String, String] = NetCodec.parse_user_args(OS.get_cmdline_user_args())
 	for step: String in args.get("menu-demo", "").split(",", false):
 		var at: float = float(step.get_slice(":", 0))
@@ -117,6 +117,9 @@ func _demo_step(menu: PauseMenu, what: String) -> void:
 	elif what == "feedback":
 		menu.open()
 		menu.open_feedback()
+	elif what == "whatsnew":
+		menu.open()
+		menu.open_whats_new()
 	elif what == "leave":
 		menu.main_menu_pressed.emit()
 	elif what == "dummy":
