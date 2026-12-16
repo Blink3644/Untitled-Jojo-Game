@@ -72,16 +72,17 @@ stance_pose = {
 "foot_r": Vector3(14, 0, 0),
 "forearm_l": Vector3(95, 0, 0),
 "forearm_r": Vector3(110, 0, 0),
-"hand_l": Vector3(-10, 0, 0),
-"hand_r": Vector3(-10, 0, 0),
-"hips": Vector3(0, -25, 0),
-"leg_l": Vector3(14, 18, 0),
-"leg_r": Vector3(-12, 18, 0),
-"shin_l": Vector3(-18, 0, 0),
-"shin_r": Vector3(-22, 0, 0),
-"torso": Vector3(-4, 14, 0)
+"hand_l": Vector3(0, 0, 0),
+"hand_r": Vector3(0, 0, 0),
+"head": Vector3(-10, 0, 3),
+"hips": Vector3(0, -25, 4),
+"leg_l": Vector3(16, 18, -6),
+"leg_r": Vector3(-14, 18, 6),
+"shin_l": Vector3(-28, 0, 0),
+"shin_r": Vector3(-30, 0, 0),
+"torso": Vector3(-10, 14, -4)
 }
-stance_drop = 0.04
+stance_drop = 0.07
 stance_fade = 8.0
 stance_arm_swing = 0.3
 stance_bob = 0.018
@@ -138,74 +139,75 @@ chamber_pose = {
 "torso": Vector3(-6, -5, 0)
 }
 jab_pose = {
-"arm_l": Vector3(45, 0, -10),
+"arm_l": Vector3(55, 0, -10),
 "arm_r": Vector3(88, 0, -8),
-"forearm_l": Vector3(120, 0, 0),
+"forearm_l": Vector3(125, 0, 0),
 "forearm_r": Vector3(5, 0, 0),
 "hand_r": Vector3(0, 0, 0),
-"head": Vector3(-5, -25, 0),
-"hips": Vector3(0, 25, 0),
-"torso": Vector3(-10, 15, 0)
+"head": Vector3(-10, -25, -6),
+"hips": Vector3(0, 28, 0),
+"torso": Vector3(-18, 18, 8)
 }
 heavy_pose = {
-"arm_l": Vector3(15, 0, -20),
-"arm_r": Vector3(92, 0, -12),
-"forearm_l": Vector3(135, 0, 0),
+"arm_l": Vector3(-35, 0, -25),
+"arm_r": Vector3(95, 0, -10),
+"forearm_l": Vector3(20, 0, 0),
 "forearm_r": Vector3(0, 0, 0),
 "hand_r": Vector3(0, 0, 0),
-"head": Vector3(-5, -45, 0),
-"hips": Vector3(0, 45, 0),
-"leg_l": Vector3(32, -20, 0),
-"leg_r": Vector3(-32, -20, 0),
-"shin_l": Vector3(-15, 0, 0),
-"torso": Vector3(-22, 30, 0)
+"head": Vector3(-12, -40, -8),
+"hips": Vector3(0, 50, 0),
+"leg_l": Vector3(45, -20, 0),
+"leg_r": Vector3(-45, -20, 0),
+"shin_l": Vector3(-40, 0, 0),
+"shin_r": Vector3(0, 0, 0),
+"torso": Vector3(-34, 34, 12)
 }
 heavy_chamber_pose = {
-"arm_l": Vector3(75, 0, -5),
+"arm_l": Vector3(85, 0, -5),
 "arm_r": Vector3(-35, 0, 35),
-"forearm_l": Vector3(45, 0, 0),
+"forearm_l": Vector3(60, 0, 0),
 "forearm_r": Vector3(140, 0, 0),
 "hand_l": Vector3(0, 0, 0),
-"head": Vector3(0, 35, 0),
+"head": Vector3(-12, 35, 0),
 "hips": Vector3(0, -50, 0),
-"leg_l": Vector3(18, 0, 0),
-"leg_r": Vector3(-12, 0, 0),
-"shin_l": Vector3(-20, 0, 0),
-"shin_r": Vector3(-38, 0, 0),
-"torso": Vector3(8, -25, 0)
+"leg_l": Vector3(22, 0, -8),
+"leg_r": Vector3(-16, 0, 8),
+"shin_l": Vector3(-45, 0, 0),
+"shin_r": Vector3(-50, 0, 0),
+"torso": Vector3(0, -28, 0)
 }
 punch_lead = {
-"arm": 0.0,
-"head": 1.0,
-"hips": 2.0,
-"torso": 1.0
+"arm": 1.5,
+"head": 2.5,
+"hips": 4.5,
+"torso": 3.5
 }
 follow_frames = 3
 heavy_follow_frames = 7
 jab_wind_share = 0.6
 heavy_wind_share = 0.4
 jab_wind_shift = Vector2(0.02, 0.01)
-heavy_wind_shift = Vector2(0.12, 0.05)
+heavy_wind_shift = Vector2(0.12, 0.09)
 wind_spring_freq = 9.0
 jab_streak = 1
 heavy_streak = 3
 smear_frames = 2
 smear_stretch = 1.4
-jab_body_shift = Vector2(0.07, 0.02)
-heavy_body_shift = Vector2(0.2, 0.07)
-barrage_period = 4
+jab_body_shift = Vector2(0.1, 0.03)
+heavy_body_shift = Vector2(0.26, 0.1)
+barrage_period = 3
 barrage_out_frames = 2
 barrage_pose = {
 "head": Vector3(0, 0, 0),
 "hips": Vector3(0, 0, 0),
 "leg_l": Vector3(25, 0, 0),
 "leg_r": Vector3(-20, 0, 0),
-"torso": Vector3(-14, 0, 0)
+"torso": Vector3(-20, 0, 0)
 }
 barrage_spread = Vector2(14, 12)
 barrage_jitter = 6.0
-afterimage_life = 12
-afterimage_max = 4
+afterimage_life = 16
+afterimage_max = 10
 afterimage_alpha = 0.55
 hit_pose = {
 "arm_l": Vector3(-25, 0, -6),
@@ -249,7 +251,7 @@ dash_pose = {
 "leg_r": Vector3(-30, 0, 0),
 "shin_l": Vector3(-75, 0, 0),
 "shin_r": Vector3(-70, 0, 0),
-"torso": Vector3(-28, 0, 0)
+"torso": Vector3(-24, 0, 0)
 }
 dash_back_pose = {
 "arm_l": Vector3(40, 0, -10),
@@ -297,28 +299,29 @@ air_fall_pose = {
 land_frames = 12
 land_dip = 0.09
 deflect_pose = {
-"arm_l": Vector3(78, 0, -48),
-"forearm_l": Vector3(35, 0, 0),
-"hand_l": Vector3(-25, 0, 0),
-"head": Vector3(-4, 10, 0),
-"torso": Vector3(-4, -18, 0)
+"arm_l": Vector3(100, 0, 20),
+"forearm_l": Vector3(25, 0, 0),
+"hand_l": Vector3(0, 0, 0),
+"head": Vector3(-4, 12, 0),
+"hips": Vector3(0, -6, 0),
+"torso": Vector3(-6, -14, 0)
 }
 deflect_frames = 16
 deflect_hold_frames = 5
 stagger_pose = {
-"arm_l": Vector3(150, 0, -35),
-"arm_r": Vector3(140, 0, 40),
-"forearm_l": Vector3(35, 0, 0),
-"forearm_r": Vector3(45, 0, 0),
-"hand_l": Vector3(-30, 0, 0),
-"hand_r": Vector3(-30, 0, 0),
-"head": Vector3(22, 0, 0),
-"hips": Vector3(6, 0, 0),
-"leg_l": Vector3(18, 0, 0),
-"leg_r": Vector3(-14, 0, 0),
-"shin_l": Vector3(-20, 0, 0),
-"shin_r": Vector3(-28, 0, 0),
-"torso": Vector3(20, 0, 6)
+"arm_l": Vector3(120, 0, -25),
+"arm_r": Vector3(105, 0, 30),
+"forearm_l": Vector3(70, 0, 0),
+"forearm_r": Vector3(82, 0, 0),
+"hand_l": Vector3(0, 0, 0),
+"hand_r": Vector3(0, 0, 0),
+"head": Vector3(18, 8, 0),
+"hips": Vector3(8, 0, 0),
+"leg_l": Vector3(15, 0, 0),
+"leg_r": Vector3(-20, 0, 0),
+"shin_l": Vector3(-15, 0, 0),
+"shin_r": Vector3(-25, 0, 0),
+"torso": Vector3(18, 10, 6)
 }
 stagger_hold_frames = 14
 stagger_push = Vector2(0.08, 0.03)
@@ -336,37 +339,41 @@ dash_jab_pose = {
 "torso": Vector3(-24, 22, 0)
 }
 knee_chamber_pose = {
-"arm_l": Vector3(60, 0, -20),
-"arm_r": Vector3(55, 0, 20),
-"forearm_l": Vector3(100, 0, 0),
-"forearm_r": Vector3(100, 0, 0),
-"leg_r": Vector3(-22, 0, 0),
-"shin_l": Vector3(-30, 0, 0),
-"shin_r": Vector3(-35, 0, 0),
-"torso": Vector3(6, 0, 0)
+"arm_l": Vector3(62, 0, -18),
+"arm_r": Vector3(58, 0, 18),
+"forearm_l": Vector3(95, 0, 0),
+"forearm_r": Vector3(95, 0, 0),
+"head": Vector3(-4, 0, 0),
+"leg_r": Vector3(-15, 0, 0),
+"shin_l": Vector3(-40, 0, 0),
+"shin_r": Vector3(-45, 0, 0),
+"torso": Vector3(-8, 0, 0)
 }
 knee_pose = {
-"arm_l": Vector3(-35, 0, -18),
-"arm_r": Vector3(-35, 0, 18),
-"foot_r": Vector3(-35, 0, 0),
-"forearm_l": Vector3(70, 0, 0),
-"forearm_r": Vector3(70, 0, 0),
-"head": Vector3(-10, 0, 0),
-"leg_l": Vector3(-12, 0, 0),
-"leg_r": Vector3(105, 0, 0),
-"shin_l": Vector3(-10, 0, 0),
-"shin_r": Vector3(-125, 0, 0),
-"torso": Vector3(-16, 0, 0)
+"arm_l": Vector3(-25, 0, -14),
+"arm_r": Vector3(-30, 0, 14),
+"foot_r": Vector3(-40, 0, 0),
+"forearm_l": Vector3(85, 0, 0),
+"forearm_r": Vector3(85, 0, 0),
+"head": Vector3(-12, 0, 0),
+"hips": Vector3(-10, 0, 0),
+"leg_l": Vector3(-8, 0, 0),
+"leg_r": Vector3(110, 0, 0),
+"shin_l": Vector3(-8, 0, 0),
+"shin_r": Vector3(-130, 0, 0),
+"torso": Vector3(4, 0, 0)
 }
 knee_hop = 0.1
+knee_dip = 0.05
 clash_pose = {
-"foot_r": Vector3(8, 0, 0),
-"head": Vector3(-8, 0, 0),
-"leg_l": Vector3(28, 0, 0),
-"leg_r": Vector3(-28, 0, 0),
-"shin_l": Vector3(-30, 0, 0),
-"shin_r": Vector3(-6, 0, 0),
-"torso": Vector3(-12, 0, 0)
+"foot_r": Vector3(15, 0, 0),
+"head": Vector3(10, 0, 0),
+"leg_l": Vector3(40, 0, -6),
+"leg_r": Vector3(-40, 0, 6),
+"shin_l": Vector3(-45, 0, 0),
+"shin_r": Vector3(-4, 0, 0),
+"torso": Vector3(-24, 0, 0)
 }
-clash_drop = 0.05
-clash_lean_in = 0.03
+clash_drop = 0.09
+clash_lean_in = 0.06
+clash_spread = Vector2(4, 3)

@@ -38,6 +38,7 @@ func _init() -> void:
 	test_hit_shows_during_hitstop()
 	test_barrage_punches_spread()
 	test_fists_close_to_fight()
+	test_hit_squashes_torso()
 	test_looks_at_target()
 	test_fight_stance_is_side_on()
 	test_strafe_leans_into_step()
@@ -212,7 +213,10 @@ func test_punch_snaps() -> void:
 	a.play_punch("l", false)
 	for i: int in a.tuning.jab_startup:
 		a.step(FRAME)
-	check(_rot(a, "arm_l").distance_to(a.target_rotation("arm_l")) < 0.01, "the extended arm is snapped, not smoothed")
+	# The strike whips out on a fast spring: on the active frame the arm has reached its
+	# pose (within a few degrees), not lagging like the slow body follow.
+	var gap: float = _rot(a, "arm_l").distance_to(a.target_rotation("arm_l"))
+	check(gap < 8.0, "the extended arm is out on the active frame (%.1f deg off)" % gap)
 
 
 func test_punch_ignored_while_busy() -> void:
@@ -252,7 +256,7 @@ func test_barrage_alternates_and_leaves_afterimages() -> void:
 		r_out = r_out or _rot(a, "arm_r").x > 70.0
 		most_images = maxi(most_images, a.afterimages.size())
 	check(l_out and r_out, "both arms punch within half a second")
-	check(most_images >= 2 and most_images <= 4, "2 to 4 afterimages (%d)" % most_images)
+	check(most_images >= 4 and most_images <= a.tuning.afterimage_max, "a fan of afterimages, capped by the tuning (%d)" % most_images)
 	var fading: bool = true
 	for i: int in range(1, a.afterimages.size()):
 		fading = fading and a.afterimage_alpha(i) <= a.afterimage_alpha(i - 1)
@@ -324,6 +328,10 @@ func test_fists_close_to_fight() -> void:
 		var hand: Node3D = a.rig["hand_" + side]
 		return (hand.get_node("Fist") as Node3D).visible and not (hand.get_node("Mesh") as Node3D).visible
 	a.step(FRAME)
+	check(closed.call("l") and closed.call("r"), "by default the hands stay fists, even standing")
+	a.tuning = a.tuning.duplicate()
+	a.tuning.open_hands_idle = true
+	a.step(FRAME)
 	check(not closed.call("l") and not closed.call("r"), "hands are open standing")
 	a.set_guard(true)
 	a.step(FRAME)
@@ -339,6 +347,25 @@ func test_fists_close_to_fight() -> void:
 	a.start_barrage()
 	a.step(FRAME)
 	check(closed.call("l") and closed.call("r"), "a barrage closes both fists")
+	a.stop_barrage()
+	_run(a, 1.0)
+	a.hit_by(true, false)
+	a.step(FRAME)
+	check(closed.call("l") and closed.call("r"), "a hit reaction keeps fists")
+
+
+func test_hit_squashes_torso() -> void:
+	var a := _make()
+	var mesh := Node3D.new()
+	mesh.name = "Mesh"
+	mesh.position = Vector3(0, 0.3, 0.05)
+	(a.rig["torso"] as Node3D).add_child(mesh)
+	a.hit_by(true, true)
+	a.step(FRAME)
+	check(mesh.scale.z < 0.9 and mesh.scale.x > 1.0, "a hit flattens the torso along the blow (z %.2f, x %.2f)" % [mesh.scale.z, mesh.scale.x])
+	check(mesh.position.is_equal_approx(Vector3(0, 0.3, 0.05) * mesh.scale), "the squash keeps the torso joint in place")
+	_run(a, 1.0)
+	check(is_equal_approx(mesh.scale.z, 1.0) and mesh.position.is_equal_approx(Vector3(0, 0.3, 0.05)), "the torso is back to rest after the hit")
 
 
 func test_looks_at_target() -> void:
