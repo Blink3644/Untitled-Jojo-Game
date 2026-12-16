@@ -143,6 +143,10 @@ if (Test-Path -LiteralPath $out) {
 }
 New-Item -ItemType Directory -Force -Path $out | Out-Null
 
+# The changelog sorts notes into releases by the playtest-* tags, so get every tag first.
+if ($Release) { & git -C $Root fetch --quiet --tags origin }
+$releaseNotes = Join-Path $buildDir "release_notes.md"
+
 Write-Host "== Importing project"
 Invoke-Godot @("--headless", "--path", $Root, "--import")
 Write-Host "== Running tests"
@@ -150,6 +154,12 @@ Invoke-Godot @("--headless", "--path", $Root, "--script", "res://tests/run_tests
 Write-Host "== Exporting Windows build"
 Invoke-Godot @("--headless", "--path", $Root, "--export-release", "Windows Desktop", (Join-Path $out "StandGame.exe"))
 if (-not (Test-Path -LiteralPath (Join-Path $out "StandGame.exe"))) { throw "Export failed: no StandGame.exe" }
+
+Write-Host "== Writing the What's new changelog"
+$changelogArgs = @("--headless", "--path", $Root, "--script", "res://tools/make_changelog.gd", "--",
+	"--out=$(Join-Path $out 'changelog.json')", "--notes=$releaseNotes")
+if ($Release) { $changelogArgs += "--version=playtest-$commit" }
+Invoke-Godot $changelogArgs
 
 if (-not $NoPack -and $Pack) {
 	if (-not (Test-Path -LiteralPath $Pack)) { throw "Character pack not found: $Pack" }
@@ -184,11 +194,13 @@ if ($Release) {
 		throw "Commit your changes before publishing a release (this build is '$commit')."
 	}
 	$tag = "playtest-$commit"
+	# Release text: this update's What's new notes, then how to install.
+	Add-Content -LiteralPath $releaseNotes -Value "`n`nDownload the zip, right-click > Extract All, run StandGame.exe. See HOW TO PLAY.txt inside."
 	Write-Host "== Publishing GitHub prerelease $tag"
 	# The release tag is created on GitHub at this commit, so the commit must already be pushed.
 	& git -C $Root fetch --quiet origin
 	$onRemote = & git -C $Root branch -r --contains HEAD
 	if (-not $onRemote) { throw "Push this commit to GitHub first (git push), then run -Release again." }
-	& gh release create $tag $zipPath --repo Blink3644/untitled-jojo-game --target (git -C $Root rev-parse HEAD) --prerelease --title "Playtest $commit" --notes "Download the zip, right-click > Extract All, run StandGame.exe. See HOW TO PLAY.txt inside."
+	& gh release create $tag $zipPath --repo Blink3644/untitled-jojo-game --target (git -C $Root rev-parse HEAD) --prerelease --title "Playtest $commit" --notes-file $releaseNotes
 	if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
 }

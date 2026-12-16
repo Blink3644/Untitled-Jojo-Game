@@ -30,6 +30,9 @@ var _main_page: Control
 ## The Dummy page (training dummy settings); swaps in for the main buttons.
 var dummy_page: DummyPanel
 var _report: ReportPanel
+## "Update 8 · What's new" under the note; null when the build has no changelog.
+var _whats_new: Button
+var _changelog: Array[Dictionary] = []
 var _ids: PackedStringArray = PackedStringArray()
 var _index: int = 0
 var _tween: Tween
@@ -51,6 +54,9 @@ func _ready() -> void:
 	_feedback.focus_neighbor_top = _dummy.get_path()
 	_feedback.focus_neighbor_bottom = _leave.get_path()
 	_leave.focus_neighbor_top = _feedback.get_path()
+	if _whats_new != null:
+		_leave.focus_neighbor_bottom = _whats_new.get_path()
+		_whats_new.focus_neighbor_top = _leave.get_path()
 
 
 func _exit_tree() -> void:
@@ -115,6 +121,15 @@ func _build() -> void:
 	note.modulate = Color(1, 1, 1, 0.7)
 	_main_page.add_child(note)
 
+	_changelog = Changelog.load_entries()
+	if not _changelog.is_empty():
+		var link := WhatsNewPanel.Link.new(WhatsNewPanel.current_title(_changelog))
+		link.tooltip_text = Changelog.build_version()
+		link.position = Vector2(64, 672)
+		link.pressed.connect(open_whats_new)
+		_main_page.add_child(link)
+		_whats_new = link
+
 
 	_report = ReportPanel.new("FEEDBACK", "Bug, idea, or something that feels off?",
 		"What happened? What were you doing?", "SEND", "CANCEL")
@@ -174,6 +189,12 @@ func close_dummy() -> void:
 	dummy_page.visible = false
 	_main_page.visible = true
 	_dummy.grab_focus()
+
+
+func open_whats_new() -> void:
+	if _changelog.is_empty():
+		return
+	add_child(WhatsNewPanel.Overlay.new(_changelog, "You're on %s." % WhatsNewPanel.current_title(_changelog), _whats_new))
 
 
 func open_feedback() -> void:
@@ -239,6 +260,9 @@ func close() -> void:
 	_report.visible = false
 	dummy_page.visible = false
 	_main_page.visible = true
+	for child: Node in get_children():
+		if child is WhatsNewPanel.Overlay:
+			child.queue_free()
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 

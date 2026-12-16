@@ -73,6 +73,7 @@ All design decisions: `docs/game-design.md`, organized by milestone. Before star
 - After changes, run the project headless (`godot --headless`) to catch script errors, and run tests in `tests/`
 - Commit after each working step with a clear message
 - End each session by updating `docs/progress.md`: what works, what's next, known bugs
+- Every PR a player could notice adds a note file in `changes/` (one plain sentence per line, `New:` / `Changed:` / `Fixed:`; see `changes/README.md`). Releases turn these into the in-game "What's new" card
 
 ## Output Preferences
 - Short summaries: what changed, how to test it, what to try in-game
