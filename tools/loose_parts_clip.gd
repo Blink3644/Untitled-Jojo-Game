@@ -29,7 +29,6 @@ var yaw: float = -PI * 0.5
 var cam_x: float = 0.0
 var done: Dictionary = {}
 var lunge_left: float = 0.0
-var freeze_left: float = 0.0
 
 # [start, end, beat] in game seconds.
 const BEATS: Array = [
@@ -175,7 +174,6 @@ func _process(real_delta: float) -> bool:
 		lunge_left -= step
 		if lunge_left <= 0.0:
 			anim.freeze(0.12)
-			freeze_left = 0.12
 	if beat == "turn":
 		yaw = lerp_angle(yaw, PI * 0.5, 1.0 - exp(-16.0 * delta))
 	pivot.rotation.y = yaw
@@ -192,15 +190,6 @@ func _process(real_delta: float) -> bool:
 		else:
 			anim.set_airborne(true, vy)
 	pivot.position.y = y
-
-	# Hitstop freezes the cloth with the body.
-	var lp2: LooseParts = model.get_loose()
-	if freeze_left > 0.0:
-		freeze_left -= delta
-		if lp2 != null:
-			lp2.time_scale = 0.0
-	elif lp2 != null:
-		lp2.time_scale = 1.0
 
 	var moved: Vector3 = pivot.position - last
 	moved.y = 0.0

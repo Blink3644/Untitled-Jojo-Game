@@ -41,7 +41,10 @@ const DEFAULTS: Dictionary = {
 const LEG_RADIUS: float = 0.085
 
 ## Clocks run this much slower or faster (slow time); 0 freezes the cloth (hitstop).
+## With a RigAnimator driving the same body (found beside the model, or set here), the
+## cloth also follows its slow time and freezes in its hitstop.
 var time_scale: float = 1.0
+var animator: RigAnimator = null
 ## Off: every piece sits at its rest pose (for before/after comparisons).
 var enabled: bool = true
 
@@ -160,7 +163,7 @@ func _process(delta: float) -> void:
 			(p["node"] as Node3D).basis = Basis.IDENTITY
 			p["fresh"] = true
 		return
-	_acc += delta * maxf(time_scale, 0.0)
+	_acc += delta * maxf(time_scale, 0.0) * _animator_rate()
 	var steps: int = int(_acc / STEP)
 	_acc -= steps * STEP
 	if steps > MAX_STEPS:
@@ -181,6 +184,29 @@ func _process(delta: float) -> void:
 	_prev_xf = now
 	for p: Dictionary in _pieces:
 		_pose(p, now[p["parent"]])
+
+
+## The body's own clock: 0 while its animator holds a hitstop, else its slow-time rate.
+func _animator_rate() -> float:
+	if animator == null or not is_instance_valid(animator):
+		animator = _find_animator()
+		if animator == null:
+			return 1.0
+	# Hitstop: RigAnimator.freeze() counts _freeze_left down; read, never written.
+	if float(animator.get(&"_freeze_left")) > 0.0:
+		return 0.0
+	return maxf(float(animator.get(&"time_scale")), 0.0)
+
+
+## A RigAnimator on the model or beside it (Player keeps it next to its Body).
+func _find_animator() -> RigAnimator:
+	for where: Node in [_model, _model.get_parent()]:
+		if where == null:
+			continue
+		for n: Node in where.get_children():
+			if n is RigAnimator:
+				return n as RigAnimator
+	return null
 
 
 # --- Building ----------------------------------------------------------------------
@@ -422,9 +448,11 @@ func _target(p: Dictionary, xf: Transform3D) -> Vector3:
 	var dir: Vector3 = xf.basis * (p["rest_dir"] as Vector3)
 	var g: float = float(p["params"]["gravity"])
 	if g > 0.0:
-		var len: float = dir.length()
-		var down: Vector3 = Vector3.DOWN * len
-		dir = dir.slerp(down, clampf(g, 0.0, 1.0) * 0.5) if dir.dot(down) > 0.0 else dir
+		# Turn part of the way toward straight down, for pieces that hang downward.
+		var axis: Vector3 = dir.cross(Vector3.DOWN)
+		if dir.dot(Vector3.DOWN) > 0.0 and axis.length() > 0.0001:
+			var ang: float = dir.angle_to(Vector3.DOWN) * clampf(g, 0.0, 1.0) * 0.5
+			dir = dir.rotated(axis.normalized(), ang)
 	return hinge_w + dir
 
 
