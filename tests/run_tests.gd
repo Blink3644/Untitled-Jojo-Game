@@ -658,6 +658,34 @@ func _test_perfect_block() -> void:
 	_check(attacker.action == FighterState.Action.STAGGERED and attacker.is_stunned(), "a perfectly blocked attacker staggers")
 	_check(_run(attacker, press, Combat.parry_stagger_frames - 1) == 0 and attacker.action == FighterState.Action.STAGGERED, "and can't act during the stagger")
 	_check(Combat.parry_stagger_frames > jab.startup + 2, "the stagger is long enough to punish with a jab")
+	# A perfect dash ends the attacker's move, even a barrage, and leaves time to punish.
+	attacker = FighterState.new()
+	var rush := _buttons()
+	rush.barrage = true
+	_run(attacker, rush, Combat.barrage.startup + 2)
+	_check(attacker.is_barrage(), "(a barrage is going)")
+	var dodger := FighterState.new()
+	var side_dash := _buttons()
+	side_dash.dash = true
+	side_dash.move_dir = Vector3.RIGHT
+	FighterSim.step(dodger, side_dash, Combat)
+	_run(dodger, _buttons(), Combat.dash_iframe_start)
+	_check(FighterSim.apply_hit(dodger, Combat.barrage, true, Combat)["result"] == FighterSim.HitResult.PERFECT_DODGE, "dashing into a barrage dodges it perfectly")
+	FighterSim.apply_dodged(attacker, Combat)
+	_check(attacker.action == FighterState.Action.STAGGERED and attacker.barrage_cd > 0, "a perfect dash ends the attacker's barrage")
+	_check(_run(attacker, rush, Combat.perfect_dodge_stagger_frames - 1) == 0 and attacker.action == FighterState.Action.STAGGERED, "and the attacker can't act or barrage again during the stagger")
+	# The dodger's punish: dash attack as soon as allowed, from the latest perfect frame.
+	var latest: int = Combat.perfect_dash_frames - 1
+	var dash_jab_lands: int = (Combat.dash_attack_from - latest) + Combat.dash_jab.startup
+	var dash_heavy_lands: int = (Combat.dash_attack_from - latest) + Combat.dash_heavy.startup
+	_check(dash_jab_lands < Combat.perfect_dodge_stagger_frames and dash_heavy_lands < Combat.perfect_dodge_stagger_frames,
+		"a dash jab or dash knee lands before the stagger ends")
+	# And reaches: a sideways dash from barrage range, then the dash jab's lunge.
+	var start_gap: float = Combat.barrage.reach + Combat.barrage.radius
+	var slid: float = Combat.dash_speed * mini(Combat.dash_attack_from, Combat.dash_move_frames) / FighterSim.TICK_RATE
+	var gap: float = sqrt(start_gap * start_gap + slid * slid)
+	var dj: MoveData = Combat.dash_jab
+	_check(gap <= dj.lunge + dj.reach + dj.radius + Combat.body_radius, "a dash jab reaches after a sideways perfect dash (%.2f m)" % gap)
 
 
 func _test_slow_time() -> void:

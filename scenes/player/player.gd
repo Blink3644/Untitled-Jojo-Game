@@ -116,6 +116,7 @@ var _anim_action: FighterState.Action = A.NONE
 var _bot_answered: int = -1
 var _bot_answers: int = 0
 var _bot_guard_ticks: int = 0
+var _bot_dash_out: bool = false
 
 # Owning client: impacts shown before the host confirmed them (see _predict_impact),
 # swing key -> time shown.
@@ -396,7 +397,7 @@ func _bot_input(f: NetCodec.InputFrame) -> void:
 			_heavy_buffer = movement.input_buffer_time
 	if t % 150 == 0:
 		_jump_buffer = movement.input_buffer_time
-	_bot_react(f, Vector2(to.x, to.z).length(), cycle)
+	_bot_react(f, Vector2(to.x, to.z).length(), cycle, Vector2(-toward.y, toward.x))
 
 
 ## --bot-focus=grab: a staged grab demo. The host walks in and grabs every 3 s; the
@@ -440,8 +441,10 @@ func _bot_grab_demo(f: NetCodec.InputFrame) -> void:
 
 ## --bot: answers what the opponent does, so bot runs show the timing mechanics. Meets a
 ## barrage with its own (a clash) and mashes in it; takes turns answering an attack about
-## to land with a perfect guard, a last-moment dash, or nothing.
-func _bot_react(f: NetCodec.InputFrame, distance: float, cycle: int) -> void:
+## to land with a perfect guard, a last-moment dash, or nothing. Every other barrage is
+## dashed through instead, and a perfect dash is punished with a dash attack.
+## `side`: the stick direction that dashes sideways around the opponent.
+func _bot_react(f: NetCodec.InputFrame, distance: float, cycle: int, side: Vector2) -> void:
 	var their: FighterState = lock_target.display_fight
 	# Breaks every other grab it's caught in.
 	if fight.action == A.GRABBED and fight.frame == 6 and cycle % 2 == 0:
@@ -452,7 +455,22 @@ func _bot_react(f: NetCodec.InputFrame, distance: float, cycle: int) -> void:
 		var every: int = 6 if (peer_id == 1) == ((_seq / 600) % 2 == 0) else 8
 		f.barrage = _seq % every < every / 2
 		return
-	if their.is_barrage() and distance < combat.clash_distance + 0.3 and fight.barrage_cd == 0:
+	# Our perfect dash ended their move: punish with a dash attack.
+	if their.action == A.STAGGERED and (fight.action == A.DASH or fight.dash_grace > 0):
+		_light_buffer = movement.input_buffer_time
+	if their.is_barrage() and their.serial != _bot_answered and distance < combat.clash_distance + 0.3:
+		# Every other barrage gets a sideways perfect dash (just before its first hit)
+		# instead of a clash.
+		var bm: MoveData = FighterSim.move_of(their, combat)
+		if _bot_answers % 2 == 0 or bm.startup - their.frame <= 4:
+			_bot_answered = their.serial
+			_bot_dash_out = _bot_answers % 2 == 1
+			_bot_answers += 1
+		if _bot_dash_out and _bot_answered == their.serial:
+			_dash_buffer = movement.input_buffer_time
+			f.move = side
+			return
+	if their.is_barrage() and not _bot_dash_out and distance < combat.clash_distance + 0.3 and fight.barrage_cd == 0:
 		f.barrage = true
 		f.guard = false
 		f.breathe = false
@@ -465,7 +483,7 @@ func _bot_react(f: NetCodec.InputFrame, distance: float, cycle: int) -> void:
 				_bot_guard_ticks = 24
 			1:
 				_dash_buffer = movement.input_buffer_time
-				f.move = Vector2(1.0, 0.0)
+				f.move = side
 		_bot_answers += 1
 	if _bot_guard_ticks > 0:
 		_bot_guard_ticks -= 1
@@ -935,9 +953,9 @@ func _start_animation(s: FighterState) -> void:
 			if not _anim_call(&"set_clash", [true]):
 				_animator.start_barrage()
 		A.STAGGERED:
-			# Perfectly blocked: reels back, open.
+			# Perfectly blocked or dashed through: reels, open.
 			_animator.cancel_moves()
-			if not _anim_call(&"stagger", [combat.parry_stagger_frames]):
+			if not _anim_call(&"stagger", [s.stun if s.stun > 0 else combat.parry_stagger_frames]):
 				_animator.hit_by(true, true)
 		A.DASH:
 			_animator.dash(combat.dash_move_frames)

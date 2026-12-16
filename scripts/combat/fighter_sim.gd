@@ -349,7 +349,8 @@ enum HitResult { IGNORED, HIT, BLOCKED, GUARD_BROKEN, KO, DODGED, PERFECT_BLOCK,
 
 ## The host's ruling on a hit. `from_front`: the attacker is inside the target's guard
 ## angle. Sets the target's action, stun, stamina and hp; returns what happened and the damage.
-## On PERFECT_BLOCK the host also staggers the attacker (apply_parried) and, on PERFECT_BLOCK
+## On PERFECT_BLOCK the host also staggers the attacker (apply_parried), on PERFECT_DODGE
+## it ends the attacker's move (apply_dodged), and on PERFECT_BLOCK
 ## and PERFECT_DODGE, starts slow time for everyone (start_slow).
 static func apply_hit(target: FighterState, m: MoveData, from_front: bool, t: CombatTuning) -> Dictionary:
 	if target.action == A.KO:
@@ -400,12 +401,22 @@ static func is_perfect_guard(s: FighterState) -> bool:
 
 ## Host: the attacker's swing was perfectly blocked. It reels, open to a punish.
 static func apply_parried(attacker: FighterState, t: CombatTuning) -> void:
+	_stagger(attacker, t, t.parry_stagger_frames)
+
+
+## Host: the attacker's swing was perfectly dashed through. The move ends (a barrage
+## stops too) and it's left open while the dodger comes back to punish.
+static func apply_dodged(attacker: FighterState, t: CombatTuning) -> void:
+	_stagger(attacker, t, t.perfect_dodge_stagger_frames)
+
+
+static func _stagger(attacker: FighterState, t: CombatTuning, frames: int) -> void:
 	if attacker.action == A.KO:
 		return
 	if attacker.is_barrage():
 		attacker.barrage_cd = t.barrage_cooldown
 	_set_action(attacker, A.STAGGERED, true)
-	attacker.stun = t.parry_stagger_frames
+	attacker.stun = frames
 
 
 ## Host: slow time starts (or restarts) for this fighter in `delay` physics ticks (0: now).
