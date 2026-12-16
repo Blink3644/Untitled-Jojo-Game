@@ -11,3 +11,5 @@ build/
 character_pack/
 # Crash report webhook URL (copied next to the exe by the build script)
 crash_report.cfg
+# Network fingerprint baked by the build scripts (tools/write_net_fingerprint.gd)
+net_fingerprint.txt

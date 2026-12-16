@@ -59,6 +59,7 @@ var _jump_buffer: float = 0.0
 var _light_buffer: float = 0.0
 var _heavy_buffer: float = 0.0
 var _dash_buffer: float = 0.0
+var _grab_buffer: float = 0.0
 ## Where the local player last chose to face (kept while the stick is idle).
 var _input_face: float = 0.0
 
@@ -66,6 +67,13 @@ var _input_face: float = 0.0
 var _seq: int = 0
 var _pending: Array[NetCodec.InputFrame] = []
 var _visual_offset: Vector3 = Vector3.ZERO
+## Drawing only: how far the body is moved to hang from a thrower's hand, and how much.
+var _pin_offset: Vector3 = Vector3.ZERO
+var _pin_w: float = 0.0
+## --bot-focus=grab: the last opponent grab seen, and how many so far.
+var _demo_serial: int = -1
+var _demo_count: int = 0
+var _demo_broke: int = -1
 ## Hitstop hold: where the body is drawn, for how long, and whether it shakes.
 var _hold_at: Vector3 = Vector3.ZERO
 var _hold_left: float = 0.0
@@ -188,6 +196,7 @@ func _process(delta: float) -> void:
 	_visual.position = _visual_offset + Vector3.UP * _ko_hop(delta)
 	_turn_body(delta)
 	_animate(delta)
+	_pin_to_thrower(delta)
 	if is_local() and not multiplayer.is_server():
 		_update_stats(delta)
 
@@ -202,6 +211,7 @@ func _simulate(f: NetCodec.InputFrame) -> FighterSim.StepResult:
 	b.light = f.light
 	b.heavy = f.heavy
 	b.dash = f.dash
+	b.grab = f.grab
 	b.barrage = f.barrage
 	b.guard = f.guard
 	b.breathe = f.breathe
@@ -304,15 +314,19 @@ func _gather_input(delta: float) -> NetCodec.InputFrame:
 			_heavy_buffer = combat.attack_buffer_time
 		if Input.is_action_just_pressed(&"dash"):
 			_dash_buffer = combat.attack_buffer_time
+		if Input.is_action_just_pressed(&"grab"):
+			_grab_buffer = combat.attack_buffer_time
 	f.yaw = _camera_rig.yaw if _camera_rig != null else 0.0
 	f.jump = _jump_buffer > 0.0
 	f.light = _light_buffer > 0.0
 	f.heavy = _heavy_buffer > 0.0
 	f.dash = _dash_buffer > 0.0
+	f.grab = _grab_buffer > 0.0
 	_jump_buffer = maxf(0.0, _jump_buffer - delta)
 	_light_buffer = maxf(0.0, _light_buffer - delta)
 	_heavy_buffer = maxf(0.0, _heavy_buffer - delta)
 	_dash_buffer = maxf(0.0, _dash_buffer - delta)
+	_grab_buffer = maxf(0.0, _grab_buffer - delta)
 	# Face the lock-on target, else the way we move, else keep the last facing.
 	if lock_target != null and not is_instance_valid(lock_target):
 		lock_target = null
@@ -333,6 +347,9 @@ func _gather_input(delta: float) -> NetCodec.InputFrame:
 func _bot_input(f: NetCodec.InputFrame) -> void:
 	if not is_instance_valid(lock_target) or lock_target.is_queued_for_deletion():
 		lock_target = _find_opponent()
+	if Lobby.bot_focus == "grab" and lock_target != null:
+		_bot_grab_demo(f)
+		return
 	var t: int = _seq
 	if lock_target == null:
 		f.move = Vector2(sin(t / 48.0), cos(t / 48.0))
@@ -349,10 +366,15 @@ func _bot_input(f: NetCodec.InputFrame) -> void:
 		f.move = Vector2(-toward.y, toward.x) * (0.3 if (t / 120) % 2 == 0 else -0.3)
 	var beat: int = (t + peer_id * 37) % 240
 	var cycle: int = (t + peer_id * 37) / 240
+	# Odd cycles step in close before beat 60's grab.
+	if beat >= 40 and beat < 60 and cycle % 2 == 1:
+		f.move = toward
 	if beat == 10 or beat == 22 or beat == 34:
 		_light_buffer = movement.input_buffer_time
 	elif beat == 80:
 		_heavy_buffer = movement.input_buffer_time
+	elif beat == 60 and cycle % 2 == 1 and Vector2(to.x, to.z).length() < 1.3:
+		_grab_buffer = movement.input_buffer_time
 	elif beat == 200:
 		_dash_buffer = movement.input_buffer_time
 	elif beat == 204:
@@ -363,11 +385,12 @@ func _bot_input(f: NetCodec.InputFrame) -> void:
 			_heavy_buffer = movement.input_buffer_time
 	f.guard = beat >= 120 and beat < 150
 	f.barrage = beat >= 160 and beat < 190 and cycle % 2 == 1
-	# Every other cycle: breathe instead of barraging, then spend the Hamon.
-	f.breathe = beat >= 150 and beat < 238 and cycle % 2 == 0
+	# Every other cycle: breathe instead of barraging, let go (the meter banks), then
+	# step in and spend it with a plain jab or heavy.
+	f.breathe = beat >= 150 and beat < 215 and cycle % 2 == 0
 	if f.breathe and beat < 190:
 		f.move = -toward  # back off to breathe, then step in to spend it
-	if f.breathe and beat == 236:
+	if beat == 236 and cycle % 2 == 0:
 		if (cycle / 2) % 2 == 0:
 			_light_buffer = movement.input_buffer_time
 		else:
@@ -377,6 +400,45 @@ func _bot_input(f: NetCodec.InputFrame) -> void:
 	_bot_react(f, Vector2(to.x, to.z).length(), Vector2(-toward.y, toward.x))
 
 
+## --bot-focus=grab: a staged grab demo. The host walks in and grabs every 3 s; the
+## client blocks, and in turn lets the grab land, breaks it, or jabs into its startup.
+func _bot_grab_demo(f: NetCodec.InputFrame) -> void:
+	var to: Vector3 = lock_target.global_position - global_position
+	var cam_yaw: float = _camera_rig.yaw if _camera_rig != null else 0.0
+	var local: Vector3 = Basis(Vector3.UP, -cam_yaw) * Vector3(to.x, 0.0, to.z)
+	var dist: float = Vector2(to.x, to.z).length()
+	var beat: int = _seq % 180
+	if peer_id == 1:
+		if fight.action == A.GRAB and fight.serial != _demo_serial:
+			_demo_serial = fight.serial
+			_demo_count += 1
+		# Every third grab is thrown from too far: a whiff, punished.
+		var stop_at: float = 1.8 if _demo_count % 3 == 2 else 1.05
+		if dist > stop_at and beat < 120:
+			f.move = Vector2(local.x, local.z).normalized() * 0.6
+		if beat == 120:
+			_grab_buffer = movement.input_buffer_time
+		return
+	var their: FighterState = lock_target.display_fight
+	if their.action == A.GRAB and their.serial != _demo_serial:
+		_demo_serial = their.serial
+		_demo_count += 1
+	f.guard = fight.action != A.GRABBED
+	match _demo_count % 3:
+		1:
+			if fight.action == A.GRABBED and fight.frame >= 2 and fight.serial != _demo_broke:
+				_demo_broke = fight.serial
+				_grab_buffer = movement.input_buffer_time
+		2:
+			# The grab whiffs from too far: step in and jab its recovery.
+			if their.action == A.GRAB:
+				f.guard = false
+				f.move = Vector2(local.x, local.z).normalized()
+			if their.action == A.GRAB and their.serial != _demo_broke:
+				_demo_broke = their.serial
+				_light_buffer = movement.input_buffer_time
+
+
 ## --bot: answers what the opponent does, so bot runs show the timing mechanics. Meets a
 ## barrage with its own (a clash) and mashes in it; takes turns answering an attack about
 ## to land with a perfect guard, a last-moment dash, or nothing. Every other barrage is
@@ -384,6 +446,9 @@ func _bot_input(f: NetCodec.InputFrame) -> void:
 ## `side`: the stick direction that dashes sideways around the opponent.
 func _bot_react(f: NetCodec.InputFrame, distance: float, side: Vector2) -> void:
 	var their: FighterState = lock_target.display_fight
+	# Breaks every other grab it's caught in.
+	if fight.action == A.GRABBED and fight.frame == 6 and cycle % 2 == 0:
+		_grab_buffer = movement.input_buffer_time
 	if fight.action == A.CLASH:
 		f.guard = false
 		# Mashing speeds alternate between clashes, so either side can win.
@@ -436,6 +501,8 @@ func _use_buffers(r: FighterSim.StepResult) -> void:
 		_heavy_buffer = 0.0
 	if r.used_dash:
 		_dash_buffer = 0.0
+	if r.used_grab:
+		_grab_buffer = 0.0
 
 
 # --- Lock-on ---------------------------------------------------------------------
@@ -508,10 +575,13 @@ func _process_client_input(f: NetCodec.InputFrame) -> void:
 
 
 func _server_after_step(r: FighterSim.StepResult) -> void:
-	if r.hit_move == null:
-		return
 	var arena := _arena()
-	if arena != null:
+	if arena == null:
+		return
+	if r.broke_free:
+		arena.break_throw(self)
+	arena.check_hold(self)
+	if r.hit_move != null:
 		arena.resolve_hit(self, r.hit_move)
 
 
@@ -531,12 +601,31 @@ func apply_knockback(from: Vector3, m: MoveData, blocked: bool) -> void:
 	var away := Vector3(global_position.x - from.x, 0.0, global_position.z - from.z)
 	if away.length_squared() < 0.0001:
 		away = Basis(Vector3.UP, _facing_yaw) * Vector3.BACK
-	var push: Vector3 = away.normalized() * m.knockback * (combat.block_knockback_scale if blocked else 1.0)
+	var push: Vector3 = FighterSim.knockback_push(away, m, blocked, combat)
 	velocity.x = push.x
 	velocity.z = push.z
 	if not blocked and m.knockback_up > 0.0:
 		velocity.y = m.knockback_up
 		_grounded = false
+
+
+## Host: turn to face `point` (a caught fighter faces its thrower). Sent with the state.
+func face_toward(point: Vector3) -> void:
+	var to := Vector3(point.x - global_position.x, 0.0, point.z - global_position.z)
+	if to.length_squared() > 0.0001:
+		_facing_yaw = atan2(-to.x, -to.z)
+
+
+## Host: slide toward `point`, stopping `distance` metres from it (knockback friction
+## brings the slide to rest there). Used to pull a caught fighter into the hold.
+func pull_toward(point: Vector3, distance: float) -> void:
+	var to := Vector3(point.x - global_position.x, 0.0, point.z - global_position.z)
+	var gap: float = to.length() - distance
+	if gap <= 0.0:
+		return
+	var speed: float = sqrt(2.0 * combat.knockback_friction * gap)
+	velocity.x = to.normalized().x * speed
+	velocity.z = to.normalized().z * speed
 
 
 ## Every peer, when a new round starts: point the camera back down the arena.
@@ -746,6 +835,8 @@ func _animate(delta: float) -> void:
 	if _anim_action == A.CLASH and s.action != A.CLASH:
 		_anim_call(&"set_clash", [false])
 	_anim_action = s.action
+	if s.action == A.GRAB or s.action == A.THROWING or s.action == A.GRABBED:
+		_anim_call(&"sync_track", [float(s.frame)])
 	# Slow time slows the drawn body with the fight (both fighters at once).
 	if &"time_scale" in _animator:
 		_animator.set(&"time_scale", FighterSim.time_rate(s, combat))
@@ -764,6 +855,38 @@ func _animate(delta: float) -> void:
 	# A knockout lays the body down on its back.
 	var lie: float = PI * 0.5 if s.action == A.KO else 0.0
 	_visual.rotation.x = lerpf(_visual.rotation.x, lie, 1.0 - exp(-8.0 * delta))
+
+
+## Caught in a grab, the drawn body hangs from the thrower's grabbing hand: it is moved
+## (drawing only, every peer alike) so its collar sits in that hand, which makes the grip
+## land wherever the two stand. Eases in over the catch and back out after.
+func _pin_to_thrower(delta: float) -> void:
+	var thrower: Player = null
+	if display_fight.action == A.GRABBED:
+		var best: float = INF
+		for sibling: Node in get_parent().get_children():
+			var p := sibling as Player
+			if p == null or p == self or p.display_fight == null or p.display_fight.action != A.THROWING:
+				continue
+			var d: float = p.global_position.distance_squared_to(global_position)
+			if d < best:
+				best = d
+				thrower = p
+	_pin_w = move_toward(_pin_w, 1.0 if thrower != null else 0.0, delta * (_animator.tuning.pin_in_rate if thrower != null else _animator.tuning.pin_out_rate))
+	if thrower != null:
+		var hand: Node3D = thrower._animator.rig.get("hand_l", null) as Node3D
+		var forearm: Node3D = thrower._animator.rig.get("forearm_l", null) as Node3D
+		var head: Node3D = _animator.rig.get("head", null) as Node3D
+		if hand != null and forearm != null and head != null and is_instance_valid(hand) and is_instance_valid(forearm) \
+				and is_instance_valid(head):
+			var grip: Vector3 = hand.global_position + (hand.global_position - forearm.global_position).normalized() * _animator.tuning.pin_grip_reach
+			var fwd: Vector3 = -_visual.global_transform.basis.z
+			# The collar, relative to the drawn body's origin (unaffected by moving it).
+			var collar: Vector3 = head.global_position - _visual.global_position + fwd * _animator.tuning.pin_collar_forward - Vector3.UP * _animator.tuning.pin_collar_drop
+			_pin_offset = grip - global_position - _visual.position - collar
+	if _pin_w <= 0.0:
+		_pin_offset = Vector3.ZERO
+	_visual.position += _pin_offset * _pin_w
 
 
 ## Locked on, the fighters look at each other (head, and the chest a little). Our own
@@ -836,6 +959,12 @@ func _start_animation(s: FighterState) -> void:
 				_animator.hit_by(true, true)
 		A.DASH:
 			_animator.dash(combat.dash_move_frames)
+		A.GRAB:
+			_anim_call(&"play_track", [&"grab"])
+		A.THROWING:
+			_anim_call(&"play_track", [&"throw"])
+		A.GRABBED:
+			_anim_call(&"play_track", [&"grabbed"])
 		_:
 			_animator.cancel_moves()
 
