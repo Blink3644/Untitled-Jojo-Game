@@ -235,8 +235,10 @@ extends Resource
 @export var barrage_wall_depth: float = 0.3
 @export var barrage_wall_drop: float = 0.08
 @export var barrage_wall_drive: float = 0.025
+## Metres the punching shoulder slides forward at full barrage reach (no collarbone bone).
+@export var barrage_shoulder_reach: float = 0.06
 ## Spring (Hz) the chest, head and hips follow the flurry on, so they drag behind the arms.
-@export var barrage_body_freq: float = 9.0
+@export var barrage_body_freq: float = 14.0
 ## Afterimages of the forearm and fist: life in frames, the most alive at once, and
 ## the opacity of a fresh one.
 @export var afterimage_life: int = 0

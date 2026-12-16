@@ -113,6 +113,8 @@ var _barrage_imaged: Dictionary = {}
 var _barrage_prev: Dictionary = {}
 ## Barrage: arms land exactly on their poses, the chest, head and hips follow on a spring.
 var _barrage_body: bool = false
+## Each barrage arm's extension this frame (0..1), for the shoulder reach.
+var _barrage_ext_now: Dictionary = {}
 ## Wall of fists: detached ghost fists flashing in front during a barrage.
 var wall_fists: Array[Node3D] = []
 var _wall_age: Array[float] = []
@@ -335,6 +337,7 @@ func start_barrage() -> void:
 	_barrage_next_t = 0.0
 	_barrage_start = {}
 	_barrage_aim = {}
+	_barrage_ext_now = {}
 	_barrage_imaged = {}
 	_barrage_prev = {}
 
@@ -501,6 +504,7 @@ func step(dt: float) -> void:
 	_look_chest(pose, dt)
 	_target = pose
 	_follow(pose, snap, dt, gait)
+	_reach_shoulders()
 	_look_head()
 	_apply_smear(frames)
 	_plant_feet(dt, gait)
@@ -1187,6 +1191,7 @@ func _apply_barrage(pose: Dictionary) -> void:
 				e_new = (1.0 - t.barrage_retract) + t.barrage_retract * e_new
 			e = maxf(e_new, _barrage_ext(_barrage_t - float(_barrage_prev.get(side, -1000.0)), true))
 		ext[side] = e
+		_barrage_ext_now[side] = e
 		if e <= 0.0:
 			continue
 		# Low-discrepancy steps: one arm's punches never repeat a spot, a reach, a hook.
@@ -1212,7 +1217,10 @@ func _apply_barrage(pose: Dictionary) -> void:
 		_lay(pose, out, e)
 	# The shoulders drive each punch: the chest turns and rolls toward the arm that's out,
 	# the hips counter a little, and the head bobs with each landing fist.
-	var drive: float = float(ext["r"]) - float(ext["l"])
+	# Drive from the newest punch, not the arm difference: with both arms often out at
+	# once the difference stays near zero and the chest barely turns.
+	var lead: String = "r" if float(_barrage_start.get("r", -1e9)) >= float(_barrage_start.get("l", -1e9)) else "l"
+	var drive: float = (1.0 if lead == "r" else -1.0) * float(ext[lead])
 	var landing: float = maxf(float(ext["r"]), float(ext["l"]))
 	pose["torso"] = (pose.get("torso", Vector3.ZERO) as Vector3) + Vector3(-t.barrage_rock * 0.25 * landing, t.barrage_rock * drive, t.barrage_rock * 0.35 * drive)
 	pose["hips"] = (pose.get("hips", Vector3.ZERO) as Vector3) + Vector3(0, -t.barrage_rock * 0.35 * drive, 0)
@@ -1226,6 +1234,19 @@ func _apply_barrage(pose: Dictionary) -> void:
 		_hips_offset += Vector3(0, -lean * 0.25, -lean)
 		pose["torso"] = (pose.get("torso", Vector3.ZERO) as Vector3) + Vector3(-t.barrage_lean_pitch * lean, 0, 0)
 		pose["head"] = (pose.get("head", Vector3.ZERO) as Vector3) + Vector3(t.barrage_lean_pitch * lean * 0.6, 0, 0)
+
+
+## The rig has no collarbone, so in a barrage the punching shoulder itself slides forward
+## (and a touch in) with its fist: the punch comes from the shoulder, not a stiff arm.
+func _reach_shoulders() -> void:
+	for side: String in SIDES:
+		var key: String = "arm_" + side
+		if not rig.has(key) or not is_instance_valid(rig[key]) or not _rest_pos.has(key):
+			continue
+		var e: float = float(_barrage_ext_now.get(side, 0.0)) if _barrage else 0.0
+		var inward: float = 1.0 if side == "r" else -1.0
+		var rest: Vector3 = _rest_pos[key]
+		(rig[key] as Node3D).position = rest + Vector3(-inward * 0.25, 0.1, -1.0) * tuning.barrage_shoulder_reach * e
 
 
 ## Metres the barrage leans forward to reach the opponent (look target): 0 within
