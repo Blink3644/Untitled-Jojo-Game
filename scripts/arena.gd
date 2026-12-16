@@ -312,7 +312,9 @@ func resolve_hit(attacker: Player, m: MoveData) -> void:
 		if target == attacker:
 			continue
 		var seen_at: Vector3 = target.position_at(rewind)
-		if not FighterSim.in_reach(attacker.global_position, attacker.facing_yaw(), m, seen_at, COMBAT):
+		var reached: bool = FighterSim.in_reach(attacker.global_position, attacker.facing_yaw(), m, seen_at, COMBAT)
+		Lobby.netlog.lag_comp(attacker.peer_id, target.peer_id, attacker.fight.action, rewind, seen_at, target.global_position, reached)
+		if not reached:
 			if Lobby.net_debug:
 				var to: Vector3 = seen_at - attacker.global_position
 				print("[fight-debug] %s missed %s: %.2f m away, facing off by %.0f deg" % [attacker.display_name, target.display_name,
@@ -349,6 +351,7 @@ func resolve_hit(attacker: Player, m: MoveData) -> void:
 		var args: Array = [attacker.peer_id, target.peer_id, int(result), lost, target.fight.hp, from_front, m.hitstop, swing]
 		print("[fight] t=%.2f %s hit %s with %s: %s, %d damage, %d hp left (rewind %d ms)" % [Engine.get_physics_frames() / float(FighterSim.TICK_RATE),
 			attacker.display_name, target.display_name, m.resource_path.get_file().get_basename(), FighterSim.HitResult.keys()[result], outcome["damage"], target.fight.hp, roundi(rewind * 1000.0)])
+		Lobby.netlog.hit(args + [m.resource_path.get_file().get_basename()], false)
 		_show_hit(args)
 		for peer: int in ready_peers:
 			if peer != 1:
@@ -367,8 +370,10 @@ func _try_grab(attacker: Player) -> void:
 		if target == attacker:
 			continue
 		var seen_at: Vector3 = target.position_at(rewind)
-		if not FighterSim.in_reach(attacker.global_position, attacker.facing_yaw(), COMBAT.grab, seen_at, COMBAT) \
-				or absf(seen_at.y - attacker.global_position.y) > COMBAT.grab_max_height:
+		var reached: bool = FighterSim.in_reach(attacker.global_position, attacker.facing_yaw(), COMBAT.grab, seen_at, COMBAT) \
+				and absf(seen_at.y - attacker.global_position.y) <= COMBAT.grab_max_height
+		Lobby.netlog.lag_comp(attacker.peer_id, target.peer_id, attacker.fight.action, rewind, seen_at, target.global_position, reached)
+		if not reached:
 			continue
 		if FighterSim.is_reaching(target.fight, COMBAT):
 			FighterSim.break_throw(attacker.fight, COMBAT)
@@ -414,6 +419,7 @@ func _resolve_throw(thrower: Player, m: MoveData) -> void:
 	var args: Array = [thrower.peer_id, target.peer_id, int(result), lost, target.fight.hp, true, m.hitstop, Player.swing_key(thrower.fight)]
 	print("[fight] t=%.2f %s %s %s: %s, %d damage, %d hp left" % [Engine.get_physics_frames() / float(FighterSim.TICK_RATE),
 		thrower.display_name, "threw" if final else "kneed", target.display_name, FighterSim.HitResult.keys()[result], lost, target.fight.hp])
+	Lobby.netlog.hit(args + ["throw" if final else "knee"], false)
 	_show_hit(args)
 	for peer: int in ready_peers:
 		if peer != 1:
@@ -464,6 +470,7 @@ func _grab_event(attacker: Player, target: Player, result: FighterSim.HitResult)
 		attacker.display_name, target.display_name, FighterSim.HitResult.keys()[result]])
 	var hitstop: float = COMBAT.grab.hitstop if COMBAT.grab != null else 0.0
 	var args: Array = [attacker.peer_id, target.peer_id, int(result), 0, target.fight.hp, true, hitstop, Player.swing_key(attacker.fight)]
+	Lobby.netlog.hit(args, false)
 	_show_hit(args)
 	for peer: int in ready_peers:
 		if peer != 1:
@@ -474,6 +481,7 @@ func _grab_event(attacker: Player, target: Player, result: FighterSim.HitResult)
 func _hit_event(args: Array) -> void:
 	if args.size() != 8:
 		return
+	Lobby.netlog.hit(args, true)
 	_show_hit(args)
 
 
@@ -570,6 +578,7 @@ const FIGHTER_COLORS: Array[Color] = [Color(1.0, 0.32, 0.22), Color(0.68, 0.36, 
 ## Host: slow time for every fighter at once (a perfect block or perfect dash).
 func _start_slow_time() -> void:
 	var delay: int = FighterSim.slow_time_delay(Lobby.pings.values(), COMBAT)
+	Lobby.netlog.event("slow time in %d ticks" % delay)
 	for p: Player in get_players():
 		FighterSim.start_slow(p.fight, COMBAT, delay)
 
@@ -606,6 +615,7 @@ func _try_clash(a: Player, b: Player) -> bool:
 		return false
 	FighterSim.start_clash(a.fight)
 	FighterSim.start_clash(b.fight)
+	Lobby.netlog.event("clash %d %d" % [a.peer_id, b.peer_id])
 	print("[fight] t=%.2f barrage clash: %s vs %s" % [Engine.get_physics_frames() / float(FighterSim.TICK_RATE), a.display_name, b.display_name])
 	return true
 
@@ -641,6 +651,7 @@ func _rule_clash(a: Player, b: Player) -> void:
 
 ## Host: shows a hit here and sends it to every client.
 func _broadcast_hit(args: Array) -> void:
+	Lobby.netlog.hit(args, false)
 	_show_hit(args)
 	for peer: int in ready_peers:
 		if peer != 1:
@@ -769,6 +780,7 @@ func _on_knockout(winner: int) -> void:
 		return
 	_round_over = true
 	round_winner = winner
+	Lobby.netlog.event("ko winner %d" % winner)
 	scores[winner] = scores.get(winner, 0) + 1
 	reset_left = COMBAT.round_reset_delay
 	_broadcast_round()
@@ -848,6 +860,7 @@ func _physics_process(delta: float) -> void:
 	_face_local_player()
 	_clear_combos()
 	print("[fight] round %d" % round_number)
+	Lobby.netlog.event("round %d" % round_number)
 	_broadcast_round()
 
 
@@ -866,6 +879,7 @@ func _round_state(score_list: Dictionary, number: int, winner: int, left: float)
 	round_winner = winner
 	reset_left = left
 	if new_round:
+		Lobby.netlog.event("round %d" % number)
 		_face_local_player()
 		_clear_combos()
 	round_changed.emit()

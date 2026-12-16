@@ -35,6 +35,7 @@ func _initialize() -> void:
 	_test_pause_menu()
 	_test_changelog()
 	_test_net_fingerprint()
+	_test_net_recorder()
 
 
 ## Tests that need nodes inside the scene tree run on the first frame, once it is live.
@@ -1088,3 +1089,18 @@ func _test_barrage_hold() -> void:
 		_check(absf(absf(z) - m.hold_distance) < 0.06, "barrage hit from %.1f m settles at the hold distance (%.2f)" % [start, absf(z)])
 	var blocked: Vector3 = FighterSim.knockback_push(Vector3(0, 0, -0.8), m, true, t)
 	_check(blocked.z < 0.0, "a blocked barrage still pushes away")
+
+
+func _test_net_recorder() -> void:
+	_check(NetRecorder.FIGHT_FIELDS.size() == FighterState.PACKED_SIZE, "netlog names every packed fight field")
+	var id: String = NetRecorder.new_session_id()
+	_check(NetRecorder.valid_session_id(id), "netlog session ids are valid folder names: " + id)
+	_check(not NetRecorder.valid_session_id("../../evil"), "netlog rejects a path as session id")
+	_check(not NetRecorder.valid_session_id(id + "/x"), "netlog rejects trailing junk in a session id")
+	var a := FighterState.new()
+	var b := a.copy()
+	_check(NetRecorder.fight_diff(a, b) == "-", "netlog fight diff is empty for equal states")
+	b.action = FighterState.Action.HITSTUN
+	b.hp = 90
+	_check(NetRecorder.fight_diff(a, b) == "action:0>6,hp:100>90", "netlog fight diff names changed fields: " + NetRecorder.fight_diff(a, b))
+	_check(NetRecorder.fight_diff(null, b) == "?", "netlog fight diff copes with no prediction")
