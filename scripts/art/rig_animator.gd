@@ -1204,6 +1204,25 @@ func _apply_barrage(pose: Dictionary) -> void:
 	pose["hips"] = (pose.get("hips", Vector3.ZERO) as Vector3) + Vector3(0, -t.barrage_rock * 0.35 * drive, 0)
 	pose["head"] = (pose.get("head", Vector3.ZERO) as Vector3) + Vector3(t.barrage_head_bob * landing, -t.barrage_rock * 0.4 * drive, 0)
 	_hips_offset += Vector3(0, -t.jab_body_shift.y, -t.jab_body_shift.x * (0.7 + 0.3 * landing))
+	# Lean into range: when the opponent stands beyond arm's length, the body drives
+	# forward and pitches over the front foot until the fists land on them, instead of
+	# punching air.
+	var lean: float = _barrage_lean()
+	if lean > 0.0:
+		_hips_offset += Vector3(0, -lean * 0.25, -lean)
+		pose["torso"] = (pose.get("torso", Vector3.ZERO) as Vector3) + Vector3(-t.barrage_lean_pitch * lean, 0, 0)
+		pose["head"] = (pose.get("head", Vector3.ZERO) as Vector3) + Vector3(t.barrage_lean_pitch * lean * 0.6, 0, 0)
+
+
+## Metres the barrage leans forward to reach the opponent (look target): 0 within
+## barrage_contact_range, up to barrage_max_lean.
+func _barrage_lean() -> float:
+	var t: RigAnimationTuning = tuning
+	if not look_enabled or t.barrage_max_lean <= 0.0:
+		return 0.0
+	var me: Vector3 = _world_xf().origin
+	var d: float = Vector2(look_target.x - me.x, look_target.z - me.z).length()
+	return clampf(d - t.barrage_contact_range, 0.0, t.barrage_max_lean)
 
 
 ## The side whose barrage fist reaches full reach this frame (once per punch), or "": the

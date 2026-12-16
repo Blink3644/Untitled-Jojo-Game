@@ -216,6 +216,12 @@ extends Resource
 @export var barrage_rock: float = 9.0
 ## Degrees the head dips with each landing fist.
 @export var barrage_head_bob: float = 4.0
+## Lean into range: within this distance (m, to the opponent) the fists land without
+## leaning; further out the body drives forward up to barrage_max_lean metres and the
+## chest pitches this many degrees per metre of lean (the head stays on the target).
+@export var barrage_contact_range: float = 0.85
+@export var barrage_max_lean: float = 0.4
+@export var barrage_lean_pitch: float = 40.0
 ## Spring (Hz) the chest, head and hips follow the flurry on, so they drag behind the arms.
 @export var barrage_body_freq: float = 9.0
 ## Afterimages of the forearm and fist: life in frames, the most alive at once, and
