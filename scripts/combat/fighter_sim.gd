@@ -48,7 +48,7 @@ class Buttons:
 	var dash: bool = false
 	var barrage: bool = false
 	var guard: bool = false
-	## Held: breathe to charge Hamon; with light or heavy, spend it.
+	## Held: breathe to charge Hamon (attacks spend it whenever the meter is high enough).
 	var breathe: bool = false
 	var sprint: bool = false
 	## Stick direction in world space (length 0..1), for the dash and sprint.
@@ -138,7 +138,9 @@ static func step(s: FighterState, b: FighterSim.Buttons, t: CombatTuning) -> Ste
 				s.barrage_cd = t.barrage_cooldown
 
 	# Start a new action if allowed: every one needs some stamina left. Dash first, so it
-	# can always get you out.
+	# can always get you out. Hamon is banked: a fresh heavy or jab spends the meter on its
+	# Hamon version whenever there's enough, breathing or not. Dash attacks stay dash
+	# attacks, so a dash in never loses its lunge to the meter.
 	var free: bool = s.action == A.NONE or s.action == A.GUARD or s.action == A.BREATHE
 	var has_stamina: bool = s.stamina > 0
 	# Late in a dash, or just after it, attacks come out as their dash versions.
@@ -153,12 +155,12 @@ static func step(s: FighterState, b: FighterSim.Buttons, t: CombatTuning) -> Ste
 		else:
 			s.dash_yaw = wrapf(b.face + PI, -PI, PI)
 		r.used_dash = true
-	elif b.heavy and b.breathe and free and has_stamina and _can_spend_hamon(s, t.hamon_special, t.hamon_special_cost):
+	elif b.heavy and free and not from_dash and has_stamina and _can_spend_hamon(s, t.hamon_special, t.hamon_special_cost):
 		_set_action(s, A.HAMON_SPECIAL, true)
 		_spend(s, t, t.hamon_special.stamina_cost)
 		s.hamon -= CombatTuning.hamon_units(t.hamon_special_cost)
 		r.used_heavy = true
-	elif b.light and b.breathe and free and has_stamina and _can_spend_hamon(s, t.hamon_strike, t.hamon_strike_cost):
+	elif b.light and free and not from_dash and has_stamina and _can_spend_hamon(s, t.hamon_strike, t.hamon_strike_cost):
 		_set_action(s, A.HAMON_STRIKE, true)
 		_spend(s, t, t.hamon_strike.stamina_cost)
 		s.hamon -= CombatTuning.hamon_units(t.hamon_strike_cost)

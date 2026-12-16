@@ -362,11 +362,12 @@ func _bot_input(f: NetCodec.InputFrame) -> void:
 			_heavy_buffer = movement.input_buffer_time
 	f.guard = beat >= 120 and beat < 150
 	f.barrage = beat >= 160 and beat < 190 and cycle % 2 == 1
-	# Every other cycle: breathe instead of barraging, then spend the Hamon.
-	f.breathe = beat >= 150 and beat < 238 and cycle % 2 == 0
+	# Every other cycle: breathe instead of barraging, let go (the meter banks), then
+	# step in and spend it with a plain jab or heavy.
+	f.breathe = beat >= 150 and beat < 215 and cycle % 2 == 0
 	if f.breathe and beat < 190:
 		f.move = -toward  # back off to breathe, then step in to spend it
-	if f.breathe and beat == 236:
+	if beat == 236 and cycle % 2 == 0:
 		if (cycle / 2) % 2 == 0:
 			_light_buffer = movement.input_buffer_time
 		else:
