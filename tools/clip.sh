@@ -58,8 +58,13 @@ for id in "$a" "$b"; do
 	[ -f "$chars/$id.vox" ] || echo "clip.sh: warning: no model '$id' in $chars (it will fall back)" >&2
 done
 
-# Import once per checkout (class names and resources).
-[ -d .godot/imported ] || "$godot" --headless --import >/dev/null 2>&1 || true
+# Import when the checkout is new or a script changed since (new class names, e.g. after
+# pulling main), else the class cache is stale and autoloads fail to parse.
+cache=.godot/global_script_class_cache.cfg
+if [ ! -f "$cache" ] || [ -n "$(find . -name '*.gd' -newer "$cache" -not -path './.godot/*' -print -quit)" ]; then
+	"$godot" --headless --import >/dev/null 2>&1 || true
+	touch "$cache"
+fi
 
 frames="$(mktemp -d)"
 # Movie Maker records at the project window size (1280x720) whatever --resolution says.
