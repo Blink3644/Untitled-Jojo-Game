@@ -334,7 +334,7 @@ func _animate_start(k: String, m: MoveData) -> void:
 	if m != null and m.lunge > 0.0:
 		lunge_left = m.lunge_length()
 		lunge_step = m.lunge / float(lunge_left)
-	if k != "clash":
+	if m != null and k != "clash":
 		pending_keys.append([frame + int(m.startup * 0.6), "wind-up"])
 
 
