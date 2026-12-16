@@ -22,6 +22,16 @@ extends Resource
 ## previous move's recovery comes out the moment it can. Longer flows better.
 @export var attack_buffer_time: float = 0.2
 
+@export_group("Dash attacks")
+## An attack pressed late in a dash, or just after one, comes out as its dash version.
+@export var dash_jab: MoveData
+@export var dash_heavy: MoveData
+@export var dash_barrage: MoveData
+## Frame of the dash from which an attack may cut it short (buffered presses come out here).
+@export var dash_attack_from: int = 8
+## Frames after the dash ends during which attacks are still dash versions.
+@export var dash_attack_grace: int = 8
+
 @export_group("Stamina")
 @export var max_stamina: float = 100.0
 ## Points per second coming back while not attacking, dashing or sprinting.
@@ -43,6 +53,51 @@ extends Resource
 ## Frames a broken guard leaves you open.
 @export var guard_broken_frames: int = 45
 
+@export_group("Perfect block")
+## A guard pressed this many frames or fewer before a hit lands blocks it perfectly: no
+## damage, no stamina, and the attacker staggers. Beats guard breaks too.
+@export var perfect_block_frames: int = 9
+## The window when guard was let go of less than guard_spam_frames before (mashing guard).
+@export var perfect_block_spam_frames: int = 3
+@export var guard_spam_frames: int = 30
+## Stamina given back on a perfect block.
+@export var perfect_block_stamina_refund: float = 10.0
+## Frames the attacker is left open after being perfectly blocked.
+@export var parry_stagger_frames: int = 20
+
+@export_group("Slow time")
+## A perfect block or perfect dash slows both fighters for this many physics ticks
+## (real time), to slow_rate_percent of normal speed.
+@export var slow_ticks: int = 18
+@export_range(10, 100) var slow_rate_percent: int = 40
+## Online, slow time starts this long after the perfect moment: the round trip to the
+## slowest client (so its prediction knows in time and nobody gets pulled back), capped
+## at slow_max_delay seconds. The perfect flash and hitstop cover the gap.
+@export var slow_max_delay: float = 0.2
+
+@export_group("Barrage clash")
+## Blocking a barrage, you may answer it with your own barrage out of blockstun; the two
+## then meet in a clash.
+@export var barrage_answer_from_block: bool = true
+## Two barrages within this distance (metres), each aimed at the other within
+## clash_angle_deg, lock into a clash.
+@export var clash_distance: float = 2.2
+@export var clash_angle_deg: float = 50.0
+## Frames the clash lasts; both tap barrage, more taps wins.
+@export var clash_frames: int = 90
+## Taps count at most once every this many physics ticks (a fast human is ~12 per second).
+@export var clash_tap_min_ticks: int = 4
+## If the host's ruling hasn't arrived this many frames after the clash ends, let go.
+@export var clash_ruling_timeout: int = 30
+## Taps ahead needed to win; closer than this is a tie and both are pushed apart.
+@export var clash_win_margin: int = 2
+## The winner's blow on the loser.
+@export var clash_finisher: MoveData
+## A tie throws both back, guarding: push in m/s, frames before they can act, hitstop.
+@export var clash_tie_knockback: float = 6.0
+@export var clash_tie_stun: int = 18
+@export var clash_tie_hitstop: float = 0.12
+
 @export_group("Dash")
 @export var dash_speed: float = 14.0
 ## Frames the dash moves you; it then recovers until dash_frames.
@@ -51,6 +106,8 @@ extends Resource
 ## Frames of the dash (from its start) during which hits pass through you.
 @export var dash_iframe_start: int = 1
 @export var dash_iframe_end: int = 8
+## A hit dodged in the dash's first frames (before this one) is a perfect dash: slow time.
+@export var perfect_dash_frames: int = 6
 ## Movement speed in the dash's recovery, as a fraction of walk speed.
 @export var dash_recovery_speed_scale: float = 0.3
 ## Whether a dash can cut an attack's recovery short (after its hit frames).

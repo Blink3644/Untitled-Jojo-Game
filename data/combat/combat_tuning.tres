@@ -1,4 +1,4 @@
-[gd_resource type="Resource" script_class="CombatTuning" load_steps=10 format=3]
+[gd_resource type="Resource" script_class="CombatTuning" load_steps=14 format=3]
 
 [ext_resource type="Script" path="res://scripts/combat/combat_tuning.gd" id="1"]
 [ext_resource type="Resource" path="res://data/combat/jab_1.tres" id="2"]
@@ -9,6 +9,10 @@
 [ext_resource type="Script" path="res://scripts/combat/move_data.gd" id="7"]
 [ext_resource type="Resource" path="res://data/combat/hamon_strike.tres" id="8"]
 [ext_resource type="Resource" path="res://data/combat/hamon_special.tres" id="9"]
+[ext_resource type="Resource" path="res://data/combat/dash_jab.tres" id="10"]
+[ext_resource type="Resource" path="res://data/combat/dash_heavy.tres" id="11"]
+[ext_resource type="Resource" path="res://data/combat/dash_barrage.tres" id="12"]
+[ext_resource type="Resource" path="res://data/combat/clash_finisher.tres" id="13"]
 
 [resource]
 script = ExtResource("1")
@@ -32,9 +36,34 @@ guard_stamina_per_damage = 3.0
 guard_broken_frames = 45
 dash_speed = 14.0
 dash_move_frames = 10
-dash_frames = 16
+dash_frames = 12
 dash_iframe_start = 1
 dash_iframe_end = 8
+perfect_dash_frames = 6
+dash_jab = ExtResource("10")
+dash_heavy = ExtResource("11")
+dash_barrage = ExtResource("12")
+dash_attack_from = 8
+dash_attack_grace = 8
+perfect_block_frames = 9
+perfect_block_spam_frames = 3
+guard_spam_frames = 30
+perfect_block_stamina_refund = 10.0
+parry_stagger_frames = 20
+slow_ticks = 18
+slow_rate_percent = 40
+slow_max_delay = 0.2
+barrage_answer_from_block = true
+clash_distance = 2.2
+clash_angle_deg = 50.0
+clash_frames = 90
+clash_tap_min_ticks = 4
+clash_ruling_timeout = 30
+clash_win_margin = 2
+clash_finisher = ExtResource("13")
+clash_tie_knockback = 6.0
+clash_tie_stun = 18
+clash_tie_hitstop = 0.12
 dash_recovery_speed_scale = 0.3
 dash_cancels_recovery = true
 personal_space = 0.9

@@ -6,7 +6,7 @@ signal players_changed
 signal pings_changed
 signal join_failed(reason: String)
 
-const PROTOCOL_VERSION: int = 5
+const PROTOCOL_VERSION: int = 7
 const DEFAULT_PORT: int = 7000
 ## M1 is a two-player duel: the host plus one client.
 const MAX_CLIENTS: int = 1
@@ -34,6 +34,8 @@ var net_debug: bool = false
 var last_message: String = ""
 ## Command-line --host / --join only fire once, not every time the menu reopens.
 var auto_start_pending: bool = true
+## Dev: --record-side films the duel from the side (CameraRig.film_side).
+var film_side: bool = false
 
 var _outbox: Array[Dictionary] = []
 var _ping_elapsed: float = 0.0
@@ -49,6 +51,14 @@ func _ready() -> void:
 		local_name = NetCodec.sanitize_name(args["name"])
 	if args.has("character"):
 		local_character = NetCodec.sanitize_model_id(args["character"])
+	if args.has("slowmo"):
+		# Dev, for recording on a slow machine: the whole game runs N times slower but
+		# still steps the fight 60 times per game second (Godot's own --time-scale keeps
+		# 60 ticks per real second, so fights ran N times too fast next to movement).
+		var n: int = clampi(args["slowmo"].to_int(), 1, 8)
+		Engine.time_scale = 1.0 / n
+		Engine.physics_ticks_per_second = FighterSim.TICK_RATE / n
+	film_side = args.has("record-side")
 	if args.has("record"):
 		var rec := FrameRecorder.new()
 		rec.out_dir = args["record"]

@@ -333,6 +333,19 @@ static func block_style_of(id: String) -> String:
 	return "chin"
 
 
+## Perfect-block effect style from the model's <id>.json ("parry_style"): "star" (the
+## hero bloodline's star) or "glint" (default). See DeflectFx.
+static func parry_style_of(id: String) -> StringName:
+	var path: String = resolve_path(id)
+	if not path.is_empty():
+		var side: String = path.get_basename() + ".json"
+		if FileAccess.file_exists(side):
+			var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(side))
+			if data is Dictionary and str((data as Dictionary).get("parry_style", "")) == "star":
+				return &"star"
+	return &"glint"
+
+
 static func display_name_of(id: String) -> String:
 	var path: String = resolve_path(id)
 	if not path.is_empty():
