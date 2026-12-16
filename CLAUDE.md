@@ -50,6 +50,7 @@ All design decisions: `docs/game-design.md`, organized by milestone. Before star
 - Show each player's ping in the HUD.
 - Test multiplayer with two local instances (host + client on 127.0.0.1), and test every combat change with simulated latency of 100 ms and 200 ms as well as zero.
 - Version every save format and network message from the start.
+- Network compatibility needs no hand-bumped number: `NetFingerprint` (scripts/net/) hashes the game's scripts, scenes and data, and a join is refused when host and client differ. Never add a protocol version constant back.
 
 ## Code Conventions
 - Static typing everywhere (`var hp: int`, typed function returns)

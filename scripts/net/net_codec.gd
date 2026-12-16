@@ -1,7 +1,7 @@
 class_name NetCodec
 extends RefCounted
 ## Encoding and validation helpers for network messages.
-## Bump Lobby.PROTOCOL_VERSION whenever a message layout here changes.
+## Layout changes need no version bump: NetFingerprint rejects joins between different builds.
 
 const FLAG_JUMP: int = 1
 const FLAG_SPRINT: int = 2
@@ -11,6 +11,7 @@ const FLAG_DASH: int = 16
 const FLAG_BARRAGE: int = 32
 const FLAG_GUARD: int = 64
 const FLAG_BREATHE: int = 128
+const FLAG_GRAB: int = 256
 const MAX_NAME_LENGTH: int = 16
 const DEFAULT_NAME: String = "Player"
 
@@ -30,6 +31,8 @@ class InputFrame:
 	var barrage: bool = false
 	var guard: bool = false
 	var breathe: bool = false
+	## Buffered press, like light.
+	var grab: bool = false
 	## Where the player wants to face (world yaw): toward the lock-on target, or the way
 	## it moves. The client chooses it, like the camera yaw.
 	var face: float = 0.0
@@ -57,6 +60,8 @@ static func pack_input(f: InputFrame) -> Array:
 		flags |= FLAG_GUARD
 	if f.breathe:
 		flags |= FLAG_BREATHE
+	if f.grab:
+		flags |= FLAG_GRAB
 	return [f.seq, f.move, f.yaw, flags, f.face]
 
 
@@ -88,6 +93,7 @@ static func unpack_input(data: Variant) -> InputFrame:
 	f.barrage = (flags & FLAG_BARRAGE) != 0
 	f.guard = (flags & FLAG_GUARD) != 0
 	f.breathe = (flags & FLAG_BREATHE) != 0
+	f.grab = (flags & FLAG_GRAB) != 0
 	f.face = wrapf(face, -PI, PI)
 	return f
 

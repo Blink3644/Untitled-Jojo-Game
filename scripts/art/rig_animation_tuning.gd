@@ -317,6 +317,26 @@ extends Resource
 ## In a clash every fist drives at one point between the fighters (spread, degrees).
 @export var clash_spread: Vector2 = Vector2(4, 3)
 
+@export_group("Grab")
+## Grab poses by name (absolute part rotations, like the other poses), and the keyframe
+## tracks that play them: [frame, pose name ("" = the normal stance), open hands].
+## Frames count from the start of the grab / of the catch. Parts ease between keys.
+@export var grab_poses: Dictionary = {}
+## The reach (open lead hand), then the whiff if nothing was caught.
+@export var grab_track: Array = []
+## The thrower from the catch: hold by the collar, knee, headbutt.
+@export var throw_track: Array = []
+## The caught fighter from the catch: hauled up, folded by the knee, head snapped back.
+@export var grabbed_track: Array = []
+## The caught fighter hangs from the thrower's lead hand: the grip sits this far past the
+## wrist, the collar this far in front of and below the head's pivot (metres). The pin
+## eases in and out at these rates (weight per second).
+@export var pin_grip_reach: float = 0.06
+@export var pin_collar_forward: float = 0.2
+@export var pin_collar_drop: float = 0.1
+@export var pin_in_rate: float = 20.0
+@export var pin_out_rate: float = 6.0
+
 @export_group("Weight")
 ## Successive breaking: as a reaction settles, each link down the chain (hips, torso,
 ## arms, head and forearms, hands) lets go this many frames after the one before, so

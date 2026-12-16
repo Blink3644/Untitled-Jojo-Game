@@ -34,6 +34,10 @@ class StepResult:
 	var used_light: bool = false
 	var used_heavy: bool = false
 	var used_dash: bool = false
+	var used_grab: bool = false
+	## Set when a caught fighter breaks the grab this tick (it is already in blockstun);
+	## the host then lets go of the thrower and pushes both apart (Arena.break_throw).
+	var broke_free: bool = false
 	## Set by the player after moving: whether it jumped this tick.
 	var jumped: bool = false
 	## How fast the fighter's time runs this tick: 1, or less in slow time. The body's
@@ -46,9 +50,11 @@ class Buttons:
 	var light: bool = false
 	var heavy: bool = false
 	var dash: bool = false
+	## Buffered press: grab (beats a guard, loses to strikes), or break a grab just caught in.
+	var grab: bool = false
 	var barrage: bool = false
 	var guard: bool = false
-	## Held: breathe to charge Hamon; with light or heavy, spend it.
+	## Held: breathe to charge Hamon (attacks spend it whenever the meter is high enough).
 	var breathe: bool = false
 	var sprint: bool = false
 	## Stick direction in world space (length 0..1), for the dash and sprint.
@@ -105,10 +111,35 @@ static func step(s: FighterState, b: FighterSim.Buttons, t: CombatTuning) -> Ste
 					return r
 			else:
 				_set_action(s, A.NONE, false)
-		A.JAB, A.HEAVY, A.HAMON_STRIKE, A.HAMON_SPECIAL, A.DASH_JAB, A.DASH_HEAVY:
+		A.JAB, A.HEAVY, A.HAMON_STRIKE, A.HAMON_SPECIAL, A.DASH_JAB, A.DASH_HEAVY, A.GRAB:
 			s.frame += 1
 			if s.frame >= move_of(s, t).total_frames():
 				_set_action(s, A.NONE, false)
+		A.THROWING:
+			# Holding a caught fighter: the knee, then the throw, at fixed frames. The host
+			# applies both to whoever it is holding (Arena.resolve_throw).
+			s.frame += 1
+			if s.frame == t.throw_knee_frame:
+				r.hit_move = t.throw_knee
+			elif s.frame == t.throw_frame:
+				r.hit_move = t.throw_finish
+			if s.frame >= t.throw_total_frames:
+				_set_action(s, A.NONE, false)
+			else:
+				_body(s, b, t, r)
+				return r
+		A.GRABBED:
+			s.frame += 1
+			if s.frame <= s.break_until and b.grab:
+				# Broke free in time: both are pushed apart, no damage.
+				break_throw(s, t)
+				r.broke_free = true
+				r.used_grab = true
+			elif s.frame >= s.stun:
+				# The host's throw never came (thrower knocked away): let go.
+				_set_action(s, A.NONE, false)
+			_body(s, b, t, r)
+			return r
 		A.BREATHE:
 			s.frame += 1
 			if not b.breathe:
@@ -138,7 +169,9 @@ static func step(s: FighterState, b: FighterSim.Buttons, t: CombatTuning) -> Ste
 				s.barrage_cd = t.barrage_cooldown
 
 	# Start a new action if allowed: every one needs some stamina left. Dash first, so it
-	# can always get you out.
+	# can always get you out. Hamon is banked: a fresh heavy or jab spends the meter on its
+	# Hamon version whenever there's enough, breathing or not. Dash attacks stay dash
+	# attacks, so a dash in never loses its lunge to the meter.
 	var free: bool = s.action == A.NONE or s.action == A.GUARD or s.action == A.BREATHE
 	var has_stamina: bool = s.stamina > 0
 	# Late in a dash, or just after it, attacks come out as their dash versions.
@@ -153,12 +186,16 @@ static func step(s: FighterState, b: FighterSim.Buttons, t: CombatTuning) -> Ste
 		else:
 			s.dash_yaw = wrapf(b.face + PI, -PI, PI)
 		r.used_dash = true
-	elif b.heavy and b.breathe and free and has_stamina and _can_spend_hamon(s, t.hamon_special, t.hamon_special_cost):
+	elif b.grab and free and has_stamina and t.grab != null:
+		_set_action(s, A.GRAB, true)
+		_spend(s, t, t.grab_stamina)
+		r.used_grab = true
+	elif b.heavy and free and not from_dash and has_stamina and _can_spend_hamon(s, t.hamon_special, t.hamon_special_cost):
 		_set_action(s, A.HAMON_SPECIAL, true)
 		_spend(s, t, t.hamon_special.stamina_cost)
 		s.hamon -= CombatTuning.hamon_units(t.hamon_special_cost)
 		r.used_heavy = true
-	elif b.light and b.breathe and free and has_stamina and _can_spend_hamon(s, t.hamon_strike, t.hamon_strike_cost):
+	elif b.light and free and not from_dash and has_stamina and _can_spend_hamon(s, t.hamon_strike, t.hamon_strike_cost):
 		_set_action(s, A.HAMON_STRIKE, true)
 		_spend(s, t, t.hamon_strike.stamina_cost)
 		s.hamon -= CombatTuning.hamon_units(t.hamon_strike_cost)
@@ -219,7 +256,7 @@ static func step(s: FighterState, b: FighterSim.Buttons, t: CombatTuning) -> Ste
 ## can call it on the ticks that don't advance the fight).
 static func _body(s: FighterState, b: FighterSim.Buttons, t: CombatTuning, r: StepResult) -> void:
 	match s.action:
-		A.KO, A.HITSTUN, A.BLOCKSTUN, A.GUARD_BROKEN, A.STAGGERED, A.CLASH:
+		A.KO, A.HITSTUN, A.BLOCKSTUN, A.GUARD_BROKEN, A.STAGGERED, A.CLASH, A.THROWING, A.GRABBED:
 			_freeze(r)
 		A.NONE:
 			r.can_sprint = s.stamina > 0
@@ -296,6 +333,8 @@ static func move_of(s: FighterState, t: CombatTuning) -> MoveData:
 			return t.hamon_strike
 		A.HAMON_SPECIAL:
 			return t.hamon_special
+		A.GRAB:
+			return t.grab
 	return null
 
 
@@ -305,7 +344,7 @@ static func is_invulnerable(s: FighterState, t: CombatTuning) -> bool:
 
 
 ## Outcome of apply_hit, for effects. New values go at the end (sent as numbers).
-enum HitResult { IGNORED, HIT, BLOCKED, GUARD_BROKEN, KO, DODGED, PERFECT_BLOCK, PERFECT_DODGE }
+enum HitResult { IGNORED, HIT, BLOCKED, GUARD_BROKEN, KO, DODGED, PERFECT_BLOCK, PERFECT_DODGE, GRAB_CAUGHT, THROW_BREAK }
 
 
 ## The host's ruling on a hit. `from_front`: the attacker is inside the target's guard
@@ -451,6 +490,60 @@ static func apply_clash_loss(loser: FighterState, t: CombatTuning) -> Dictionary
 	return {"result": result, "damage": m.damage, "blocked": false}
 
 
+## Whether a grab can catch this fighter now. Strikes beat grabs: anyone in the startup or
+## hits of an attack (a grab too) slips it, as do the stunned, the knocked out, someone
+## already held, and the dash's i-frames. Recovery of a whiffed move can be grabbed.
+static func can_be_grabbed(s: FighterState, t: CombatTuning) -> bool:
+	match s.action:
+		A.NONE, A.GUARD, A.BREATHE:
+			return true
+		A.DASH:
+			return not is_invulnerable(s, t)
+		A.KO, A.HITSTUN, A.BLOCKSTUN, A.GUARD_BROKEN, A.STAGGERED, A.CLASH, A.THROWING, A.GRABBED, A.BARRAGE, A.DASH_BARRAGE:
+			return false
+	var m: MoveData = move_of(s, t)
+	return m != null and s.frame >= m.startup + m.active
+
+
+## Whether this fighter's grab is in its catch (startup or active), for a grab meeting a grab.
+static func is_reaching(s: FighterState, t: CombatTuning) -> bool:
+	return s.action == A.GRAB and t.grab != null and s.frame < t.grab.startup + t.grab.active
+
+
+## Host: a grab caught `victim`. The thrower holds it for the knee and the throw.
+## `late_ticks`: how late the victim's player sees the catch (its round trip), added to
+## its break window so lag doesn't eat it.
+static func start_throw(thrower: FighterState, victim: FighterState, t: CombatTuning, late_ticks: int = 0) -> void:
+	_set_action(thrower, A.THROWING, true)
+	if victim.is_barrage():
+		victim.barrage_cd = t.barrage_cooldown
+	_set_action(victim, A.GRABBED, true)
+	# Held until the throw lands; a little longer, so a lost ruling still lets go.
+	victim.stun = t.throw_frame + t.throw_break_frames
+	victim.break_until = mini(t.throw_break_frames + maxi(late_ticks, 0), t.throw_knee_frame - 1)
+
+
+## Both fighters of a broken grab (or a grab meeting a grab): pushed apart, no damage.
+static func break_throw(s: FighterState, t: CombatTuning) -> void:
+	_set_action(s, A.BLOCKSTUN, true)
+	s.stun = t.throw_break_stun
+
+
+## Host: the thrower's knee (`final` false, the victim stays held) or throw (`final`
+## true, the victim flies off in hitstun). Can't be blocked. Returns like apply_hit.
+static func apply_throw_hit(victim: FighterState, m: MoveData, final: bool) -> Dictionary:
+	if victim.action == A.KO:
+		return {"result": HitResult.IGNORED, "damage": 0, "blocked": false}
+	victim.hp = maxi(0, victim.hp - m.damage)
+	if final:
+		_set_action(victim, A.HITSTUN, true)
+		victim.stun = m.hitstun
+	if victim.hp == 0:
+		_set_action(victim, A.KO, true)
+		return {"result": HitResult.KO, "damage": m.damage, "blocked": false}
+	return {"result": HitResult.HIT, "damage": m.damage, "blocked": false}
+
+
 ## Back to a fresh round.
 static func reset(s: FighterState, t: CombatTuning) -> void:
 	_set_action(s, A.NONE, true)
@@ -473,6 +566,7 @@ static func reset(s: FighterState, t: CombatTuning) -> void:
 	s.rush_answer = 0
 	s.barrage_held = 0
 	s.tap_cd = 0
+	s.break_until = 0
 
 
 ## Host: a blow that would knock this fighter out leaves it on 1 hp in hitstun instead
@@ -543,6 +637,18 @@ static func in_reach(attacker_pos: Vector3, attacker_yaw: float, m: MoveData, ta
 	if flat.length() > m.radius + t.body_radius:
 		return false
 	return absf(target_pos.y - attacker_pos.y) < t.body_height
+
+
+## Horizontal push on a target `away` from the attacker (flat offset, attacker -> target).
+## A move with hold_distance slides an unblocked target to that distance instead of away:
+## knockback slows at a steady knockback_friction, so a start speed of
+## sqrt(2 * friction * gap) stops exactly on it.
+static func knockback_push(away: Vector3, m: MoveData, blocked: bool, t: CombatTuning) -> Vector3:
+	var dir: Vector3 = away.normalized()
+	if not blocked and m.hold_distance > 0.0:
+		var gap: float = m.hold_distance - away.length()
+		return dir * signf(gap) * sqrt(2.0 * t.knockback_friction * absf(gap))
+	return dir * m.knockback * (t.block_knockback_scale if blocked else 1.0)
 
 
 ## Whether an attacker at `attacker_pos` is in front of a target facing `target_yaw`,
