@@ -67,6 +67,13 @@ var _input_face: float = 0.0
 var _seq: int = 0
 var _pending: Array[NetCodec.InputFrame] = []
 var _visual_offset: Vector3 = Vector3.ZERO
+## Drawing only: how far the body is moved to hang from a thrower's hand, and how much.
+var _pin_offset: Vector3 = Vector3.ZERO
+var _pin_w: float = 0.0
+## --bot-focus=grab: the last opponent grab seen, and how many so far.
+var _demo_serial: int = -1
+var _demo_count: int = 0
+var _demo_broke: int = -1
 ## Hitstop hold: where the body is drawn, for how long, and whether it shakes.
 var _hold_at: Vector3 = Vector3.ZERO
 var _hold_left: float = 0.0
@@ -188,6 +195,7 @@ func _process(delta: float) -> void:
 	_visual.position = _visual_offset + Vector3.UP * _ko_hop(delta)
 	_turn_body(delta)
 	_animate(delta)
+	_pin_to_thrower(delta)
 	if is_local() and not multiplayer.is_server():
 		_update_stats(delta)
 
@@ -338,6 +346,9 @@ func _gather_input(delta: float) -> NetCodec.InputFrame:
 func _bot_input(f: NetCodec.InputFrame) -> void:
 	if not is_instance_valid(lock_target) or lock_target.is_queued_for_deletion():
 		lock_target = _find_opponent()
+	if Lobby.bot_focus == "grab" and lock_target != null:
+		_bot_grab_demo(f)
+		return
 	var t: int = _seq
 	if lock_target == null:
 		f.move = Vector2(sin(t / 48.0), cos(t / 48.0))
@@ -385,6 +396,45 @@ func _bot_input(f: NetCodec.InputFrame) -> void:
 	if t % 150 == 0:
 		_jump_buffer = movement.input_buffer_time
 	_bot_react(f, Vector2(to.x, to.z).length(), cycle)
+
+
+## --bot-focus=grab: a staged grab demo. The host walks in and grabs every 3 s; the
+## client blocks, and in turn lets the grab land, breaks it, or jabs into its startup.
+func _bot_grab_demo(f: NetCodec.InputFrame) -> void:
+	var to: Vector3 = lock_target.global_position - global_position
+	var cam_yaw: float = _camera_rig.yaw if _camera_rig != null else 0.0
+	var local: Vector3 = Basis(Vector3.UP, -cam_yaw) * Vector3(to.x, 0.0, to.z)
+	var dist: float = Vector2(to.x, to.z).length()
+	var beat: int = _seq % 180
+	if peer_id == 1:
+		if fight.action == A.GRAB and fight.serial != _demo_serial:
+			_demo_serial = fight.serial
+			_demo_count += 1
+		# Every third grab is thrown from too far: a whiff, punished.
+		var stop_at: float = 1.8 if _demo_count % 3 == 2 else 1.05
+		if dist > stop_at and beat < 120:
+			f.move = Vector2(local.x, local.z).normalized() * 0.6
+		if beat == 120:
+			_grab_buffer = movement.input_buffer_time
+		return
+	var their: FighterState = lock_target.display_fight
+	if their.action == A.GRAB and their.serial != _demo_serial:
+		_demo_serial = their.serial
+		_demo_count += 1
+	f.guard = fight.action != A.GRABBED
+	match _demo_count % 3:
+		1:
+			if fight.action == A.GRABBED and fight.frame >= 2 and fight.serial != _demo_broke:
+				_demo_broke = fight.serial
+				_grab_buffer = movement.input_buffer_time
+		2:
+			# The grab whiffs from too far: step in and jab its recovery.
+			if their.action == A.GRAB:
+				f.guard = false
+				f.move = Vector2(local.x, local.z).normalized()
+			if their.action == A.GRAB and their.serial != _demo_broke:
+				_demo_broke = their.serial
+				_light_buffer = movement.input_buffer_time
 
 
 ## --bot: answers what the opponent does, so bot runs show the timing mechanics. Meets a
@@ -786,6 +836,38 @@ func _animate(delta: float) -> void:
 	_visual.rotation.x = lerpf(_visual.rotation.x, lie, 1.0 - exp(-8.0 * delta))
 
 
+## Caught in a grab, the drawn body hangs from the thrower's grabbing hand: it is moved
+## (drawing only, every peer alike) so its collar sits in that hand, which makes the grip
+## land wherever the two stand. Eases in over the catch and back out after.
+func _pin_to_thrower(delta: float) -> void:
+	var thrower: Player = null
+	if display_fight.action == A.GRABBED:
+		var best: float = INF
+		for sibling: Node in get_parent().get_children():
+			var p := sibling as Player
+			if p == null or p == self or p.display_fight == null or p.display_fight.action != A.THROWING:
+				continue
+			var d: float = p.global_position.distance_squared_to(global_position)
+			if d < best:
+				best = d
+				thrower = p
+	_pin_w = move_toward(_pin_w, 1.0 if thrower != null else 0.0, delta * (_animator.tuning.pin_in_rate if thrower != null else _animator.tuning.pin_out_rate))
+	if thrower != null:
+		var hand: Node3D = thrower._animator.rig.get("hand_l", null) as Node3D
+		var forearm: Node3D = thrower._animator.rig.get("forearm_l", null) as Node3D
+		var head: Node3D = _animator.rig.get("head", null) as Node3D
+		if hand != null and forearm != null and head != null and is_instance_valid(hand) and is_instance_valid(forearm) \
+				and is_instance_valid(head):
+			var grip: Vector3 = hand.global_position + (hand.global_position - forearm.global_position).normalized() * _animator.tuning.pin_grip_reach
+			var fwd: Vector3 = -_visual.global_transform.basis.z
+			# The collar, relative to the drawn body's origin (unaffected by moving it).
+			var collar: Vector3 = head.global_position - _visual.global_position + fwd * _animator.tuning.pin_collar_forward - Vector3.UP * _animator.tuning.pin_collar_drop
+			_pin_offset = grip - global_position - _visual.position - collar
+	if _pin_w <= 0.0:
+		_pin_offset = Vector3.ZERO
+	_visual.position += _pin_offset * _pin_w
+
+
 ## Locked on, the fighters look at each other (head, and the chest a little). Our own
 ## player follows our lock-on; other players' lock-on isn't sent, so they look at their
 ## nearest opponent when close enough to be fighting.
@@ -856,6 +938,12 @@ func _start_animation(s: FighterState) -> void:
 				_animator.hit_by(true, true)
 		A.DASH:
 			_animator.dash(combat.dash_move_frames)
+		A.GRAB:
+			_anim_call(&"play_track", [&"grab"])
+		A.THROWING:
+			_anim_call(&"play_track", [&"throw"])
+		A.GRABBED:
+			_anim_call(&"play_track", [&"grabbed"])
 		_:
 			_animator.cancel_moves()
 

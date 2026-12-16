@@ -130,7 +130,7 @@ static func step(s: FighterState, b: FighterSim.Buttons, t: CombatTuning) -> Ste
 				return r
 		A.GRABBED:
 			s.frame += 1
-			if s.frame <= t.throw_break_frames and b.grab:
+			if s.frame <= s.break_until and b.grab:
 				# Broke free in time: both are pushed apart, no damage.
 				break_throw(s, t)
 				r.broke_free = true
@@ -509,13 +509,16 @@ static func is_reaching(s: FighterState, t: CombatTuning) -> bool:
 
 
 ## Host: a grab caught `victim`. The thrower holds it for the knee and the throw.
-static func start_throw(thrower: FighterState, victim: FighterState, t: CombatTuning) -> void:
+## `late_ticks`: how late the victim's player sees the catch (its round trip), added to
+## its break window so lag doesn't eat it.
+static func start_throw(thrower: FighterState, victim: FighterState, t: CombatTuning, late_ticks: int = 0) -> void:
 	_set_action(thrower, A.THROWING, true)
 	if victim.is_barrage():
 		victim.barrage_cd = t.barrage_cooldown
 	_set_action(victim, A.GRABBED, true)
 	# Held until the throw lands; a little longer, so a lost ruling still lets go.
 	victim.stun = t.throw_frame + t.throw_break_frames
+	victim.break_until = mini(t.throw_break_frames + maxi(late_ticks, 0), t.throw_knee_frame - 1)
 
 
 ## Both fighters of a broken grab (or a grab meeting a grab): pushed apart, no damage.
@@ -561,6 +564,7 @@ static func reset(s: FighterState, t: CombatTuning) -> void:
 	s.rush_answer = 0
 	s.barrage_held = 0
 	s.tap_cd = 0
+	s.break_until = 0
 
 
 ## Host: a blow that would knock this fighter out leaves it on 1 hp in hitstun instead

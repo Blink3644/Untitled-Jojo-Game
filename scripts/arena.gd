@@ -376,7 +376,10 @@ func _try_grab(attacker: Player) -> void:
 			return
 		if not FighterSim.can_be_grabbed(target.fight, COMBAT):
 			continue
-		FighterSim.start_throw(attacker.fight, target.fight, COMBAT)
+		var late: int = 0
+		if target.peer_id != 1 and not target.is_dummy():
+			late = FighterSim.slow_time_delay([Lobby.pings.get(target.peer_id, 0)], COMBAT)
+		FighterSim.start_throw(attacker.fight, target.fight, COMBAT, late)
 		_holds[attacker.peer_id] = target.peer_id
 		target.face_toward(attacker.global_position)
 		attacker.face_toward(target.global_position)
@@ -478,8 +481,11 @@ static func hit_zone(attacker: Player) -> StringName:
 	if attacker == null or attacker.fight == null:
 		return &"head"
 	match attacker.fight.action:
-		FighterState.Action.HEAVY, FighterState.Action.DASH_HEAVY, FighterState.Action.HAMON_SPECIAL, FighterState.Action.THROWING:
+		FighterState.Action.HEAVY, FighterState.Action.DASH_HEAVY, FighterState.Action.HAMON_SPECIAL:
 			return &"body"
+		FighterState.Action.THROWING:
+			# The knee goes to the gut, the headbutt to the head.
+			return &"head" if attacker.fight.frame >= COMBAT.throw_frame else &"body"
 		FighterState.Action.BARRAGE, FighterState.Action.DASH_BARRAGE, FighterState.Action.CLASH:
 			return &"mixed"
 	return &"head"

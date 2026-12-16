@@ -59,6 +59,26 @@ const SHOVE: Dictionary = {
 	"arm_r": Vector3(92, 0, -10), "forearm_r": Vector3(6, 0, 0), "hand_r": Vector3(-55, 0, 0),
 	"leg_l": Vector3(34, 4, 0), "shin_l": Vector3(-30, 0, 0), "leg_r": Vector3(-30, 4, 0), "shin_r": Vector3(-4, 0, 0),
 }
+# Headbutt finisher: the grip yanks them in as the head cocks back, then snaps into theirs.
+const HB_WIND: Dictionary = {
+	"hips": Vector3(0, -8, 0), "torso": Vector3(14, 2, 0), "head": Vector3(20, 0, 0),
+	"arm_l": Vector3(104, 0, 10), "forearm_l": Vector3(34, 0, 0), "hand_l": Vector3(-20, 0, 0),
+	"arm_r": Vector3(10, 0, 24), "forearm_r": Vector3(90, 0, 0),
+	"leg_l": Vector3(24, 10, -4), "shin_l": Vector3(-26, 0, 0), "leg_r": Vector3(-20, 10, 4), "shin_r": Vector3(-18, 0, 0),
+}
+const HB_HIT: Dictionary = {
+	"hips": Vector3(-6, -4, 0), "torso": Vector3(-22, 0, 0), "head": Vector3(-30, 0, 0),
+	"arm_l": Vector3(84, 0, 10), "forearm_l": Vector3(62, 0, 0), "hand_l": Vector3(-25, 0, 0),
+	"arm_r": Vector3(-14, 0, 26), "forearm_r": Vector3(80, 0, 0),
+	"leg_l": Vector3(38, 6, -4), "shin_l": Vector3(-36, 0, 0), "leg_r": Vector3(-30, 6, 4), "shin_r": Vector3(-6, 0, 0),
+}
+const HEADBUTTED: Dictionary = {
+	"hips": Vector3(0, 0, 0), "torso": Vector3(18, 0, 0), "head": Vector3(42, 0, 0),
+	"arm_l": Vector3(60, 0, 20), "forearm_l": Vector3(50, 0, 0),
+	"arm_r": Vector3(30, 0, -50), "forearm_r": Vector3(30, 0, 0),
+	"leg_l": Vector3(10, 0, 0), "shin_l": Vector3(-20, 0, 0), "foot_l": Vector3(30, 0, 0),
+	"leg_r": Vector3(-6, 0, 0), "shin_r": Vector3(-26, 0, 0), "foot_r": Vector3(34, 0, 0),
+}
 const WHIFF: Dictionary = {
 	"hips": Vector3(0, -20, 0), "torso": Vector3(-14, 10, 0), "head": Vector3(-4, 12, 0),
 	"arm_l": Vector3(96, 0, 20), "forearm_l": Vector3(4, 0, 0), "hand_l": Vector3(-5, 0, 0),
@@ -106,7 +126,7 @@ const BREAK_A: Dictionary = {
 
 # Segments: [start, end, title, subtitle].
 const SEGMENTS: Array = [
-	[0, 150, "GRAB  vs  BLOCK", "Grab beats block: collar grab, knee, shove throw"],
+	[0, 150, "GRAB  vs  BLOCK", "Grab beats block: collar grab, knee, headbutt"],
 	[150, 250, "GRAB WHIFF", "Nothing to catch: long recovery, open to a punish"],
 	[250, 340, "THROW BREAK", "Press grab back within 0.2 s of being caught"],
 ]
@@ -232,11 +252,12 @@ func _tracks_for(s0: int) -> void:
 		# 1 = pinned), so the grip always lands, wherever the two stand.
 		a_track = [[0, {}, false, 0.0, 0.0], [12, {}, false, 0.0, 0.0], [20, REACH, true, 0.22, 0.0], [23, REACH, false, 0.22, 0.0],
 			[38, HOLD, false, 0.18, 0.0], [46, KNEE_UP, false, 0.18, 0.0], [52, KNEE_HIT, false, 0.2, 0.0], [62, KNEE_HIT, false, 0.2, 0.0],
-			[70, SHOVE, true, 0.3, 0.0], [84, SHOVE, true, 0.32, 0.0], [116, {}, false, 0.32, 0.0], [150, {}, false, 0.32, 0.0]]
+			[69, HB_WIND, false, 0.18, 0.0], [73, HB_HIT, false, 0.24, 0.0], [80, HB_HIT, false, 0.24, 0.0], [112, {}, false, 0.24, 0.0], [150, {}, false, 0.24, 0.0]]
 		b_track = [[0, BLOCK, false, 0.0, 0.0, 0.0], [18, BLOCK, false, 0.0, 0.0, 0.0], [21, CAUGHT, true, 0.0, 0.0, 1.0],
-			[38, CAUGHT, true, 0.0, 0.0, 1.0], [46, CAUGHT, true, 0.0, 0.0, 1.0], [52, FOLDED, false, 0.0, 0.0, 1.0], [64, FOLDED, false, 0.0, 0.0, 1.0],
-			[70, FLUNG, false, -0.05, 0.2, 0.0], [80, FLUNG, false, -0.9, 0.45, 0.0], [90, FLUNG, false, -1.7, 0.2, 0.0],
-			[96, LANDED, false, -2.0, 0.0, 0.0], [116, LANDED, false, -2.2, 0.0, 0.0], [150, {}, false, -2.2, 0.0, 0.0]]
+			[38, CAUGHT, true, 0.0, 0.0, 1.0], [46, CAUGHT, true, 0.0, 0.0, 1.0], [52, FOLDED, false, 0.0, 0.0, 1.0], [62, FOLDED, false, 0.0, 0.0, 1.0],
+			[69, CAUGHT, false, 0.0, 0.0, 1.0], [73, HEADBUTTED, false, 0.0, 0.0, 1.0], [80, HEADBUTTED, false, 0.0, 0.0, 1.0],
+			[84, FLUNG, false, -0.3, 0.3, 0.0], [92, FLUNG, false, -1.0, 0.5, 0.0], [102, FLUNG, false, -1.8, 0.2, 0.0],
+			[108, LANDED, false, -2.1, 0.0, 0.0], [124, LANDED, false, -2.3, 0.0, 0.0], [150, {}, false, -2.3, 0.0, 0.0]]
 	elif s0 == 150:
 		# Defender back-steps out of range; the attacker grabs air and stumbles.
 		a_track = [[0, {}, false, 0.0, 0.0], [14, {}, false, 0.0, 0.0], [22, REACH, true, 0.22, 0.0], [28, WHIFF, true, 0.34, 0.0],
@@ -314,7 +335,7 @@ func _beats(s0: int, lf: int) -> void:
 		elif lf < 62:
 			text = "Knee to the gut"
 		elif lf < 100:
-			text = "Shove throw: launched, 14 damage total"
+			text = "Headbutt: launched, 14 damage total"
 		else:
 			text = "Thrower recovers first"
 		if lf == 20 and _once("catch"):
@@ -322,8 +343,9 @@ func _beats(s0: int, lf: int) -> void:
 			b_anim.freeze(0.08)
 		if lf == 52 and _once("knee"):
 			HitFx.impact(world, contact + Vector3(0, -0.45, 0), HitFx.Kind.LIGHT, Vector3(1, 0, 0))
-		if lf == 70 and _once("shove"):
-			HitFx.impact(world, contact + Vector3(0.1, -0.1, 0), HitFx.Kind.HEAVY, Vector3(1, 0, 0))
+		if lf == 73 and _once("headbutt"):
+			var heads: Vector3 = ((a_anim.rig["head"] as Node3D).global_position + (b_anim.rig["head"] as Node3D).global_position) * 0.5 + Vector3(0, 0.1, 0)
+			HitFx.impact(world, heads, HitFx.Kind.HEAVY, Vector3(1, 0, 0))
 	elif s0 == 150:
 		if lf < 14:
 			text = "Defender reads it and steps back"
