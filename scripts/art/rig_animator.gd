@@ -113,6 +113,11 @@ var _barrage_imaged: Dictionary = {}
 var _barrage_prev: Dictionary = {}
 ## Barrage: arms land exactly on their poses, the chest, head and hips follow on a spring.
 var _barrage_body: bool = false
+## Wall of fists: detached ghost fists flashing in front during a barrage.
+var wall_fists: Array[Node3D] = []
+var _wall_age: Array[float] = []
+var _wall_carry: float = 0.0
+var _wall_n: int = 0
 var _image_age: Array[float] = []
 var _hit_t: float = -1.0
 var _hit_sign: float = 1.0
@@ -511,6 +516,12 @@ func step(dt: float) -> void:
 	_age_afterimages(frames)
 	if barrage_image != "":
 		_spawn_afterimage(barrage_image, true)
+	if _barrage and frames > 0.0 and _freeze_left <= 0.0:
+		_wall_carry += tuning.barrage_wall_rate * frames
+		while _wall_carry >= 1.0:
+			_wall_carry -= 1.0
+			_spawn_wall_fist()
+	_age_wall(frames)
 
 
 ## Moves each part toward its target pose: legs tightly, the rest through a spring
@@ -1170,8 +1181,11 @@ func _apply_barrage(pose: Dictionary) -> void:
 		var n: int = int(_barrage_aim.get(side, -1))
 		if n >= 0:
 			# A punch that sets off before the last one is home takes over from it smoothly.
-			e = maxf(_barrage_ext(_barrage_t - float(_barrage_start[side])),
-					_barrage_ext(_barrage_t - float(_barrage_prev.get(side, -1000.0)), true))
+			var e_new: float = _barrage_ext(_barrage_t - float(_barrage_start[side]))
+			# A new punch starts from where the last one's retract stopped, not the chamber.
+			if float(_barrage_prev.get(side, -1000.0)) > -1000.0:
+				e_new = (1.0 - t.barrage_retract) + t.barrage_retract * e_new
+			e = maxf(e_new, _barrage_ext(_barrage_t - float(_barrage_prev.get(side, -1000.0)), true))
 		ext[side] = e
 		if e <= 0.0:
 			continue
@@ -1264,7 +1278,9 @@ func _barrage_ext(a: float, returning: bool = false) -> float:
 	if a < 0.0:
 		return 1.0
 	var r: float = clampf(a / maxf(t.barrage_back_frames, 1.0), 0.0, 1.0)
-	return 1.0 - r * r * (3.0 - 2.0 * r)
+	# The fist only comes part of the way home (pistons from a half-bent arm), so the
+	# arms spend most of the flurry punched out.
+	return 1.0 - t.barrage_retract * r * r * (3.0 - 2.0 * r)
 
 
 func _apply_hit(pose: Dictionary) -> void:
@@ -1725,6 +1741,67 @@ func _make_ghost(copy: Node3D) -> void:
 	for g: Node in copy.find_children("*", "GeometryInstance3D", true, false):
 		(g as GeometryInstance3D).material_override = mat
 		(g as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+## One detached ghost fist somewhere in the wall in front of the chest, at full reach,
+## pointing at the target. Positions step through a low-discrepancy sequence so the wall
+## fills evenly instead of clumping.
+func _spawn_wall_fist() -> void:
+	var t: RigAnimationTuning = tuning
+	_wall_n += 1
+	var side: String = "r" if _wall_n % 2 == 0 else "l"
+	var hand: Node3D = rig.get("hand_" + side, null)
+	var arm_l: Node3D = rig.get("arm_l", null)
+	var arm_r: Node3D = rig.get("arm_r", null)
+	if hand == null or arm_l == null or arm_r == null or _rig_root == null:
+		return
+	var sl: Vector3 = _in_rig(arm_l).origin
+	var sr: Vector3 = _in_rig(arm_r).origin
+	var reach: float = _arm_length(side)
+	var centre: Vector3 = (sl + sr) * 0.5 + Vector3(0, -t.barrage_wall_drop, -reach)
+	var u: float = fposmod(_wall_n * 0.754877, 1.0) * 2.0 - 1.0
+	var v: float = fposmod(_wall_n * 0.569840, 1.0) * 2.0 - 1.0
+	var w: float = fposmod(_wall_n * 0.381966, 1.0)
+	var spread: Vector2 = t.barrage_wall_size
+	var copy: Node3D = hand.duplicate() as Node3D
+	copy.set_script(null)
+	var b := Basis(Vector3.RIGHT, deg_to_rad(90.0)) * Basis(Vector3.UP, deg_to_rad(u * 25.0))
+	copy.transform = Transform3D(b, centre + Vector3(u * spread.x, v * spread.y, -w * t.barrage_wall_depth))
+	_make_ghost(copy)
+	(copy.get_meta("fade") as StandardMaterial3D).albedo_color.a = t.barrage_wall_alpha
+	_rig_root.add_child(copy)
+	wall_fists.push_back(copy)
+	_wall_age.push_back(0.0)
+
+
+## Shoulder to knuckles, from the rig's rest layout.
+func _arm_length(side: String) -> float:
+	var n: float = 0.0
+	for key: String in ["forearm_" + side, "hand_" + side]:
+		n += (_rest_pos.get(key, Vector3.ZERO) as Vector3).length()
+	return n * 1.15
+
+
+func _age_wall(frames: float) -> void:
+	var life: float = maxf(tuning.barrage_wall_life, 1.0)
+	var i: int = 0
+	while i < wall_fists.size():
+		_wall_age[i] += frames
+		var img: Node3D = wall_fists[i]
+		if _wall_age[i] >= life or not is_instance_valid(img):
+			if is_instance_valid(img):
+				if img.is_inside_tree():
+					img.queue_free()
+				else:
+					img.free()
+			wall_fists.remove_at(i)
+			_wall_age.remove_at(i)
+			continue
+		# Each fist snaps forward as it fades: a punch seen only at its end.
+		img.position.z -= tuning.barrage_wall_drive * frames
+		var mat: StandardMaterial3D = img.get_meta("fade") as StandardMaterial3D
+		mat.albedo_color.a = tuning.barrage_wall_alpha * (1.0 - _wall_age[i] / life)
+		i += 1
 
 
 func _drop_last_afterimage() -> void:

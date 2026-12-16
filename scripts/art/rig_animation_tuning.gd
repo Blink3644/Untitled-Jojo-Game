@@ -220,8 +220,21 @@ extends Resource
 ## leaning; further out the body drives forward up to barrage_max_lean metres and the
 ## chest pitches this many degrees per metre of lean (the head stays on the target).
 @export var barrage_contact_range: float = 0.85
-@export var barrage_max_lean: float = 0.4
-@export var barrage_lean_pitch: float = 40.0
+@export var barrage_max_lean: float = 0.1
+@export var barrage_lean_pitch: float = 0.0
+## How far (0..1) each barrage fist pulls back between punches (1 = all the way to the
+## chamber); low keeps the arms mostly punched out, pistoning.
+@export var barrage_retract: float = 0.5
+## Wall of fists: detached ghost fists per 60 fps frame, their life (frames), opacity,
+## the wall's half-size (m, across and up), depth (m), how far below the shoulders its
+## centre sits (m), and how far each ghost drives forward per frame (m).
+@export var barrage_wall_rate: float = 3.0
+@export var barrage_wall_life: float = 7.0
+@export var barrage_wall_alpha: float = 0.7
+@export var barrage_wall_size: Vector2 = Vector2(0.42, 0.32)
+@export var barrage_wall_depth: float = 0.3
+@export var barrage_wall_drop: float = 0.08
+@export var barrage_wall_drive: float = 0.025
 ## Spring (Hz) the chest, head and hips follow the flurry on, so they drag behind the arms.
 @export var barrage_body_freq: float = 9.0
 ## Afterimages of the forearm and fist: life in frames, the most alive at once, and
