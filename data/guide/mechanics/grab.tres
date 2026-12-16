@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="GuideEntry" format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/guide/guide_entry.gd" id="1_oelup"]
+
+[resource]
+script = ExtResource("1_oelup")
+id = &"grab"
+section = "Grabs"
+title = "Grab"
+summary = "Beats a guard but loses to any strike. A caught fighter takes a knee and a headbutt."
+steps = PackedStringArray("Get close and press [grab].")
+timeline = PackedStringArray()
+tips = PackedStringArray("Deals {throw_knee.damage + throw_finish.damage} in total.", "Can\'t catch someone who is attacking, stunned or dashing.", "A miss leaves you open for {grab.recovery|s}.")

@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="GuideEntry" format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/guide/guide_entry.gd" id="1_b65dp"]
+
+[resource]
+script = ExtResource("1_b65dp")
+id = &"hamon_strike"
+section = "Hamon"
+order = 10
+title = "Hamon strike"
+summary = "With {hamon_strike_cost} or more banked, your next fresh jab becomes a Hamon strike."
+steps = PackedStringArray("Bank Hamon with [breathe].", "Press [light_attack].")
+timeline = PackedStringArray()
+tips = PackedStringArray("Hits for {hamon_strike.damage} and spends {hamon_strike_cost}.", "Jabs later in a combo and dash attacks never spend Hamon.")

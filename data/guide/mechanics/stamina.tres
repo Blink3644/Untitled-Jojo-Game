@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="GuideEntry" format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/guide/guide_entry.gd" id="1_tfcab"]
+
+[resource]
+script = ExtResource("1_tfcab")
+id = &"stamina"
+title = "Stamina"
+summary = "Attacks, dashes, sprinting and blocked hits all spend stamina. It refills after a short pause."
+steps = PackedStringArray()
+timeline = PackedStringArray()
+tips = PackedStringArray("Run out while guarding and your guard breaks: you can\'t act for {guard_broken_frames|s}.", "It refills slower while you hold guard.")

@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="GuideEntry" format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/guide/guide_entry.gd" id="1_xqw5i"]
+
+[resource]
+script = ExtResource("1_xqw5i")
+id = &"dash"
+order = 30
+title = "Dash"
+summary = "A fast quickstep that goes through attacks for a moment. Costs {dash_stamina} stamina."
+steps = PackedStringArray("Press [dash] while moving in any direction.", "Press [dash] during the end of an attack to cancel it.")
+timeline = PackedStringArray("Dodges|{dash_iframe_end - dash_iframe_start + 1}|window", "Open|{dash_frames - dash_iframe_end}|plain")
+timeline_caption = "You can't be hit during the pink part."
+tips = PackedStringArray()

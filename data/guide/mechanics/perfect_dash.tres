@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="GuideEntry" format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/guide/guide_entry.gd" id="1_44cl5"]
+
+[resource]
+script = ExtResource("1_44cl5")
+id = &"perfect_dash"
+section = "Defense"
+order = 20
+title = "Perfect dash"
+summary = "Dash through an attack at the last moment. Time slows and the attacker staggers, open to a dash attack."
+steps = PackedStringArray("Press [dash] just as the hit is about to land.")
+timeline = PackedStringArray("Perfect|{perfect_dash_frames}|gold", "Dodges|{dash_iframe_end - perfect_dash_frames}|window", "Open|{dash_frames - dash_iframe_end}|plain")
+timeline_caption = "The hit has to land in the first part of your dash."
+tips = PackedStringArray("Follow up with a dash jab or dash heavy.", "Dashing backward takes you too far to punish.")

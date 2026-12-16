@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="GuideEntry" format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/guide/guide_entry.gd" id="1_i4gyn"]
+
+[resource]
+script = ExtResource("1_i4gyn")
+id = &"dash_attacks"
+order = 40
+title = "Dash attacks"
+summary = "Attack as a dash ends for a faster version with more reach."
+steps = PackedStringArray("Press [dash], then [light_attack], [heavy_attack] or [barrage] as it ends.")
+timeline = PackedStringArray("Dash|{dash_attack_from}|plain", "Attack now|{dash_frames - dash_attack_from + dash_attack_grace}|gold")
+timeline_caption = "Press the attack inside the gold part."
+tips = PackedStringArray("The dash heavy breaks guard too.", "Great right after a perfect dash.")

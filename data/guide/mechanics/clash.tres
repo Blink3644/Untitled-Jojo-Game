@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="GuideEntry" format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/guide/guide_entry.gd" id="1_vd0hy"]
+
+[resource]
+script = ExtResource("1_vd0hy")
+id = &"clash"
+section = "Defense"
+order = 30
+title = "Barrage clash"
+summary = "When two barrages meet, both fighters lock together. Mash to win, and the winner lands a finisher."
+steps = PackedStringArray("Barrage into their barrage, or answer a blocked barrage with [barrage].", "Mash [barrage] faster than them.")
+timeline = PackedStringArray()
+tips = PackedStringArray("The finisher hits for {clash_finisher.damage}.", "An even mash knocks you both back.")

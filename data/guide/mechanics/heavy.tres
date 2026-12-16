@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="GuideEntry" format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/guide/guide_entry.gd" id="1_pickj"]
+
+[resource]
+script = ExtResource("1_pickj")
+id = &"heavy"
+order = 20
+title = "Heavy"
+summary = "A slower swing that breaks through a guard and leaves the blocker open."
+steps = PackedStringArray("Press [heavy_attack].")
+timeline = PackedStringArray()
+tips = PackedStringArray("Hits for {heavy.damage}.", "The wind-up is easy to see, so a quick dash can punish it.")
