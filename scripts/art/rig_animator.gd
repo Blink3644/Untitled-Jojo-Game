@@ -505,7 +505,7 @@ func step(dt: float) -> void:
 
 	_age_afterimages(frames)
 	if barrage_image != "":
-		_spawn_afterimage(barrage_image)
+		_spawn_afterimage(barrage_image, true)
 
 
 ## Moves each part toward its target pose: legs tightly, the rest through a spring
@@ -1652,13 +1652,15 @@ func _parent_rig_basis(node: Node3D) -> Basis:
 
 # --- Afterimages ----------------------------------------------------------------
 
-func _spawn_afterimage(side: String) -> void:
-	var forearm: Node3D = rig.get("forearm_" + side, null)
-	if forearm == null or _rig_root == null:
+## A ghost of the forearm and fist (single strikes) or of the whole arm (the barrage, so
+## the flurry reads as many arms, not as stray fists).
+func _spawn_afterimage(side: String, whole_arm: bool = false) -> void:
+	var part: Node3D = rig.get(("arm_" if whole_arm else "forearm_") + side, null)
+	if part == null or _rig_root == null:
 		return
-	var copy: Node3D = forearm.duplicate() as Node3D
+	var copy: Node3D = part.duplicate() as Node3D
 	copy.set_script(null)
-	copy.transform = _in_rig(forearm)
+	copy.transform = _in_rig(part)
 	_make_ghost(copy)
 	_rig_root.add_child(copy)
 	afterimages.push_front(copy)
