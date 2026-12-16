@@ -16,6 +16,8 @@ var film_side: bool = false
 
 var _shake: float = 0.0
 var _side: float = 0.0
+## Which side --record-side films from (+1 / -1).
+var _film_sign: float = 1.0
 
 var _target: Node3D
 
@@ -71,7 +73,13 @@ func _process(delta: float) -> void:
 	if film_side and lock_target != null:
 		var mid: Vector3 = (_target.global_position + lock_target.global_position) * 0.5
 		global_position = mid + Vector3.UP * (tuning.height - 0.3)
-		rotation = Vector3(deg_to_rad(-8.0), yaw + PI * 0.5, 0.0)
+		# Film from the side with more room (toward the arena's centre), so walls don't
+		# pull the camera into the fighters. Switches only when clearly better.
+		var to_centre := Vector3(-mid.x, 0.0, -mid.z)
+		var back_here: Vector3 = Basis(Vector3.UP, yaw + PI * 0.5 * _film_sign) * Vector3.BACK
+		if back_here.dot(to_centre) < -2.0:
+			_film_sign = -_film_sign
+		rotation = Vector3(deg_to_rad(-8.0), yaw + PI * 0.5 * _film_sign, 0.0)
 	# Shake: a quick random nudge that dies away.
 	_shake = maxf(0.0, _shake - delta * tuning.shake_decay)
 	# Locked on, the camera slides right so your own body doesn't hide the opponent.

@@ -475,6 +475,14 @@ static func reset(s: FighterState, t: CombatTuning) -> void:
 	s.tap_cd = 0
 
 
+## Host: a blow that would knock this fighter out leaves it on 1 hp in hitstun instead
+## (training dummy hits, which never end a round).
+static func survive_ko(s: FighterState, hitstun: int) -> void:
+	s.hp = maxi(1, s.hp)
+	_set_action(s, A.HITSTUN, true)
+	s.stun = hitstun
+
+
 ## Dashing out of an attack once its hits are done (the flow Elijah asked for).
 static func _can_dash_cancel(s: FighterState, t: CombatTuning) -> bool:
 	if not t.dash_cancels_recovery:

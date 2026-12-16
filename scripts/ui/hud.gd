@@ -113,10 +113,10 @@ func _process(delta: float) -> void:
 		return
 	var me: Player = _arena.get_player(multiplayer.get_unique_id())
 	var other: Player = null
+	# A real opponent first; the training dummy only when there's no one else.
 	for p: Player in _arena.get_players():
-		if p != me:
+		if p != me and (other == null or other.is_dummy()):
 			other = p
-			break
 	_show_fighter(0, me)
 	_show_fighter(1, other)
 	_lock_dot.target_point = Vector2.INF

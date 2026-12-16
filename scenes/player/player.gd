@@ -14,6 +14,8 @@ const CLIENT_COLOR: Color = Color(0.9, 0.3, 0.3)
 ## Voxel model per side when nobody picked one. Drop <id>.vox into user://characters/ to swap one (see CharacterModel).
 const HOST_MODEL_ID: String = "duelist_a"
 const CLIENT_MODEL_ID: String = "duelist_b"
+## The training dummy's player id. Real peer ids are random, so this one is just reserved.
+const DUMMY_ID: int = 999_999_999
 const MAX_SNAPSHOTS: int = 30
 const STATS_INTERVAL_S: float = 5.0
 ## Host: positions kept for lag compensation, one per physics tick (0.5 s).
@@ -27,6 +29,15 @@ const A := FighterState.Action
 @export var combat: CombatTuning
 
 var peer_id: int = 1
+## Host only: drives the training dummy (see DummyBrain). Null for real players.
+var brain: DummyBrain = null
+## Host: physics ticks this player has simulated, and the tick of its latest fresh guard
+## or dash press (for the dummy's timing readout).
+var sim_ticks: int = 0
+var last_guard_press: int = -1000
+var last_dash_press: int = -1000
+var _prev_guard: bool = false
+var _prev_dash: bool = false
 var display_name: String = ""
 var model_id: String = ""
 var spawn_position: Vector3 = Vector3.ZERO
@@ -145,6 +156,10 @@ func is_local() -> bool:
 	return peer_id == multiplayer.get_unique_id()
 
 
+func is_dummy() -> bool:
+	return peer_id == DUMMY_ID
+
+
 func facing_yaw() -> float:
 	return _facing_yaw
 
@@ -192,6 +207,13 @@ func _simulate(f: NetCodec.InputFrame) -> FighterSim.StepResult:
 	b.sprint = f.sprint
 	b.move_dir = dir
 	b.face = f.face
+	sim_ticks += 1
+	if f.guard and not _prev_guard:
+		last_guard_press = sim_ticks
+	if f.dash and not _prev_dash:
+		last_dash_press = sim_ticks
+	_prev_guard = f.guard
+	_prev_dash = f.dash
 	var r: FighterSim.StepResult = FighterSim.step(fight, b, combat)
 	if r.can_turn:
 		_facing_yaw = f.face
@@ -428,7 +450,16 @@ func _find_opponent() -> Player:
 # --- Host ----------------------------------------------------------------------
 
 func _server_tick(delta: float) -> void:
-	if is_local():
+	if brain != null:
+		var target: Player = _find_opponent()
+		var df: NetCodec.InputFrame = brain.think(self, target, combat)
+		_seq += 1
+		df.seq = _seq
+		var dr: FighterSim.StepResult = _simulate(df)
+		brain.used(dr)
+		_last_processed_seq = df.seq
+		_server_after_step(dr)
+	elif is_local():
 		var own: NetCodec.InputFrame = _gather_input(delta)
 		var r: FighterSim.StepResult = _simulate(own)
 		_use_buffers(r)

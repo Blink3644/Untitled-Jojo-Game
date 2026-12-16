@@ -25,6 +25,10 @@ var _resume: SlantButton
 var _character: SlantButton
 var _feedback: SlantButton
 var _leave: SlantButton
+var _dummy: SlantButton
+var _main_page: Control
+## The Dummy page (training dummy settings); swaps in for the main buttons.
+var dummy_page: DummyPanel
 var _report: ReportPanel
 var _ids: PackedStringArray = PackedStringArray()
 var _index: int = 0
@@ -41,8 +45,10 @@ func _init() -> void:
 func _ready() -> void:
 	_resume.focus_neighbor_bottom = _character.get_path()
 	_character.focus_neighbor_top = _resume.get_path()
-	_character.focus_neighbor_bottom = _feedback.get_path()
-	_feedback.focus_neighbor_top = _character.get_path()
+	_character.focus_neighbor_bottom = _dummy.get_path()
+	_dummy.focus_neighbor_top = _character.get_path()
+	_dummy.focus_neighbor_bottom = _feedback.get_path()
+	_feedback.focus_neighbor_top = _dummy.get_path()
 	_feedback.focus_neighbor_bottom = _leave.get_path()
 	_leave.focus_neighbor_top = _feedback.get_path()
 
@@ -65,16 +71,24 @@ func _build() -> void:
 	_panel.offset_right = PANEL_WIDTH
 	_root.add_child(_panel)
 
+	_main_page = Control.new()
+	_main_page.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_panel.add_child(_main_page)
+	dummy_page = DummyPanel.new()
+	dummy_page.visible = false
+	dummy_page.back_pressed.connect(close_dummy)
+	_panel.add_child(dummy_page)
+
 	var title := _label("MENU", 76, 8)
 	title.position = Vector2(64, 92)
 	title.rotation = deg_to_rad(-6.0)
 	title.add_theme_color_override(&"font_color", PINK)
-	_panel.add_child(title)
+	_main_page.add_child(title)
 
 	var box := VBoxContainer.new()
-	box.position = Vector2(70, 230)
-	box.add_theme_constant_override(&"separation", 36)
-	_panel.add_child(box)
+	box.position = Vector2(70, 215)
+	box.add_theme_constant_override(&"separation", 26)
+	_main_page.add_child(box)
 	_resume = SlantButton.new("RESUME")
 	_resume.pressed.connect(close)
 	box.add_child(_resume)
@@ -84,6 +98,10 @@ func _build() -> void:
 	_character.pressed.connect(func() -> void: _step(1))
 	_character.stepped.connect(_step)
 	box.add_child(_character)
+	_dummy = SlantButton.new("DUMMY")
+	_dummy.tooltip_text = "Spawn a training dummy and choose how it blocks, dodges and attacks."
+	_dummy.pressed.connect(open_dummy)
+	box.add_child(_dummy)
 	_feedback = SlantButton.new("FEEDBACK")
 	_feedback.tooltip_text = "Send a note (and the game log) about a bug or how something feels."
 	_feedback.pressed.connect(open_feedback)
@@ -95,7 +113,7 @@ func _build() -> void:
 	var note := _label("The fight keeps going while this is open.", 17, 2)
 	note.position = Vector2(74, 640)
 	note.modulate = Color(1, 1, 1, 0.7)
-	_panel.add_child(note)
+	_main_page.add_child(note)
 
 
 	_report = ReportPanel.new("FEEDBACK", "Bug, idea, or something that feels off?",
@@ -146,6 +164,18 @@ func _show_character() -> void:
 	_character.queue_redraw()
 
 
+func open_dummy() -> void:
+	_main_page.visible = false
+	dummy_page.visible = true
+	dummy_page.focus_first()
+
+
+func close_dummy() -> void:
+	dummy_page.visible = false
+	_main_page.visible = true
+	_dummy.grab_focus()
+
+
 func open_feedback() -> void:
 	_report.clear()
 	_report.visible = true
@@ -171,6 +201,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	if _report.visible and event.is_action_pressed(&"ui_cancel"):
 		get_viewport().set_input_as_handled()
 		close_feedback()
+		return
+	if dummy_page.visible and event.is_action_pressed(&"ui_cancel"):
+		get_viewport().set_input_as_handled()
+		close_dummy()
 		return
 	if event.is_action_pressed(&"release_mouse") or (_root.visible and event.is_action_pressed(&"ui_cancel")):
 		get_viewport().set_input_as_handled()
@@ -203,6 +237,8 @@ func close() -> void:
 	is_open = false
 	_root.visible = false
 	_report.visible = false
+	dummy_page.visible = false
+	_main_page.visible = true
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
