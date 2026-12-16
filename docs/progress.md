@@ -46,6 +46,7 @@
 
 ## Version switcher (PR, stacked on the changelog PR)
 - Named test builds (`-Test "Name"`), Versions card in the main menu corner, amber test tag, channel-aware auto-update, exact build match on join with "Switch and join". End-to-end check needs a real main release with this code, then a test release.
+- Network version is automatic: `Lobby.PROTOCOL_VERSION` is gone. Joins compare a `NetFingerprint` (hash of the game's scripts, scenes and data, baked into exports by the build scripts), so parallel branches no longer collide on the number and a forgotten bump can't let mismatched builds desync. Two downloaded builds still compare release tags first, so a friend on another release always gets "Switch and join".
 
 - Grab (branch `claude/grab`): G / right trigger. Beats any guard, loses to strikes (startup and active frames can't be grabbed, recovery can). Landed grab = collar hold, knee (4) at frame 20, headbutt (10, knockback) at frame 34. Victim breaks free by pressing grab inside `throw_break_frames`, stretched by their round trip so 200 ms players can still break. Grab vs grab = both break. Host keeps `_holds` and releases if the thrower is hit out. Animation tracks in `rig_animation_default.tres` (`grab_track` etc.) follow the fight frame, victim's collar pinned to the thrower's hand in `player.gd`. Tuning in `combat_tuning.tres` Grab group. Demo bot: `--bot --bot-focus=grab`; `--record-side=1/-1` fixes the film side. PROTOCOL 10.
 ## Known bugs

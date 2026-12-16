@@ -34,6 +34,7 @@ func _initialize() -> void:
 	_test_model_ids()
 	_test_pause_menu()
 	_test_changelog()
+	_test_net_fingerprint()
 
 
 ## Tests that need nodes inside the scene tree run on the first frame, once it is live.
@@ -1027,6 +1028,20 @@ func _test_loose_parts() -> void:
 	for file: String in ["zz_loose_test.vox", "zz_loose_test.json", "zz_loose_test_parts/hips.vox", "zz_loose_test_parts/torso.vox"]:
 		DirAccess.remove_absolute(dir + file)
 	DirAccess.remove_absolute(dir + "zz_loose_test_parts")
+
+
+func _test_net_fingerprint() -> void:
+	var fp: String = NetFingerprint.compute()
+	_check(fp.length() == NetFingerprint.LENGTH and fp.is_valid_hex_number(), "fingerprint is %d hex digits" % NetFingerprint.LENGTH)
+	_check(NetFingerprint.compute() == fp, "fingerprint is stable")
+	_check(NetFingerprint.current() == fp, "run from source, current() hashes the source")
+	var a: Dictionary[String, String] = {"res://a.gd": "var x = 1\n", "res://b.tres": "[res]\n"}
+	var b: Dictionary[String, String] = {"res://b.tres": "[res]\r\n", "res://a.gd": "var x = 1\r\n"}
+	_check(NetFingerprint.digest(a) == NetFingerprint.digest(b), "fingerprint ignores file order and CRLF line endings")
+	var c: Dictionary[String, String] = {"res://a.gd": "var x = 2\n", "res://b.tres": "[res]\n"}
+	_check(NetFingerprint.digest(a) != NetFingerprint.digest(c), "a changed number changes the fingerprint")
+	var d: Dictionary[String, String] = {"res://c.gd": "var x = 1\n", "res://b.tres": "[res]\n"}
+	_check(NetFingerprint.digest(a) != NetFingerprint.digest(d), "a renamed file changes the fingerprint")
 
 
 ## The barrage reaches only as far as its fists, and each hit slides the victim to the
