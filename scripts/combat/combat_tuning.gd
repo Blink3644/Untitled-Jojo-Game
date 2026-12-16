@@ -106,8 +106,13 @@ extends Resource
 ## Frames of the dash (from its start) during which hits pass through you.
 @export var dash_iframe_start: int = 1
 @export var dash_iframe_end: int = 8
-## A hit dodged in the dash's first frames (before this one) is a perfect dash: slow time.
+## A hit dodged in the dash's first frames (before this one) is a perfect dash: slow time,
+## and the attacker's move ends.
 @export var perfect_dash_frames: int = 6
+## Frames the attacker is left open after a perfect dash ends its move. Longer than the
+## perfect block stagger: the dodger first has to finish the dash and come back in (a
+## sideways or forward dash punishes with a dash attack; a straight back-dash is too far).
+@export var perfect_dodge_stagger_frames: int = 32
 ## Movement speed in the dash's recovery, as a fraction of walk speed.
 @export var dash_recovery_speed_scale: float = 0.3
 ## Whether a dash can cut an attack's recovery short (after its hit frames).

@@ -325,6 +325,8 @@ func resolve_hit(attacker: Player, m: MoveData) -> void:
 		var dodged: bool = result == FighterSim.HitResult.DODGED or result == FighterSim.HitResult.PERFECT_DODGE
 		if result == FighterSim.HitResult.PERFECT_BLOCK:
 			FighterSim.apply_parried(attacker.fight, COMBAT)
+		elif result == FighterSim.HitResult.PERFECT_DODGE:
+			FighterSim.apply_dodged(attacker.fight, COMBAT)
 		elif not dodged:
 			target.apply_knockback(attacker.global_position, m, bool(outcome["blocked"]))
 		if result == FighterSim.HitResult.PERFECT_BLOCK or result == FighterSim.HitResult.PERFECT_DODGE:
@@ -337,8 +339,8 @@ func resolve_hit(attacker: Player, m: MoveData) -> void:
 		_dummy_after_damage(attacker, target, lost)
 		_dummy_readout(attacker, target, result, before, front)
 		var args: Array = [attacker.peer_id, target.peer_id, int(result), lost, target.fight.hp, from_front, m.hitstop, swing]
-		print("[fight] t=%.2f %s hit %s: %s, %d damage, %d hp left (rewind %d ms)" % [Engine.get_physics_frames() / float(FighterSim.TICK_RATE),
-			attacker.display_name, target.display_name, FighterSim.HitResult.keys()[result], outcome["damage"], target.fight.hp, roundi(rewind * 1000.0)])
+		print("[fight] t=%.2f %s hit %s with %s: %s, %d damage, %d hp left (rewind %d ms)" % [Engine.get_physics_frames() / float(FighterSim.TICK_RATE),
+			attacker.display_name, target.display_name, m.resource_path.get_file().get_basename(), FighterSim.HitResult.keys()[result], outcome["damage"], target.fight.hp, roundi(rewind * 1000.0)])
 		_show_hit(args)
 		for peer: int in ready_peers:
 			if peer != 1:
