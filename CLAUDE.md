@@ -76,6 +76,15 @@ All design decisions: `docs/game-design.md`, organized by milestone. Before star
 - End each session by updating `docs/progress.md`: what works, what's next, known bugs
 - Every PR a player could notice adds a note file in `changes/` (one plain sentence per line, `New:` / `Changed:` / `Fixed:`; see `changes/README.md`). Releases turn these into the in-game "What's new" card
 
+## Mockup and Review Clips
+Film moves with one command instead of writing a one-off recorder:
+`tools/clip.sh move=heavy a=josuke b=dio react=block name=heavy_block`
+- Writes `<name>_full_speed.mp4` (60 fps), `<name>_half_speed.mp4` and `<name>_storyboard.png` (labelled key frames + phase timeline) to `/mnt/project-files/art/previews/clips/` (`to=` changes it). About 20-40 s per clip on the cloud CPU.
+- `move=` any game move (`jab`, `jabs`, `heavy`, `hamon_strike`, `hamon_special`, `dash_jab`, `knee`, `barrage`, `dash_barrage`, `clash`, `dash`), comma-chained, with frame data from `data/combat/`. `react=` hit, block, perfect, dash or none.
+- A move the game can't play yet: extend `tools/clip_move.gd` (keyframe tracks over the stance, see `tools/clip_moves/grab.gd`) and pass `move=res://tools/clip_moves/<name>.gd`.
+- `renderer=forward` for glow/HDR effects (slower). Needs pack models with parts; the script copies them from the project's models_anim_ready folder.
+- Review the storyboard first (one image); open the video only when motion between key frames is in question.
+
 ## Output Preferences
 - Short summaries: what changed, how to test it, what to try in-game
 - Ask me before adding new systems, packages or addons
