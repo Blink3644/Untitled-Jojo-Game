@@ -16,6 +16,9 @@ var _settings: MenuSettings
 var _share_ip: String = ""
 ## Command-line --host/--join runs (tests, bots) don't overwrite the remembered name and address.
 var _auto_started: bool = false
+## Player-facing changelog shipped next to the exe (newest first); empty in the editor.
+var _changelog: Array[Dictionary] = []
+var _whats_new_link: WhatsNewPanel.Link
 
 
 func _ready() -> void:
@@ -36,6 +39,7 @@ func _ready() -> void:
 		if not _join_button.disabled:
 			_on_join_pressed())
 	_status_label.text = Lobby.last_message
+	_add_whats_new_link()
 	_host_button.pressed.connect(_on_host_pressed)
 	_join_button.pressed.connect(_on_join_pressed)
 	Lobby.join_failed.connect(_on_join_failed)
@@ -191,3 +195,52 @@ func _on_update_status(text: String) -> void:
 
 func _on_update_finished() -> void:
 	_set_buttons_enabled(true)
+	if not _auto_started and not Lobby.auto_start_pending:
+		_show_whats_new_after_update()
+
+
+## "Update 8 · What's new" in the bottom-right corner, when this build has a changelog.
+func _add_whats_new_link() -> void:
+	_changelog = Changelog.load_entries()
+	if _changelog.is_empty():
+		return
+	_whats_new_link = WhatsNewPanel.Link.new(WhatsNewPanel.current_title(_changelog))
+	_whats_new_link.tooltip_text = CrashReporter.build_version()
+	_whats_new_link.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 18)
+	_whats_new_link.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_whats_new_link.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_whats_new_link.pressed.connect(func() -> void:
+		_open_whats_new(_changelog, "You're on %s." % WhatsNewPanel.current_title(_changelog)))
+	add_child(_whats_new_link)
+
+
+## The first launch of a new release shows what changed since the version the player last
+## saw. Brand new players and local builds skip it (the link is still there).
+func _show_whats_new_after_update() -> void:
+	var version: String = CrashReporter.build_version()
+	if _changelog.is_empty() or not version.begins_with(Updater.TAG_PREFIX) or _settings.last_seen_version == version:
+		return
+	var last_seen: String = _settings.last_seen_version
+	var first_run: bool = not _settings.existed
+	_settings.last_seen_version = version
+	_settings.save_to()
+	if first_run:
+		return
+	var unseen: Array[Dictionary] = Changelog.unseen(_changelog, last_seen)
+	if unseen.is_empty():
+		return
+	var subtitle: String = "You're on %s." % WhatsNewPanel.current_title(_changelog)
+	if unseen.size() > 1:
+		subtitle = "You're on %s. Here's everything since %s." % [WhatsNewPanel.current_title(_changelog), _title_of(last_seen)]
+	_open_whats_new(unseen, subtitle)
+
+
+func _title_of(version: String) -> String:
+	for e: Dictionary in _changelog:
+		if str(e.get("version", "")) == version:
+			return str(e.get("title", ""))
+	return "your last version"
+
+
+func _open_whats_new(entries: Array[Dictionary], subtitle: String) -> void:
+	add_child(WhatsNewPanel.Overlay.new(entries, subtitle, _host_button))

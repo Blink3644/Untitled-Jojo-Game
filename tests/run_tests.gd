@@ -31,6 +31,7 @@ func _initialize() -> void:
 	_test_hit_geometry()
 	_test_model_ids()
 	_test_pause_menu()
+	_test_changelog()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures > 0 else 0)
 
@@ -117,12 +118,15 @@ func _test_menu_settings_roundtrip() -> void:
 	s.player_name = "Tester"
 	s.last_address = "100.64.0.7"
 	s.character = "star_platinum"
+	s.last_seen_version = "playtest-abc1234"
 	_check(s.save_to(path) == OK, "menu settings save")
 	var back: MenuSettings = MenuSettings.load_from(path)
 	_check(back.player_name == "Tester" and back.last_address == "100.64.0.7", "menu settings roundtrip")
 	_check(back.character == "star_platinum", "menu remembers the character")
+	_check(back.last_seen_version == "playtest-abc1234" and back.existed, "menu remembers the last What's new it showed")
 	var missing: MenuSettings = MenuSettings.load_from("user://does_not_exist.cfg")
 	_check(missing.player_name.is_empty() and missing.last_address.is_empty(), "missing settings give defaults")
+	_check(not missing.existed, "missing settings mark a brand new player")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
 
@@ -774,3 +778,33 @@ func _test_barrage_clash() -> void:
 	FighterSim.start_clash(e)
 	_run(e, idle, Combat.clash_frames + Combat.clash_ruling_timeout)
 	_check(e.action == FighterState.Action.NONE, "a clash with no ruling lets go")
+
+
+func _test_changelog() -> void:
+	var note: Dictionary = Changelog.parse_note("# comment\nNew: A thing\n\nfixed:  Another  \nRelease: playtest-x\n")
+	_check(note.release == "playtest-x" and note.items.size() == 2 and note.errors.is_empty(), "changelog note parses")
+	_check(note.items[1].kind == "fixed" and note.items[1].text == "Another", "changelog note kinds are case-insensitive")
+	_check(Changelog.parse_note("Added a thing").errors.size() == 1, "changelog note flags a line with no kind")
+	# Every note in the repo must parse, so a typo fails here instead of at release time.
+	for file: String in DirAccess.get_files_at("res://changes"):
+		if file.ends_with(".md") and file.to_lower() != "readme.md":
+			var n: Dictionary = Changelog.parse_note(FileAccess.get_file_as_string("res://changes".path_join(file)))
+			_check(n.errors.is_empty() and not n.items.is_empty(), "changes/%s has valid notes" % file)
+	var entries: Array[Dictionary] = [
+		{"version": "playtest-c", "title": "Update 3", "items": [{"kind": "new", "text": "c"}]},
+		{"version": "playtest-b", "title": "Update 2", "items": [{"kind": "new", "text": "b"}]},
+		{"version": "playtest-a", "title": "Update 1", "items": [{"kind": "new", "text": "a"}]},
+	]
+	_check(Changelog.unseen(entries, "playtest-a").size() == 2, "What's new shows every update since the last one seen")
+	_check(Changelog.unseen(entries, "playtest-c").is_empty(), "What's new shows nothing when up to date")
+	_check(Changelog.unseen(entries, "").size() == 1, "What's new shows only the newest update when the last one is unknown")
+	_check(Changelog.short_date("2026-12-16") == "Dec 16" and Changelog.short_date("soon") == "soon", "changelog short dates")
+	var md: String = Changelog.to_markdown({"items": [{"kind": "fixed", "text": "f"}, {"kind": "new", "text": "n"}]})
+	_check(md == "**New**\n- n\n\n**Fixed**\n- f", "release notes group by kind")
+	var path: String = "user://test_changelog.json"
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	f.store_string(JSON.stringify({"format": Changelog.FORMAT_VERSION, "entries": entries}))
+	f.close()
+	_check(Changelog.load_entries(path).size() == 3, "changelog.json loads")
+	_check(Changelog.load_entries("user://no_changelog.json").is_empty(), "missing changelog.json gives no entries")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))

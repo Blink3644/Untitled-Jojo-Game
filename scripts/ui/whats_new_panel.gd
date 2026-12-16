@@ -1,8 +1,7 @@
 class_name WhatsNewPanel
 extends Control
 ## "What's new" card: the player-facing changelog, newest update first.
-## Entries are Dictionaries: {"title": "Update 7", "date": "Dec 16", "version": "playtest-abc1234",
-## "items": [{"kind": "new" | "changed" | "fixed", "text": "..."}]}.
+## Entries come from Changelog.load_entries() (newest first). Open it with WhatsNewPanel.Overlay.
 
 signal closed
 
@@ -63,7 +62,7 @@ func _build() -> void:
 	add_child(_ok)
 
 
-## `subtitle` sits under the title, e.g. "You're on Update 7. Here's what changed since Update 5."
+## `subtitle` sits under the title, e.g. "You're on Update 8. Here's everything since Update 6."
 func show_entries(entries: Array, subtitle: String) -> void:
 	_subtitle.text = subtitle
 	for c: Node in _list.get_children():
@@ -74,7 +73,7 @@ func show_entries(entries: Array, subtitle: String) -> void:
 			var gap := Control.new()
 			gap.custom_minimum_size = Vector2(0, 10)
 			_list.add_child(gap)
-		_list.add_child(_header(str(e.get("title", "")), str(e.get("date", "")), str(e.get("version", ""))))
+		_list.add_child(_header(str(e.get("title", "")), Changelog.short_date(str(e.get("date", ""))), str(e.get("version", ""))))
 		for item: Dictionary in e.get("items", []):
 			_list.add_child(_row(str(item.get("kind", "changed")), str(item.get("text", ""))))
 
@@ -218,3 +217,49 @@ class Link extends Button:
 		for s: StringName in [&"normal", &"hover", &"pressed", &"focus", &"hover_pressed"]:
 			add_theme_stylebox_override(s, StyleBoxEmpty.new())
 		mouse_entered.connect(grab_focus)
+
+
+## Title of the update this build is ("Update 8", or "This build" for local builds).
+static func current_title(entries: Array[Dictionary]) -> String:
+	var version: String = Changelog.build_version()
+	for e: Dictionary in entries:
+		if str(e.get("version", "")) == version:
+			return str(e.get("title", ""))
+	return str(entries[0].get("title", "")) if not entries.is_empty() else ""
+
+
+## Dimmed full-screen layer with the card in the middle. Frees itself when closed and hands
+## focus back to `return_focus`.
+class Overlay extends CanvasLayer:
+	signal dismissed
+
+	var card: WhatsNewPanel
+	var _return_focus: Control
+
+	func _init(entries: Array[Dictionary], subtitle: String, return_focus: Control = null) -> void:
+		layer = 30
+		process_mode = Node.PROCESS_MODE_ALWAYS
+		_return_focus = return_focus
+		var dim := ColorRect.new()
+		dim.color = Color(INK, 0.7)
+		dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+		dim.mouse_filter = Control.MOUSE_FILTER_STOP
+		add_child(dim)
+		card = WhatsNewPanel.new(Vector2(800, 610))
+		card.set_anchors_preset(Control.PRESET_CENTER)
+		card.offset_left = -400.0
+		card.offset_right = 400.0
+		card.offset_top = -280.0
+		card.offset_bottom = 330.0
+		add_child(card)
+		card.show_entries(entries, subtitle)
+		card.closed.connect(_close)
+
+	func _ready() -> void:
+		card.focus_ok()
+
+	func _close() -> void:
+		if _return_focus != null and is_instance_valid(_return_focus) and _return_focus.is_visible_in_tree():
+			_return_focus.grab_focus()
+		dismissed.emit()
+		queue_free()

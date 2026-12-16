@@ -40,6 +40,10 @@ echo "== Exporting Windows build"
 "$GODOT" --headless --path "$ROOT" --export-release "Windows Desktop" "$OUT/StandGame.exe"
 [[ -f "$OUT/StandGame.exe" ]] || { echo "Export failed: no StandGame.exe" >&2; exit 1; }
 
+echo "== Writing the What's new changelog"
+"$GODOT" --headless --path "$ROOT" --script res://tools/make_changelog.gd -- \
+	--out="$OUT/changelog.json" --notes="$ROOT/build/release_notes.md" ${VERSION:+--version="$VERSION"}
+
 if [[ "$USE_PACK" == 1 && -n "$PACK" ]]; then
 	[[ -d "$PACK" ]] || { echo "Character pack not found: $PACK" >&2; exit 1; }
 	[[ -f "$PACK/CREDITS.md" ]] || { echo "The character pack needs a CREDITS.md listing each model's author and license (CC-BY requires credit)." >&2; exit 1; }
