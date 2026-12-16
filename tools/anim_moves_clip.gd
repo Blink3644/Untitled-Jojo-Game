@@ -128,7 +128,7 @@ func _process(delta: float) -> bool:
 	if frame == 139:
 		ha.freeze(0.12)
 		fa.freeze(0.12)
-		fa.hit_by(true, true)
+		fa.hit_by(true, true, &"body")
 		_lunge(foe_pivot, -0.35, 6)
 	# Barrage clash.
 	if frame == 172:

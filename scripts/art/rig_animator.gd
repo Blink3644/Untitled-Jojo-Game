@@ -118,6 +118,7 @@ var _hit_t: float = -1.0
 var _hit_sign: float = 1.0
 var _hit_heavy: bool = false
 var _hit_count: int = 0
+var _hit_body: bool = false
 ## Impact squash clock (frames since the hit, -1 when idle) and its strength.
 var _squash_t: float = -1.0
 ## A strike is whipping out: parts chase the pose on fast, springy follow (with overshoot
@@ -352,8 +353,12 @@ func hit(from_front: bool) -> void:
 
 
 ## Recoil from a hit; heavy hits throw the body further and take longer to recover.
-func hit_by(from_front: bool, heavy: bool) -> void:
+## `zone`: where it landed. &"head" snaps the head and chest back; &"body" folds the
+## body forward over the blow (a knee or a hook to the gut doesn't knock you upright);
+## &"mixed" alternates the two (a barrage's many hits).
+func hit_by(from_front: bool, heavy: bool, zone: StringName = &"head") -> void:
 	_hit_t = 0.0
+	_hit_body = zone == &"body" or (zone == &"mixed" and _hit_count % 2 == 1)
 	_hit_sign = 1.0 if from_front else -1.0
 	_hit_heavy = heavy
 	_hit_count += 1
@@ -1251,14 +1256,18 @@ func _apply_hit(pose: Dictionary) -> void:
 	var size: float = t.hit_heavy_scale if _hit_heavy else 1.0
 	# Alternate a twist so a string of hits doesn't repeat the same pose.
 	var twist: float = t.hit_twist * (1.0 if _hit_count % 2 == 0 else -1.0)
-	for key: String in t.hit_pose:
-		var add: Vector3 = t.hit_pose[key]
+	var over: Dictionary = t.hit_body_pose if (_hit_body and not t.hit_body_pose.is_empty()) else t.hit_pose
+	for key: String in over:
+		var add: Vector3 = over[key]
 		add.x *= _hit_sign
 		pose[key] = (pose.get(key, Vector3.ZERO) as Vector3) + add * _reaction_k(key, _hit_t, frames, hold) * size
 	pose["torso"] = (pose.get("torso", Vector3.ZERO) as Vector3) + Vector3(0, twist, twist * 0.3) * _reaction_k("torso", _hit_t, frames, hold)
 	pose["head"] = (pose.get("head", Vector3.ZERO) as Vector3) + Vector3(0, twist * 0.6, 0) * _reaction_k("head", _hit_t, frames, hold)
 	# The hips are shoved back (forward when hit from behind) and down.
 	var push: Vector2 = t.hit_heavy_push if _hit_heavy else t.hit_push
+	if _hit_body:
+		# Folding over the blow: the hips are driven back and the knees give more.
+		push = Vector2(push.x * t.hit_body_push_scale, push.y + t.hit_body_sink)
 	_hips_offset += Vector3(0, -push.y, push.x * _hit_sign) * k
 
 

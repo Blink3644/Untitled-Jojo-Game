@@ -7,7 +7,7 @@ extends SceneTree
 ##   MOVE=heavy xvfb-run -a godot --rendering-method gl_compatibility --resolution 960x720 \
 ##     --fixed-fps 60 --write-movie out/f.png --script res://tools/motion_study.gd
 ##   python3 tools/motion_study.py out
-## MOVE: jab, heavy, dash_jab, knee, deflect, stagger, hit, heavy_hit, barrage, clash.
+## MOVE: jab, heavy, dash_jab, knee, deflect, stagger, hit, heavy_hit, body_hit, barrage, clash.
 ## MODEL picks the character (default josuke). SIDE=r|l picks the striking side.
 
 const PRE: int = 20
@@ -85,10 +85,10 @@ func _start_move() -> void:
 			anim.stagger(40)
 			anim.freeze(0.08)
 			phases = {"startup": 0, "active": t.stagger_hold_frames, "recovery": 40}
-		"hit", "heavy_hit":
-			anim.hit_by(true, move == "heavy_hit")
-			anim.freeze(0.12 if move == "heavy_hit" else 0.08)
-			var n: int = t.hit_heavy_frames if move == "heavy_hit" else t.hit_frames
+		"hit", "heavy_hit", "body_hit":
+			anim.hit_by(true, move != "hit", &"body" if move == "body_hit" else &"head")
+			anim.freeze(0.08 if move == "hit" else 0.12)
+			var n: int = t.hit_frames if move == "hit" else t.hit_heavy_frames
 			phases = {"startup": 0, "active": t.hit_hold_frames, "recovery": n}
 		"barrage", "clash":
 			anim.start_barrage()

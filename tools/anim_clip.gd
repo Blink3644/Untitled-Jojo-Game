@@ -269,7 +269,8 @@ func _process(delta: float) -> bool:
 		else:
 			victim.cancel_moves()
 			if victim.has_method("hit_by"):
-				victim.call("hit_by", true, bool(h[2]))
+				# Heavies land on the body (the victim folds), jabs on the head.
+				victim.call("hit_by", true, bool(h[2]), &"body" if bool(h[2]) else &"head")
 			else:
 				victim.hit(true)
 			# Knocked back about as far as the striker stepped in, so the spacing holds.

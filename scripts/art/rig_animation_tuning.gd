@@ -234,6 +234,12 @@ extends Resource
 @export var hit_heavy_frames: int = 30
 ## Chest twist (degrees), alternating left and right hit to hit.
 @export var hit_twist: float = 10.0
+## A body hit (knee, heavy, gut shot) laid on instead of hit_pose: the chest folds forward
+## over the blow, the chin drops, the arms pull in. X is flipped for hits from behind.
+@export var hit_body_pose: Dictionary = {}
+## Body hits drive the hips back this much more (times the push) and sink them (metres).
+@export var hit_body_push_scale: float = 1.3
+@export var hit_body_sink: float = 0.04
 ## The hips are shoved (back, down) in metres, light and heavy.
 @export var hit_push: Vector2 = Vector2(0.06, 0.02)
 @export var hit_heavy_push: Vector2 = Vector2(0.14, 0.06)

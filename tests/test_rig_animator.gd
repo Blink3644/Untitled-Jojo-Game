@@ -36,6 +36,7 @@ func _init() -> void:
 	test_barrage_alternates_and_leaves_afterimages()
 	test_hit_snaps_then_recovers()
 	test_hit_shows_during_hitstop()
+	test_body_hit_folds_forward()
 	test_barrage_punches_spread()
 	test_fists_close_to_fight()
 	test_hit_squashes_torso()
@@ -277,6 +278,24 @@ func test_hit_snaps_then_recovers() -> void:
 	_run(a, 1.0)
 	# Compare with the live target: the guard chest breathes, so it never sits still.
 	check(_rot(a, "torso").distance_to(a.target_rotation("torso")) < 1.0, "the chest eases back to its guard pose")
+
+
+## A knee or a gut shot folds the chest forward over the blow; a jab to the head throws
+## it back.
+func test_body_hit_folds_forward() -> void:
+	var a := _make()
+	a.set_guard(true)
+	_run(a, 1.0)
+	var guard_torso: Vector3 = _rot(a, "torso")
+	a.hit_by(true, true, &"body")
+	a.step(FRAME)
+	check(_rot(a, "torso").x < guard_torso.x - 8.0, "a body hit folds the chest forward (-X) (%.1f)" % _rot(a, "torso").x)
+	var b := _make()
+	b.set_guard(true)
+	_run(b, 1.0)
+	b.hit_by(true, false, &"head")
+	b.step(FRAME)
+	check(_rot(b, "head").x > guard_torso.x, "a head hit snaps the head back")
 
 
 func test_hit_shows_during_hitstop() -> void:
