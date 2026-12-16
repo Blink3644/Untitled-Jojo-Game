@@ -26,8 +26,8 @@ const ROWS: Array = [
 		"What it throws at you, on a loop, so you can practise blocking and dodging it."],
 	[&"movement", "MOVEMENT", ["Stand still", "Strafe", "Chase"],
 		"Strafe circles you at mid range. Chase walks into range before attacking."],
-	[&"health", "HEALTH", ["Infinite", "Refill"],
-		"Refill: normal health, back to full a moment after a combo ends."],
+	[&"health", "HEALTH", ["Infinite", "Refill", "Respawn"],
+		"Refill: takes damage, back to full a moment after a combo ends.\nRespawn: takes damage with no regen, gets back up at full health when knocked out."],
 	[&"reaction", "REACTION", ["Instant", "Fast", "Human"],
 		"How long it takes to see your attack and react.\nInstant: 0 ms, Fast: 120 ms, Human: 250 ms."],
 ]

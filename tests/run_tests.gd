@@ -133,6 +133,8 @@ func _test_character_pack_paths() -> void:
 	_check(not CharacterPack.is_safe_relative("/etc/passwd"), "pack rejects absolute paths")
 	_check(not CharacterPack.is_safe_relative("C:/x.vox"), "pack rejects drive paths")
 	_check(CharacterPack.root().is_empty() or DirAccess.dir_exists_absolute(CharacterPack.root()), "pack root is empty or exists")
+	# Every Dummy page health value has a matching behaviour (Infinite, Refill, Respawn).
+	_check(DummyBrain.value_count(&"health") == DummyBrain.Health.size(), "dummy health row matches its modes")
 	# The training dummy must wear an animated model when one exists (a partless one stands frozen).
 	_check(not CharacterModel.has_rig("duelist_a"), "built-in duelist has no animation parts")
 	var dummy_ids: PackedStringArray = CharacterModel.animated_models()
