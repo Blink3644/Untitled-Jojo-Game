@@ -31,8 +31,15 @@ func _initialize() -> void:
 	_test_hit_geometry()
 	_test_model_ids()
 	_test_pause_menu()
+	_test_changelog()
+
+
+## Tests that need nodes inside the scene tree run on the first frame, once it is live.
+func _process(_delta: float) -> bool:
+	_test_loose_parts()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures > 0 else 0)
+	return true
 
 
 func _check(condition: bool, label: String) -> void:
@@ -117,12 +124,15 @@ func _test_menu_settings_roundtrip() -> void:
 	s.player_name = "Tester"
 	s.last_address = "100.64.0.7"
 	s.character = "star_platinum"
+	s.last_seen_version = "playtest-abc1234"
 	_check(s.save_to(path) == OK, "menu settings save")
 	var back: MenuSettings = MenuSettings.load_from(path)
 	_check(back.player_name == "Tester" and back.last_address == "100.64.0.7", "menu settings roundtrip")
 	_check(back.character == "star_platinum", "menu remembers the character")
+	_check(back.last_seen_version == "playtest-abc1234" and back.existed, "menu remembers the last What's new it showed")
 	var missing: MenuSettings = MenuSettings.load_from("user://does_not_exist.cfg")
 	_check(missing.player_name.is_empty() and missing.last_address.is_empty(), "missing settings give defaults")
+	_check(not missing.existed, "missing settings mark a brand new player")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
 
@@ -133,6 +143,18 @@ func _test_character_pack_paths() -> void:
 	_check(not CharacterPack.is_safe_relative("/etc/passwd"), "pack rejects absolute paths")
 	_check(not CharacterPack.is_safe_relative("C:/x.vox"), "pack rejects drive paths")
 	_check(CharacterPack.root().is_empty() or DirAccess.dir_exists_absolute(CharacterPack.root()), "pack root is empty or exists")
+	# Every Dummy page health value has a matching behaviour (Infinite, Refill, Respawn).
+	_check(DummyBrain.value_count(&"health") == DummyBrain.Health.size(), "dummy health row matches its modes")
+	# The training dummy must wear an animated model when one exists (a partless one stands frozen).
+	_check(not CharacterModel.has_rig("duelist_a"), "built-in duelist has no animation parts")
+	var dummy_ids: PackedStringArray = CharacterModel.animated_models()
+	var any_rigged: bool = false
+	for id: String in CharacterModel.list_models():
+		any_rigged = any_rigged or CharacterModel.has_rig(id)
+	var all_rigged: bool = true
+	for id: String in dummy_ids:
+		all_rigged = all_rigged and CharacterModel.has_rig(id)
+	_check(not dummy_ids.is_empty() and (all_rigged or not any_rigged), "dummy only offers animated models when there are any")
 
 
 func _test_crash_reporter() -> void:
@@ -174,6 +196,21 @@ func _test_updater_helpers() -> void:
 	_check(U.pick_latest_playtest("junk").is_empty(), "ignores a bad API answer")
 	_check(U.strip_top_folder("StandGame/character_pack/a.vox") == "character_pack/a.vox", "strips the zip's top folder")
 	_check(U.strip_top_folder("StandGame/") == "", "top folder itself maps to nothing")
+	# Test builds: channels never cross.
+	var mixed: Array = releases.duplicate()
+	mixed.append({"tag_name": "test-combat-animations-1111111", "name": "Combat animations test", "draft": false, "published_at": "2026-12-16T09:00:00Z",
+		"body": "Built on Update 8.\n\n**New**\n- Weightier punches.", "assets": [{"name": "StandGame-1111111.zip", "size": 39_000_000}]})
+	mixed.append({"tag_name": "test-combat-animations-2222222", "name": "Combat animations test", "draft": false, "published_at": "2026-12-16T11:00:00Z",
+		"body": "Built on Update 8.\n\n**New**\n- Weightier punches v2.", "assets": [{"name": "StandGame-2222222.zip", "size": 39_000_000}]})
+	_check(U.is_release_tag("test-x-1") and U.is_release_tag("playtest-1") and not U.is_release_tag("abc1234"), "release tags: playtest-* and test-* only")
+	_check(U.channel_of("playtest-abc1234") == "" and U.channel_of("test-combat-animations-2222222") == "combat-animations", "channel comes from the tag")
+	_check(U.pick_for_channel(mixed, "").get("tag_name") == "playtest-abc1234", "main players are never moved onto a test build")
+	_check(U.pick_for_channel(mixed, "combat-animations").get("tag_name") == "test-combat-animations-2222222", "test players get the newest build of their test")
+	_check(U.pick_for_channel(mixed, "loose-parts").is_empty(), "an ended test has no release (falls back to main)")
+	var entries: Array[Dictionary] = U.version_entries(mixed, "test-combat-animations-2222222", "Combat animations test")
+	_check(entries.size() == 2 and entries[0].kind == "main" and entries[1].kind == "test", "Versions lists main, then one row per test")
+	_check(entries[1].current and entries[1].title == "Combat animations test" and entries[1].detail == "Built on Update 8" \
+		and entries[1].about == "Weightier punches v2." and entries[1].size_mb == 39, "test row: name, base, first note, size, current")
 
 
 # --- Fight ---------------------------------------------------------------------
@@ -774,3 +811,110 @@ func _test_barrage_clash() -> void:
 	FighterSim.start_clash(e)
 	_run(e, idle, Combat.clash_frames + Combat.clash_ruling_timeout)
 	_check(e.action == FighterState.Action.NONE, "a clash with no ruling lets go")
+
+
+func _test_changelog() -> void:
+	var note: Dictionary = Changelog.parse_note("# comment\nNew: A thing\n\nfixed:  Another  \nRelease: playtest-x\n")
+	_check(note.release == "playtest-x" and note.items.size() == 2 and note.errors.is_empty(), "changelog note parses")
+	_check(note.items[1].kind == "fixed" and note.items[1].text == "Another", "changelog note kinds are case-insensitive")
+	_check(Changelog.parse_note("Added a thing").errors.size() == 1, "changelog note flags a line with no kind")
+	# Every note in the repo must parse, so a typo fails here instead of at release time.
+	for file: String in DirAccess.get_files_at("res://changes"):
+		if file.ends_with(".md") and file.to_lower() != "readme.md":
+			var n: Dictionary = Changelog.parse_note(FileAccess.get_file_as_string("res://changes".path_join(file)))
+			_check(n.errors.is_empty() and not n.items.is_empty(), "changes/%s has valid notes" % file)
+	var entries: Array[Dictionary] = [
+		{"version": "playtest-c", "title": "Update 3", "items": [{"kind": "new", "text": "c"}]},
+		{"version": "playtest-b", "title": "Update 2", "items": [{"kind": "new", "text": "b"}]},
+		{"version": "playtest-a", "title": "Update 1", "items": [{"kind": "new", "text": "a"}]},
+	]
+	_check(Changelog.unseen(entries, "playtest-a").size() == 2, "What's new shows every update since the last one seen")
+	_check(Changelog.unseen(entries, "playtest-c").is_empty(), "What's new shows nothing when up to date")
+	_check(Changelog.unseen(entries, "").size() == 1, "What's new shows only the newest update when the last one is unknown")
+	_check(Changelog.short_date("2026-12-16") == "Dec 16" and Changelog.short_date("soon") == "soon", "changelog short dates")
+	var md: String = Changelog.to_markdown({"items": [{"kind": "fixed", "text": "f"}, {"kind": "new", "text": "n"}]})
+	_check(md == "**New**\n- n\n\n**Fixed**\n- f", "release notes group by kind")
+	var path: String = "user://test_changelog.json"
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	f.store_string(JSON.stringify({"format": Changelog.FORMAT_VERSION, "entries": entries}))
+	f.close()
+	_check(Changelog.load_entries(path).size() == 3, "changelog.json loads")
+	_check(Changelog.load_entries("user://no_changelog.json").is_empty(), "missing changelog.json gives no entries")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+## A box body with a skirt band: the band is cut into front and back pieces on springs,
+## which sit at rest when still, swing on a hard stop, settle again, and hold during
+## hitstop.
+func _test_loose_parts() -> void:
+	var dir: String = CharacterModel.USER_DIR
+	DirAccess.make_dir_recursive_absolute(dir + "zz_loose_test_parts")
+	var size := Vector3i(8, 8, 60)
+	var pal := PackedColorArray()
+	pal.resize(256)
+	pal.fill(Color(0.3, 0.3, 0.5))
+	var hips := PackedByteArray()
+	var torso := PackedByteArray()
+	for z: int in range(20, 50):
+		for y: int in range(1, 7):
+			for x: int in range(1, 7):
+				(hips if z < 30 else torso).append_array([x, y, z, 1])
+	var body := hips.duplicate()
+	body.append_array(torso)
+	VoxWriter.write_vox(dir + "zz_loose_test.vox", {"size": size, "voxels": body, "palette": pal})
+	VoxWriter.write_vox(dir + "zz_loose_test_parts/hips.vox", {"size": size, "voxels": hips, "palette": pal})
+	VoxWriter.write_vox(dir + "zz_loose_test_parts/torso.vox", {"size": size, "voxels": torso, "palette": pal})
+	var side := {"voxel_size": 0.03, "parts": {
+		"hips": {"file": "zz_loose_test_parts/hips.vox", "pivot": [0.0, 0.75, 0.0]},
+		"torso": {"file": "zz_loose_test_parts/torso.vox", "pivot": [0.0, 0.9, 0.0]}},
+		"loose": [{"name": "skirt", "from": ["hips"], "parent": "hips",
+			"box": [[-1, 0.0, -1], [1, 0.85, 1]], "shell": 1, "split": "fb"}]}
+	var f := FileAccess.open(dir + "zz_loose_test.json", FileAccess.WRITE)
+	f.store_string(JSON.stringify(side))
+	f.close()
+
+	var holder := Node3D.new()
+	root.add_child(holder)
+	var model := CharacterModel.new()
+	model.model_id = "zz_loose_test"
+	holder.add_child(model)
+	model.reload()
+	var lp: LooseParts = model.get_loose()
+	_check(lp != null and lp._pieces.size() == 2, "a skirt band split front/back makes two loose pieces")
+	if lp == null or lp._pieces.size() != 2:
+		return
+	lp.set_process(false)
+	var hips_mesh: MeshInstance3D = model.get_part("hips").get_node("Mesh") as MeshInstance3D
+	_check(hips_mesh.mesh != null and hips_mesh.mesh.get_surface_count() == 1, "the hips keep their core under the skirt")
+	var front: Dictionary = lp._pieces[0] if (lp._pieces[0]["node"] as Node3D).name.ends_with("f") else lp._pieces[1]
+	var swing := func() -> float:
+		return rad_to_deg((front["node"] as Node3D).basis.get_rotation_quaternion().get_angle())
+	var dt: float = 1.0 / 60.0
+	for i: int in 60:
+		lp._process(dt)
+	_check(swing.call() < 0.5, "standing still, the skirt hangs at rest (%.2f deg)" % swing.call())
+	# Run forward (-Z) at 5 m/s, then stop dead: the front piece swings out.
+	for i: int in 30:
+		holder.position.z -= 5.0 * dt
+		lp._process(dt)
+	var peak: float = 0.0
+	for i: int in 20:
+		lp._process(dt)
+		peak = maxf(peak, swing.call())
+	_check(peak > 5.0, "a hard stop swings the front of the skirt out (%.1f deg)" % peak)
+	# Hitstop: the animator's freeze holds the cloth still.
+	var anim := RigAnimator.new()
+	anim.set_process(false)
+	model.add_child(anim)
+	lp.animator = anim
+	anim.freeze(0.5)
+	var held: float = swing.call()
+	for i: int in 10:
+		lp._process(dt)
+	_check(absf(swing.call() - held) < 0.01, "hitstop freezes the cloth")
+	anim._freeze_left = 0.0
+	for i: int in 240:
+		lp._process(dt)
+	_check(swing.call() < 1.0, "then it settles back to rest (%.2f deg)" % swing.call())
+	holder.queue_free()
+	for file: String in ["zz_loose_test.vox", "zz_loose_test.json", "zz_loose_test_parts/hips.vox", "zz_loose_test_parts/torso.vox"]:
+		DirAccess.remove_absolute(dir + file)
+	DirAccess.remove_absolute(dir + "zz_loose_test_parts")

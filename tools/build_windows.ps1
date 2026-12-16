@@ -4,14 +4,24 @@
 #   -Godot  Godot 4.8 exe (default: $env:GODOT, "godot" on PATH, then the winget install)
 #   -Pack   local character pack folder to bundle (default: .\character_pack if it exists)
 #   -Release  also publish the zip as a GitHub prerelease (needs gh signed in; friends need repo access)
+#   -Test NAME  publish it as a named test build instead ("Combat animations test"): players pick
+#             it in the game's Versions card; the main release's players are never moved onto it
 # Downloads the matching Godot export templates the first time if they're missing.
 param(
 	[string]$Godot = "",
 	[string]$Pack = "",
 	[switch]$NoPack,
-	[switch]$Release
+	[switch]$Release,
+	[string]$Test = ""
 )
 $ErrorActionPreference = "Stop"
+if ($Test) {
+	$Release = $true
+	# "Combat animations test" -> "combat-animations"; the tag is test-<slug>-<commit>.
+	$slug = ($Test.ToLower() -replace "[^a-z0-9]+", "-").Trim("-")
+	$slug = ($slug -replace "-test$", "")
+	if (-not $slug) { throw "-Test needs a name, like -Test ""Combat animations test""" }
+}
 $RequiredMinor = "4.8"
 $Root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")).Path
 
@@ -128,6 +138,17 @@ try {
 	$rev = & git -C $Root describe --always --dirty 2>&1
 	if ($LASTEXITCODE -eq 0 -and $rev) { $commit = "$rev".Trim() }
 } catch { }
+function Get-ReleaseTag {
+	if ($Test) { return "test-$slug-$commit" }
+	return "playtest-$commit"
+}
+# Main releases are titled after their update ("Update 9"), read back from the changelog.
+function Get-ReleaseTitle {
+	if ($Test) { return $Test }
+	$json = Get-Content -LiteralPath (Join-Path $out "changelog.json") -Raw | ConvertFrom-Json
+	if ($json.build.title) { return $json.build.title }
+	return "Playtest $commit"
+}
 $buildDir = Join-Path $Root "build"
 $out = Join-Path $buildDir "StandGame"
 $zipPath = Join-Path $buildDir "StandGame-$commit.zip"
@@ -143,6 +164,10 @@ if (Test-Path -LiteralPath $out) {
 }
 New-Item -ItemType Directory -Force -Path $out | Out-Null
 
+# The changelog sorts notes into releases by the playtest-* tags, so get every tag first.
+if ($Release) { & git -C $Root fetch --quiet --tags origin }
+$releaseNotes = Join-Path $buildDir "release_notes.md"
+
 Write-Host "== Importing project"
 Invoke-Godot @("--headless", "--path", $Root, "--import")
 Write-Host "== Running tests"
@@ -150,6 +175,13 @@ Invoke-Godot @("--headless", "--path", $Root, "--script", "res://tests/run_tests
 Write-Host "== Exporting Windows build"
 Invoke-Godot @("--headless", "--path", $Root, "--export-release", "Windows Desktop", (Join-Path $out "StandGame.exe"))
 if (-not (Test-Path -LiteralPath (Join-Path $out "StandGame.exe"))) { throw "Export failed: no StandGame.exe" }
+
+Write-Host "== Writing the What's new changelog"
+$changelogArgs = @("--headless", "--path", $Root, "--script", "res://tools/make_changelog.gd", "--",
+	"--out=$(Join-Path $out 'changelog.json')", "--notes=$releaseNotes")
+if ($Release) { $changelogArgs += "--version=$(Get-ReleaseTag)" }
+if ($Test) { $changelogArgs += "--title=$Test" }
+Invoke-Godot $changelogArgs
 
 if (-not $NoPack -and $Pack) {
 	if (-not (Test-Path -LiteralPath $Pack)) { throw "Character pack not found: $Pack" }
@@ -172,7 +204,7 @@ if (Test-Path -LiteralPath $crashCfg) {
 }
 # Release builds carry their tag, which turns on auto-update; local builds carry the commit.
 $versionText = $commit
-if ($Release) { $versionText = "playtest-$commit" }
+if ($Release) { $versionText = Get-ReleaseTag }
 Set-Content -LiteralPath (Join-Path $out "version.txt") -Value $versionText
 
 if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
@@ -183,12 +215,14 @@ if ($Release) {
 	if ($commit -like "*-dirty" -or $commit -eq "local") {
 		throw "Commit your changes before publishing a release (this build is '$commit')."
 	}
-	$tag = "playtest-$commit"
+	$tag = Get-ReleaseTag
+	# Release text: this update's What's new notes, then how to install.
+	Add-Content -LiteralPath $releaseNotes -Value "`n`nDownload the zip, right-click > Extract All, run StandGame.exe. See HOW TO PLAY.txt inside."
 	Write-Host "== Publishing GitHub prerelease $tag"
 	# The release tag is created on GitHub at this commit, so the commit must already be pushed.
 	& git -C $Root fetch --quiet origin
 	$onRemote = & git -C $Root branch -r --contains HEAD
 	if (-not $onRemote) { throw "Push this commit to GitHub first (git push), then run -Release again." }
-	& gh release create $tag $zipPath --repo Blink3644/untitled-jojo-game --target (git -C $Root rev-parse HEAD) --prerelease --title "Playtest $commit" --notes "Download the zip, right-click > Extract All, run StandGame.exe. See HOW TO PLAY.txt inside."
+	& gh release create $tag $zipPath --repo Blink3644/untitled-jojo-game --target (git -C $Root rev-parse HEAD) --prerelease --title (Get-ReleaseTitle) --notes-file $releaseNotes
 	if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
 }

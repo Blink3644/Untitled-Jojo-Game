@@ -21,6 +21,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the What's new changelog reads every playtest-* tag and when each note was added
 
       - name: Cache Godot and Windows templates
         id: cache
@@ -54,5 +56,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           ZIP=$(ls build/StandGame-*.zip)
-          gh release create "$TAG" "$ZIP" --target "$GITHUB_SHA" --prerelease --title "Playtest $TAG" \
-            --notes "Download the zip, right-click > Extract All, run StandGame.exe. HOW TO PLAY.txt inside covers Tailscale and the firewall prompt. Both players need the same build (compare version.txt)."
+          printf '\n\nDownload the zip, right-click > Extract All, run StandGame.exe. HOW TO PLAY.txt inside covers Tailscale and the firewall prompt. Both players need the same build (compare version.txt).\n' >> build/release_notes.md
+          gh release create "$TAG" "$ZIP" --target "$GITHUB_SHA" --prerelease --title "Playtest $TAG" --notes-file build/release_notes.md
