@@ -90,6 +90,8 @@ func check_and_update() -> void:
 	state.set_value("update", "last_installed", tag)
 	state.save(STATE_PATH)
 	status_changed.emit("Restarting into %s..." % tag)
+	# This run ends cleanly here; the new exe must not find its lock and think it crashed.
+	CrashReporter.release_lock()
 	var pid: int = OS.create_process(OS.get_executable_path(), OS.get_cmdline_args())
 	if pid <= 0:
 		_finish("Update installed, but the game couldn't restart itself. Close it and open StandGame.exe again.")
