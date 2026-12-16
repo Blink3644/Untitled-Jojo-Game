@@ -24,7 +24,7 @@ const COLUMN_W: float = 0.7
 const BREAK_COLUMN: Vector2 = Vector2(9.4, 2.5)   # x, z of the one collapsible column
 const SIDE_WINDOWS_Z: Array[float] = [-5.0, 0.0, 5.0]
 
-const MOON_DIR: Vector3 = Vector3(-0.55, -0.62, 0.25)  # light travels west and down
+const MOON_DIR: Vector3 = Vector3(-0.035, -0.259, 0.965)  # a low moon in the north, seen through the great window
 
 var _static: MapKit
 var _intact: Node3D
@@ -56,6 +56,7 @@ func _ready() -> void:
 	_build_ceiling()
 	_build_decor()
 	_build_breakable()
+	_build_outside()
 	_static.commit()
 	_intact_kit.commit()
 	_broken_kit.commit()
@@ -83,7 +84,7 @@ func preview_state(state: String) -> void:
 ## Camera shots for the preview tool: name -> {pos, look, fov, [ortho], [fighters], [state]}.
 func shots() -> Dictionary:
 	return {
-		"wide": {"pos": Vector3(0.0, 4.4, 10.3), "look": Vector3(0.0, 3.6, -8.0), "fov": 62.0},
+		"wide": {"pos": Vector3(0.0, 2.2, 10.3), "look": Vector3(0.0, 4.6, -8.0), "fov": 64.0},
 		# The in-game chase camera (4.5 m back, 1.6 m up, -15 deg, 0.7 m lock-on side offset).
 		"fight": {
 			"pos": Vector3(3.0, 2.75, 6.6), "look": Vector3(-0.5, 1.3, -0.2), "fov": 58.0,
@@ -93,6 +94,7 @@ func shots() -> Dictionary:
 		"stairs": {"pos": Vector3(8.2, 7.0, 8.0), "look": Vector3(-1.5, 3.2, -8.5), "fov": 60.0},
 		"collapse": {"pos": Vector3(3.4, 1.8, 9.4), "look": Vector3(8.6, 1.9, 2.4), "fov": 56.0, "state": "collapsed",
 			"fighters": [["dio", Vector3(5.2, 0, 6.9), Vector3(3.4, 0, 9.4)]]},
+		"moon": {"pos": Vector3(0.6, 1.7, 3.0), "look": Vector3(0.0, 6.4, -11.5), "fov": 60.0},
 		"plan": {"pos": Vector3(0, 40, 0), "look": Vector3(0, 0, 0), "ortho": 25.5, "hide": ["Ceiling"], "no_fog": true, "exposure": 2.2},
 	}
 
@@ -103,9 +105,10 @@ func _define_materials(kit: MapKit) -> void:
 	kit.material(&"marble", {"pattern": 1, "color_a": Color(0.66, 0.62, 0.55), "color_b": Color(0.085, 0.09, 0.1),
 		"mortar_color": Color(0.05, 0.045, 0.045), "block": Vector2(1.0, 1.0), "mortar_cells": 1.0,
 		"roughness_value": 0.22, "specular_value": 0.6, "block_jitter": 0.07, "voxel_jitter": 0.035, "groove": 0.12})
-	kit.material(&"plaster", {"pattern": 2, "color_a": Color(0.40, 0.25, 0.19), "color_b": Color(0.33, 0.20, 0.155),
-		"mortar_color": Color(0.24, 0.15, 0.12), "block": Vector2(1.2, 0.6), "grime_height": 3.5,
-		"grime_strength": 0.3, "voxel_jitter": 0.06})
+	# Aged lime plaster over ashlar: big faint courses, blotchy per voxel, grimy low down.
+	kit.material(&"plaster", {"pattern": 2, "color_a": Color(0.42, 0.28, 0.21), "color_b": Color(0.37, 0.24, 0.18),
+		"mortar_color": Color(0.36, 0.235, 0.18), "block": Vector2(2.4, 1.2), "grime_height": 3.5,
+		"grime_strength": 0.3, "voxel_jitter": 0.09, "block_jitter": 0.05, "groove": 0.1})
 	kit.material(&"stone", {"pattern": 2, "color_a": Color(0.60, 0.54, 0.45), "color_b": Color(0.50, 0.45, 0.37),
 		"mortar_color": Color(0.30, 0.27, 0.23), "block": Vector2(0.7, 0.35), "grime_height": 1.2, "grime_strength": 0.25})
 	kit.material(&"stone_plain", {"color_a": Color(0.58, 0.52, 0.43), "voxel_jitter": 0.07})
@@ -122,9 +125,22 @@ func _define_materials(kit: MapKit) -> void:
 	kit.material(&"canvas", {"pattern": 2, "color_a": Color(0.14, 0.06, 0.06), "color_b": Color(0.09, 0.05, 0.07),
 		"mortar_color": Color(0.11, 0.055, 0.06), "block": Vector2(0.15, 0.15), "block_jitter": 0.25, "groove": 0.05})
 	kit.material(&"canvas_light", {"color_a": Color(0.55, 0.45, 0.36), "voxel_jitter": 0.12, "groove": 0.05})
-	kit.material(&"glass", {"pattern": 2, "color_a": Color(0.10, 0.13, 0.24), "color_b": Color(0.07, 0.09, 0.18),
-		"mortar_color": Color(0.02, 0.02, 0.03), "block": Vector2(0.3, 0.4), "emission_color": Color(0.30, 0.38, 0.72),
-		"emission_energy": 0.4, "block_jitter": 0.35, "mortar_cells": 1.0, "roughness_value": 0.1, "groove": 0.0})
+	var glass := StandardMaterial3D.new()
+	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass.albedo_color = Color(0.32, 0.38, 0.55, 0.16)
+	glass.roughness = 0.04
+	glass.metallic_specular = 0.9
+	glass.cull_mode = BaseMaterial3D.CULL_DISABLED
+	kit.custom_material(&"glass", glass)
+	kit.material(&"city", {"pattern": 2, "color_a": Color(0.26, 0.20, 0.17), "color_b": Color(0.20, 0.16, 0.14),
+		"mortar_color": Color(0.16, 0.12, 0.10), "block": Vector2(2.0, 1.0), "voxel_jitter": 0.04, "groove": 0.0})
+	kit.material(&"sand", {"color_a": Color(0.20, 0.16, 0.12), "voxel_jitter": 0.05, "groove": 0.0})
+	kit.material(&"palm", {"pattern": 3, "color_a": Color(0.05, 0.08, 0.05), "color_b": Color(0.03, 0.05, 0.035),
+		"block": Vector2(0.2, 0.0), "groove": 0.0})
+	kit.material(&"trunk", {"pattern": 2, "color_a": Color(0.16, 0.11, 0.07), "color_b": Color(0.12, 0.08, 0.05),
+		"mortar_color": Color(0.07, 0.05, 0.03), "block": Vector2(0.5, 0.25), "groove": 0.0})
+	kit.material(&"lit_window", {"color_a": Color(0.9, 0.55, 0.2), "emission_color": Color(1.0, 0.55, 0.2),
+		"emission_energy": 2.5, "groove": 0.0})
 	var flame := StandardMaterial3D.new()
 	flame.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	flame.albedo_color = Color(1.0, 0.72, 0.36)
@@ -563,14 +579,102 @@ func _build_breakable() -> void:
 	_broken.add_child(dust)
 
 
+# ---------------------------------------------------------------- outside
+
+## What the windows look out on: a walled garden with palms, then an old desert city of
+## flat roofs, domes and minarets, low enough that the moon stays clear above it.
+func _build_outside() -> void:
+	var k := _static
+	k.span(&"sand", Vector3(-160, -0.6, -160), Vector3(160, -0.5, 160), false)
+	# Garden wall around the grounds.
+	var g := 26.0
+	for sz: float in [-1.0, 1.0]:
+		k.span(&"city", Vector3(-g, -0.5, sz * g), Vector3(g, 3.0, sz * (g + 0.6)), false)
+	for sx: float in [-1.0, 1.0]:
+		k.span(&"city", Vector3(sx * g, -0.5, -g), Vector3(sx * (g + 0.6), 3.0, g), false)
+	# Palms in the garden.
+	for p: Vector3 in [Vector3(-8, 0, -19), Vector3(6, 0, -21), Vector3(14, 0, -16), Vector3(19, 0, -6),
+			Vector3(20, 0, 7), Vector3(-19, 0, -4), Vector3(-20, 0, 9), Vector3(-15, 0, -17), Vector3(17, 0, 18)]:
+		_palm(p, _rng.randf_range(7.0, 11.0))
+	# The city: a scatter of blocks in a ring, skipping the moon's bearing (north, x ~ 0).
+	var moon_bearing := Vector2(MOON_DIR.x, MOON_DIR.z).normalized() * -1.0
+	for i: int in 170:
+		var ang: float = _rng.randf() * TAU
+		var dirv := Vector2(cos(ang), sin(ang))
+		var dist: float = _rng.randf_range(34.0, 120.0)
+		var c := dirv * dist
+		var w: float = _rng.randf_range(4.0, 11.0)
+		var dpt: float = _rng.randf_range(4.0, 11.0)
+		var h: float = _rng.randf_range(4.0, 12.0)
+		var near_moon := dirv.dot(moon_bearing) > 0.97
+		if near_moon:
+			h = minf(h, 5.0)
+		k.span(&"city", Vector3(c.x - w * 0.5, -0.5, c.y - dpt * 0.5), Vector3(c.x + w * 0.5, h, c.y + dpt * 0.5), false)
+		# Parapet and a few warm windows.
+		k.span(&"city", Vector3(c.x - w * 0.5, h, c.y - dpt * 0.5), Vector3(c.x + w * 0.5, h + 0.5, c.y - dpt * 0.5 + 0.3), false)
+		if _rng.randf() < 0.45:
+			for j: int in _rng.randi_range(1, 3):
+				var wy: float = _rng.randf_range(1.5, h - 1.0)
+				var wx: float = _rng.randf_range(-w * 0.35, w * 0.35)
+				var face := -dirv
+				var fpos := Vector3(c.x + wx * absf(face.y), wy, c.y + wx * absf(face.x)) + Vector3(face.x * (w * 0.5 + 0.05) * absf(face.x), 0, face.y * (dpt * 0.5 + 0.05) * absf(face.y))
+				k.box(&"lit_window", fpos, Vector3(0.6, 0.9, 0.6), false)
+		if not near_moon and _rng.randf() < 0.12:
+			_dome(Vector3(c.x, h + 0.5, c.y), minf(w, dpt) * 0.45)
+		if not near_moon and _rng.randf() < 0.06:
+			_minaret(Vector3(c.x + w * 0.3, -0.5, c.y), _rng.randf_range(18.0, 26.0))
+
+
+func _palm(base: Vector3, height: float) -> void:
+	var k := _static
+	var lean := Vector3(_rng.randf_range(-0.6, 0.6), 0, _rng.randf_range(-0.6, 0.6))
+	var segs: int = int(height / 0.5)
+	for i: int in segs:
+		var t: float = float(i) / segs
+		var p := base + lean * t * t * 2.0 + Vector3(0, i * 0.5 + 0.25, 0)
+		k.box(&"trunk", p, Vector3(0.4, 0.5, 0.4) * (1.0 - t * 0.3), false)
+	var top := base + lean * 2.0 + Vector3(0, height, 0)
+	for f: int in 9:
+		var a: float = TAU * f / 9.0 + _rng.randf() * 0.3
+		var out := Vector3(cos(a), 0, sin(a))
+		for s: int in 6:
+			var r: float = 0.4 + s * 0.55
+			var droop: float = -0.05 * s * s
+			k.box(&"palm", top + out * r + Vector3(0, droop, 0), Vector3(0.7 - s * 0.08, 0.1, 0.7 - s * 0.08), false, Basis(Vector3.UP, a))
+
+
+func _dome(base: Vector3, radius: float) -> void:
+	var rows: int = 8
+	for i: int in rows:
+		var y0: float = radius * float(i) / rows
+		var r: float = sqrt(maxf(radius * radius - y0 * y0, 0.0))
+		_static.box(&"city", base + Vector3(0, y0 + radius / rows * 0.5, 0), Vector3(r * 2.0, radius / rows, r * 2.0), false)
+	_static.box(&"gold", base + Vector3(0, radius + 0.6, 0), Vector3(0.15, 1.2, 0.15), false)
+
+
+func _minaret(base: Vector3, height: float) -> void:
+	var k := _static
+	k.box(&"city", base + Vector3(0, height * 0.35, 0), Vector3(2.4, height * 0.7, 2.4), false)
+	k.box(&"city", base + Vector3(0, height * 0.7 + height * 0.12, 0), Vector3(1.6, height * 0.24, 1.6), false)
+	k.box(&"city", base + Vector3(0, height * 0.7, 0), Vector3(3.2, 0.5, 3.2), false)
+	k.box(&"lit_window", base + Vector3(0, height * 0.7 + 0.8, 0), Vector3(1.65, 0.5, 1.65), false)
+	k.box(&"city", base + Vector3(0, height * 0.94 + 0.8, 0), Vector3(2.0, 0.4, 2.0), false)
+	_dome(base + Vector3(0, height * 0.94 + 1.0, 0), 0.9)
+
+
 # ---------------------------------------------------------------- lighting
 
 func _build_lights() -> void:
 	var env_node := WorldEnvironment.new()
 	env_node.name = "Mood"
 	var e := Environment.new()
-	e.background_mode = Environment.BG_COLOR
-	e.background_color = Color(0.02, 0.02, 0.04)
+	e.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	var sky_mat := ShaderMaterial.new()
+	sky_mat.shader = preload("res://scripts/map/night_sky.gdshader")
+	sky.sky_material = sky_mat
+	e.sky = sky
+	e.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	e.ambient_light_color = Color(0.20, 0.16, 0.30)
 	e.ambient_light_energy = 0.5
@@ -587,24 +691,34 @@ func _build_lights() -> void:
 	e.ssr_enabled = true
 	e.ssr_max_steps = 48
 	e.volumetric_fog_enabled = true
-	e.volumetric_fog_density = 0.03
+	e.volumetric_fog_density = 0.0  # only the interior FogVolume has fog, so the sky stays clear
 	e.volumetric_fog_albedo = Color(0.75, 0.75, 0.9)
 	e.volumetric_fog_emission = Color(0.02, 0.015, 0.03)
-	e.volumetric_fog_anisotropy = 0.45
+	e.volumetric_fog_anisotropy = 0.15
 	e.volumetric_fog_length = 40.0
 	e.adjustment_enabled = true
 	e.adjustment_contrast = 1.08
 	e.adjustment_saturation = 1.05
 	env_node.environment = e
 	add_child(env_node)
+	var haze := FogVolume.new()
+	haze.name = "InteriorHaze"
+	haze.size = Vector3(HALF_X * 2.0, CEILING, HALF_Z * 2.0)
+	haze.position = Vector3(0, CEILING * 0.5, 0)
+	var hm := FogMaterial.new()
+	hm.density = 0.022
+	hm.albedo = Color(0.8, 0.8, 0.92)
+	hm.edge_fade = 0.05
+	haze.material = hm
+	add_child(haze)
 
 	var moon := DirectionalLight3D.new()
 	moon.name = "Moon"
 	moon.light_color = Color(0.5, 0.6, 1.0)
-	moon.light_energy = 1.1
+	moon.light_energy = 1.4
 	moon.shadow_enabled = true
 	moon.directional_shadow_max_distance = 60.0
-	moon.light_volumetric_fog_energy = 4.0
+	moon.light_volumetric_fog_energy = 1.0
 	moon.transform = Transform3D(Basis.looking_at(MOON_DIR.normalized(), Vector3.UP), Vector3.ZERO)
 	add_child(moon)
 
