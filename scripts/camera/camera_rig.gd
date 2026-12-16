@@ -77,7 +77,9 @@ func _process(delta: float) -> void:
 		# pull the camera into the fighters. Switches only when clearly better.
 		var to_centre := Vector3(-mid.x, 0.0, -mid.z)
 		var back_here: Vector3 = Basis(Vector3.UP, yaw + PI * 0.5 * _film_sign) * Vector3.BACK
-		if back_here.dot(to_centre) < -2.0:
+		if Lobby.film_side_fixed != 0:
+			_film_sign = float(Lobby.film_side_fixed)
+		elif back_here.dot(to_centre) < -2.0:
 			_film_sign = -_film_sign
 		rotation = Vector3(deg_to_rad(-8.0), yaw + PI * 0.5 * _film_sign, 0.0)
 	# Shake: a quick random nudge that dies away.

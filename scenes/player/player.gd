@@ -817,6 +817,8 @@ func _animate(delta: float) -> void:
 	if _anim_action == A.CLASH and s.action != A.CLASH:
 		_anim_call(&"set_clash", [false])
 	_anim_action = s.action
+	if s.action == A.GRAB or s.action == A.THROWING or s.action == A.GRABBED:
+		_anim_call(&"sync_track", [float(s.frame)])
 	# Slow time slows the drawn body with the fight (both fighters at once).
 	if &"time_scale" in _animator:
 		_animator.set(&"time_scale", FighterSim.time_rate(s, combat))

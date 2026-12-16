@@ -101,6 +101,9 @@ var _clash: bool = false
 var _track: Array = []
 var _track_t: float = -1.0
 var _track_open: bool = false
+## Legs the track lifts off the ground (the knee; both while hanging from a grip), which
+## foot planting then lets go of.
+var _track_free: PackedStringArray = []
 ## Slow-time: every clock runs this much slower or faster (1 = normal).
 var time_scale: float = 1.0
 var _punch_t: float = 0.0
@@ -327,6 +330,14 @@ func play_track(kind: StringName) -> void:
 		_:
 			_track = []
 	_track_t = 0.0 if not _track.is_empty() else -1.0
+	_track_free = PackedStringArray(["l", "r"]) if kind == &"grabbed" else PackedStringArray()
+
+
+## Keeps the track on the fight's own frame (the move's frame since it started), so the
+## knee and headbutt land on the frames their hits do. Held while hitstop freezes the body.
+func sync_track(frame: float) -> void:
+	if _track_t >= 0.0 and _freeze_left <= 0.0:
+		_track_t = frame
 
 
 ## Whether a grab track is playing.
@@ -338,6 +349,7 @@ func is_tracking() -> bool:
 func cancel_moves() -> void:
 	_track_t = -1.0
 	_track_open = false
+	_track_free = PackedStringArray()
 	_punch_side = ""
 	_move_kind = ""
 	_barrage = false
@@ -1045,6 +1057,12 @@ func _apply_track(pose: Dictionary) -> void:
 		var vb: Vector3 = pb.get(k, base)
 		pose[k] = va.lerp(vb, u)
 	_track_open = bool(prev[2]) if u < 0.5 else bool(next[2])
+	# A key that raises a thigh past horizontal-ish (the knee) frees that foot.
+	if _track != tuning.grabbed_track:
+		_track_free = PackedStringArray()
+		for side: String in SIDES:
+			if ((pa.get("leg_" + side, Vector3.ZERO) as Vector3).x > 60.0) or ((pb.get("leg_" + side, Vector3.ZERO) as Vector3).x > 60.0):
+				_track_free.append(side)
 
 
 ## Elbow and knee fillers (CharacterModel joint copies) turn half as far as their part,
@@ -1481,6 +1499,9 @@ func _look_chest(pose: Dictionary, dt: float) -> void:
 	if look_enabled and _rig_root != null:
 		want = t.look_hit_weight if _hit_t >= 0.0 else 1.0
 	_look_w = move_toward(_look_w, want, t.look_fade * dt)
+	# A grab track poses the head itself (the headbutt, a head thrown back).
+	if _track_t >= 0.0:
+		_look_w = 0.0
 	if _look_w <= 0.0 or _rig_root == null:
 		return
 	var local: Vector3 = _world_xf().affine_inverse() * look_target
@@ -1562,7 +1583,7 @@ func _plant_feet(dt: float, gait: float) -> void:
 		if not _has_leg(side):
 			continue
 		var ft: Dictionary = _feet[side]
-		if side == knee_leg:
+		if side == knee_leg or (_track_t >= 0.0 and side in _track_free):
 			ft["planted"] = false
 			ft["step"] = -1.0
 			ft["w"] = maxf(0.0, float(ft["w"]) - t.release_rate * 2.0 * dt)
