@@ -29,6 +29,7 @@ func _initialize() -> void:
 	_test_dash_attacks()
 	_test_barrage_clash()
 	_test_hit_geometry()
+	_test_barrage_hold()
 	_test_model_ids()
 	_test_pause_menu()
 	_test_changelog()
@@ -918,3 +919,21 @@ func _test_loose_parts() -> void:
 	for file: String in ["zz_loose_test.vox", "zz_loose_test.json", "zz_loose_test_parts/hips.vox", "zz_loose_test_parts/torso.vox"]:
 		DirAccess.remove_absolute(dir + file)
 	DirAccess.remove_absolute(dir + "zz_loose_test_parts")
+
+
+## The barrage reaches only as far as its fists, and each hit slides the victim to the
+## hold distance instead of pushing them out of it.
+func _test_barrage_hold() -> void:
+	var t: CombatTuning = load("res://data/combat/combat_tuning.tres") as CombatTuning
+	var m: MoveData = load("res://data/combat/barrage.tres") as MoveData
+	_check(FighterSim.in_reach(Vector3.ZERO, 0.0, m, Vector3(0, 0, -1.2), t), "barrage reaches 1.2 m ahead")
+	_check(not FighterSim.in_reach(Vector3.ZERO, 0.0, m, Vector3(0, 0, -1.6), t), "barrage misses at 1.6 m")
+	for start: float in [0.6, 1.0, 1.3]:
+		var v: Vector3 = FighterSim.knockback_push(Vector3(0, 0, -start), m, false, t)
+		var z: float = -start
+		for i: int in 120:  # slide to a stop the way the player does, at 60 ticks a second
+			v = v.move_toward(Vector3.ZERO, t.knockback_friction / 60.0)
+			z += v.z / 60.0
+		_check(absf(absf(z) - m.hold_distance) < 0.06, "barrage hit from %.1f m settles at the hold distance (%.2f)" % [start, absf(z)])
+	var blocked: Vector3 = FighterSim.knockback_push(Vector3(0, 0, -0.8), m, true, t)
+	_check(blocked.z < 0.0, "a blocked barrage still pushes away")
