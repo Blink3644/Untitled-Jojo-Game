@@ -8,11 +8,13 @@ signal remove_pressed
 signal back_pressed
 ## A setting row changed: `key` is a DummySettings field, `value` its new index.
 signal setting_changed(key: StringName, value: int)
+## The character row changed: the model id the dummy should wear.
+signal character_picked(model_id: String)
 
 const INK := PauseMenu.INK
 const PINK := PauseMenu.PINK
 const PAPER := PauseMenu.PAPER
-const ROW_SIZE := Vector2(400, 46)
+const ROW_SIZE := Vector2(400, 42)
 
 ## Rows top to bottom: [key, caption, values, hover tip].
 const ROWS: Array = [
@@ -33,6 +35,9 @@ const ROWS: Array = [
 var _spawn: PauseMenu.SlantButton
 var _back: PauseMenu.SlantButton
 var _rows: Array[DummyRow] = []
+var _char_row: DummyRow
+## Model ids behind the character row's names.
+var _char_ids: PackedStringArray = []
 var _note: Label
 var _spawned: bool = false
 
@@ -55,7 +60,7 @@ func _build() -> void:
 
 	var box := VBoxContainer.new()
 	box.position = Vector2(70, 150)
-	box.add_theme_constant_override(&"separation", 10)
+	box.add_theme_constant_override(&"separation", 8)
 	add_child(box)
 	_spawn = PauseMenu.SlantButton.new("SPAWN")
 	_spawn.custom_minimum_size = Vector2(400, 54)
@@ -69,6 +74,12 @@ func _build() -> void:
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(0, 8)
 	box.add_child(gap)
+	_char_row = DummyRow.new(&"character", "CHARACTER", ["Default"])
+	_char_row.tooltip_text = "Who the dummy fights as. Changes right away.\nOnly animated models are listed."
+	_char_row.changed.connect(func(_key: StringName, value: int) -> void:
+		if value < _char_ids.size():
+			character_picked.emit(_char_ids[value]))
+	box.add_child(_char_row)
 	for row: Array in ROWS:
 		var r := DummyRow.new(row[0], row[1], row[2])
 		r.tooltip_text = row[3]
@@ -89,8 +100,8 @@ func _build() -> void:
 	_note.add_theme_color_override(&"font_outline_color", INK)
 	_note.add_theme_constant_override(&"outline_size", 4)
 	_note.modulate = Color(1, 1, 1, 0.7)
-	_note.position = Vector2(74, 668)
-	add_child(_note)
+	# Under BACK in the same column, so a new row can't push them into each other.
+	box.add_child(_note)
 	set_spawned(false)
 
 
@@ -99,6 +110,17 @@ func set_values(values: Dictionary) -> void:
 	for r: DummyRow in _rows:
 		r.index = int(values.get(r.key, 0))
 		r.queue_redraw()
+
+
+## Fills the character row with `ids` (shown by display name) and selects `current`.
+func set_characters(ids: PackedStringArray, current: String) -> void:
+	_char_ids = ids
+	var names := PackedStringArray()
+	for id: String in ids:
+		names.append(CharacterModel.display_name_of(id))
+	_char_row.values = names if not names.is_empty() else PackedStringArray(["Default"])
+	_char_row.index = maxi(0, ids.find(current))
+	_char_row.queue_redraw()
 
 
 func set_spawned(spawned: bool) -> void:
@@ -112,7 +134,7 @@ func set_spawned(spawned: bool) -> void:
 ## Only the host spawns dummies; a client sees the page greyed with a note.
 func set_host(is_host: bool) -> void:
 	_spawn.disabled = not is_host
-	for r: DummyRow in _rows:
+	for r: DummyRow in _rows + [_char_row]:
 		r.disabled = not is_host
 		r.modulate.a = 1.0 if is_host else 0.5
 	if not is_host:

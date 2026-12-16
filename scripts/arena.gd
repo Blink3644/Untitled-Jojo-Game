@@ -47,6 +47,8 @@ var _tags: Dictionary = {}
 
 ## Training dummy (host): the brain's settings outlive the dummy, so a respawn keeps them.
 var _dummy_brain := DummyBrain.new()
+## Host: the dummy's look picked on the Dummy page ("" = pick one automatically).
+var _dummy_character: String = ""
 ## Clock time of the dummy's last hit taken, and when a knocked-out dummy gets back up (-1: not down).
 var _dummy_hurt_at: float = -100.0
 var _dummy_revive_at: float = -1.0
@@ -85,6 +87,8 @@ func _add_pause_menu() -> void:
 	var mine: String = Lobby.characters.get(multiplayer.get_unique_id(), "")
 	if mine.is_empty():
 		mine = Player.HOST_MODEL_ID if multiplayer.is_server() else Player.CLIENT_MODEL_ID
+	menu.dummy_page.set_characters(CharacterModel.animated_models(), _dummy_model(mine))
+	menu.dummy_page.character_picked.connect(set_dummy_character)
 	menu.setup(CharacterModel.list_models(), mine, multiplayer.is_server())
 	menu.character_picked.connect(_on_character_picked)
 	menu.feedback_sent.connect(func(note: String, include_log: bool) -> void:
@@ -120,6 +124,9 @@ func _demo_step(menu: PauseMenu, what: String) -> void:
 		menu.open_dummy()
 	elif what == "spawn_dummy":
 		spawn_dummy()
+	elif what.begins_with("dummy_character="):
+		set_dummy_character(what.trim_prefix("dummy_character="))
+		menu.dummy_page.set_characters(CharacterModel.animated_models(), _dummy_character)
 	elif what.begins_with("dummy_"):
 		# dummy_<key>=<index>, e.g. dummy_defense=2
 		var kv: PackedStringArray = what.trim_prefix("dummy_").split("=")
@@ -172,7 +179,8 @@ func _server_set_character(peer: int, id: String) -> void:
 @rpc("authority", "call_remote", "reliable")
 func _character_changed(peer: int, id: String) -> void:
 	var clean: String = NetCodec.sanitize_model_id(id)
-	Lobby.characters[peer] = clean
+	if peer != Player.DUMMY_ID:
+		Lobby.characters[peer] = clean
 	_set_character_local(peer, clean)
 
 
@@ -727,7 +735,9 @@ func spawn_dummy() -> void:
 	if me != null:
 		pos = me.global_position + Basis(Vector3.UP, me.facing_yaw()) * Vector3(0, 0, -3.0)
 		pos.y = me.global_position.y
-	var model: String = _dummy_model(me.model_id if me != null else "")
+	var model: String = _dummy_character
+	if model.is_empty():
+		model = _dummy_model(me.model_id if me != null else "")
 	var face: float = me.facing_yaw() + PI if me != null else 0.0
 	_spawn_local(Player.DUMMY_ID, "Dummy", pos, model, wrapf(face, -PI, PI))
 	get_dummy().brain = _dummy_brain
@@ -736,6 +746,7 @@ func spawn_dummy() -> void:
 			Lobby.send(self, peer, &"_spawn_player", [Player.DUMMY_ID, "Dummy", pos, model, wrapf(face, -PI, PI)])
 	_dummy_revive_at = -1.0
 	_menu.dummy_page.set_spawned(true)
+	_menu.dummy_page.set_characters(CharacterModel.animated_models(), model)
 	print("[arena] training dummy spawned")
 
 
@@ -750,12 +761,29 @@ func remove_dummy() -> void:
 	_menu.dummy_page.set_spawned(false)
 
 
-## A look for the dummy that isn't the host's own fighter.
+## Host: gives the dummy another look, right away if it's in the arena.
+func set_dummy_character(id: String) -> void:
+	if not multiplayer.is_server() or not CharacterModel.list_models().has(id):
+		return
+	_dummy_character = id
+	var dummy: Player = get_dummy()
+	if dummy == null or dummy.model_id == id:
+		return
+	dummy.set_model(id)
+	for peer: int in ready_peers:
+		if peer != 1:
+			Lobby.send(self, peer, &"_character_changed", [Player.DUMMY_ID, id])
+	print("[arena] training dummy is now %s" % id)
+
+
+## A look for the dummy when none was picked: animated, and not the host's own fighter
+## when there's a choice.
 static func _dummy_model(host_model: String) -> String:
-	for id: String in CharacterModel.list_models():
+	var ids: PackedStringArray = CharacterModel.animated_models()
+	for id: String in ids:
 		if id != host_model:
 			return id
-	return Player.CLIENT_MODEL_ID
+	return ids[0] if not ids.is_empty() else Player.CLIENT_MODEL_ID
 
 
 ## Host: dummy fights never end a round. The dummy gets back up after a knockout, and a
