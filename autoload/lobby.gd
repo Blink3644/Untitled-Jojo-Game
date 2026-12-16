@@ -6,7 +6,7 @@ signal players_changed
 signal pings_changed
 signal join_failed(reason: String)
 
-const PROTOCOL_VERSION: int = 7
+const PROTOCOL_VERSION: int = 8
 const DEFAULT_PORT: int = 7000
 ## M1 is a two-player duel: the host plus one client.
 const MAX_CLIENTS: int = 1
@@ -32,6 +32,11 @@ var bot_mode: bool = false
 var net_debug: bool = false
 ## Shown on the main menu after a session ends.
 var last_message: String = ""
+## Set when a host refused us for running another downloaded version; the menu offers
+## "Switch and join". {"tag", "title", "player", "address"}; empty otherwise.
+var pending_mismatch: Dictionary = {}
+## Address of the last join attempt (for rejoining after switching versions).
+var last_join_address: String = ""
 ## Command-line --host / --join only fire once, not every time the menu reopens.
 var auto_start_pending: bool = true
 ## Dev: --record-side films the duel from the side (CameraRig.film_side).
@@ -107,6 +112,7 @@ func host_game(player_name: String) -> Error:
 
 func join_game(player_name: String, address: String) -> Error:
 	local_name = NetCodec.sanitize_name(player_name)
+	last_join_address = address.strip_edges()
 	var peer := ENetMultiplayerPeer.new()
 	var err: Error = peer.create_client(address.strip_edges(), DEFAULT_PORT)
 	if err != OK:
@@ -168,16 +174,23 @@ func _deliver(target: Variant, peer: int, method: StringName, args: Array) -> vo
 # --- Joining handshake -------------------------------------------------------
 
 func _on_connected_to_server() -> void:
-	send(self, 1, &"_register", [PROTOCOL_VERSION, local_name, local_character])
+	send(self, 1, &"_register", [PROTOCOL_VERSION, local_name, local_character, CrashReporter.build_version()])
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func _register(version: int, player_name: String, character: String = "") -> void:
+func _register(version: int, player_name: String, character: String = "", build: String = "") -> void:
 	if not multiplayer.is_server():
 		return
 	var sender: int = multiplayer.get_remote_sender_id()
 	if version != PROTOCOL_VERSION:
 		send(self, sender, &"_rejected", ["Version mismatch: the host runs version %d and you run %d." % [PROTOCOL_VERSION, version]])
+		_kick_later(sender)
+		return
+	# Downloaded builds must match exactly (same protocol can still mean different moves or
+	# animations). Local/dev builds only need the protocol to match.
+	var mine: String = CrashReporter.build_version()
+	if build != mine and Updater.is_release_tag(build) and Updater.is_release_tag(mine):
+		send(self, sender, &"_rejected_build", [mine, Changelog.build_title(), local_name])
 		_kick_later(sender)
 		return
 	if players.has(sender):
@@ -202,6 +215,18 @@ func _accepted(player_list: Dictionary, character_list: Dictionary) -> void:
 @rpc("authority", "call_remote", "reliable")
 func _rejected(reason: String) -> void:
 	_end_session(reason)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rejected_build(host_tag: String, host_title: String, host_player: String) -> void:
+	var title: String = host_title if not host_title.is_empty() else host_tag
+	pending_mismatch = {"tag": host_tag, "title": title, "player": NetCodec.sanitize_name(host_player), "address": last_join_address}
+	_end_session("%s is on %s and you're on %s." % [NetCodec.sanitize_name(host_player), title, _my_title()])
+
+
+func _my_title() -> String:
+	var t: String = Changelog.build_title()
+	return t if not t.is_empty() else CrashReporter.build_version()
 
 
 @rpc("authority", "call_remote", "reliable")

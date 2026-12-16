@@ -1,5 +1,11 @@
 extends Node
-## Auto-update on launch from the newest "playtest-*" GitHub release.
+## Auto-update on launch, and switching between the main release and named test builds.
+##
+## Channels come from the running build's tag (version.txt): "playtest-<commit>" builds follow
+## the newest playtest-* release (the main release); "test-<slug>-<commit>" builds follow the
+## newest release of that same test ("Combat animations test"). A test whose releases are all
+## deleted has ended: its players move back to the main release. Builds older than this code
+## only know playtest-*, so they never see test builds.
 ##
 ## Flow: ask GitHub for releases -> newest playtest tag -> if it isn't this build, download
 ## its zip, unpack it into <exe dir>/_update/, rename the running exe(s) to *.old.exe
@@ -11,9 +17,14 @@ extends Node
 signal status_changed(text: String)
 ## Emitted when there is nothing to do (or updating failed), so the menu can carry on.
 signal finished
+## Download progress while installing (bytes; total is 0 when unknown).
+signal progress(done: int, total: int)
+## The release list arrived (or failed: ok false). See releases.
+signal releases_loaded(ok: bool)
 
 const REPO: String = "Blink3644/untitled-jojo-game"
 const TAG_PREFIX: String = "playtest-"
+const TEST_PREFIX: String = "test-"
 const UPDATE_DIR_NAME: String = "_update"
 const ZIP_PATH: String = "user://update_download.zip"
 const TOKEN_CONFIG: String = "user://update.cfg"
@@ -21,7 +32,11 @@ const OLD_SUFFIX: String = ".old.exe"
 const STATE_PATH: String = "user://update_state.cfg"
 
 var busy: bool = false
+## The last release list from GitHub (raw API dictionaries); empty until fetched.
+var releases: Array = []
 var _done: bool = false
+var _fetching: bool = false
+var _download: HTTPRequest
 
 
 func _ready() -> void:
@@ -36,7 +51,100 @@ func can_update() -> bool:
 		return false
 	if not CrashReporter.helper_mode.is_empty():
 		return false
-	return CrashReporter.build_version().begins_with(TAG_PREFIX)
+	return is_release_tag(CrashReporter.build_version())
+
+
+## True for tags this updater publishes: the main release (playtest-*) and test builds (test-*).
+static func is_release_tag(tag: String) -> bool:
+	return tag.begins_with(TAG_PREFIX) or tag.begins_with(TEST_PREFIX)
+
+
+## "" for a main release tag, the test's slug for "test-<slug>-<commit>" ("combat-animations").
+static func channel_of(tag: String) -> String:
+	if not tag.begins_with(TEST_PREFIX):
+		return ""
+	var rest: String = tag.substr(TEST_PREFIX.length())
+	var dash: int = rest.rfind("-")
+	return rest.substr(0, dash) if dash > 0 else rest
+
+
+## The newest release a build on `channel` should run: the main release for "", else the
+## newest build of that test. {} if there is none (a test that has ended).
+static func pick_for_channel(list: Variant, channel: String) -> Dictionary:
+	if channel.is_empty():
+		return pick_latest_playtest(list)
+	if typeof(list) != TYPE_ARRAY:
+		return {}
+	var best: Dictionary = {}
+	for r: Variant in list:
+		if typeof(r) != TYPE_DICTIONARY or r.get("draft", false):
+			continue
+		var tag: String = str(r.get("tag_name", ""))
+		if tag.begins_with(TEST_PREFIX) and channel_of(tag) == channel:
+			if best.is_empty() or str(r.get("published_at", "")) > str(best.get("published_at", "")):
+				best = r
+	return best
+
+
+## What the Versions card lists: the main release, then the newest build of each test,
+## newest first. Each: {tag, kind, title, date, detail, about, size_mb, current}.
+static func version_entries(list: Variant, current_tag: String, current_title: String) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var main: Dictionary = pick_latest_playtest(list)
+	if not main.is_empty():
+		out.append(_entry(main, "main", current_tag, current_title))
+	var tests: Dictionary = {}
+	if typeof(list) == TYPE_ARRAY:
+		for r: Variant in list:
+			if typeof(r) == TYPE_DICTIONARY and str(r.get("tag_name", "")).begins_with(TEST_PREFIX):
+				var ch: String = channel_of(str(r.get("tag_name", "")))
+				if not tests.has(ch):
+					tests[ch] = pick_for_channel(list, ch)
+	var test_list: Array = tests.values()
+	test_list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return str(a.get("published_at", "")) > str(b.get("published_at", "")))
+	for r: Dictionary in test_list:
+		out.append(_entry(r, "test", current_tag, current_title))
+	return out
+
+
+static func _entry(r: Dictionary, kind: String, current_tag: String, current_title: String) -> Dictionary:
+	var tag: String = str(r.get("tag_name", ""))
+	var body: String = str(r.get("body", ""))
+	var title: String = str(r.get("name", "")).strip_edges()
+	if tag == current_tag and not current_title.is_empty():
+		title = current_title
+	if title.is_empty() or title.begins_with("Playtest "):
+		title = "Main release" if kind == "main" else tag
+	var asset: Dictionary = pick_zip_asset(r)
+	return {
+		"tag": tag,
+		"kind": kind,
+		"title": title,
+		"date": str(r.get("published_at", "")).substr(0, 10),
+		"detail": _built_on(body) if kind == "test" else "Main release",
+		"about": _first_note(body),
+		"size_mb": int(round(float(asset.get("size", 0)) / 1_000_000.0)),
+		"current": tag == current_tag,
+	}
+
+
+## "Built on Update 8" from a test release's text ("Built on Update 8." line), else "Test build".
+static func _built_on(body: String) -> String:
+	for line: String in body.split("\n"):
+		var l: String = line.strip_edges()
+		if l.begins_with("Built on "):
+			return l.trim_suffix(".")
+	return "Test build"
+
+
+## The first "- note" line of a release's text: the card's one-line description.
+static func _first_note(body: String) -> String:
+	for line: String in body.split("\n"):
+		var l: String = line.strip_edges()
+		if l.begins_with("- "):
+			return l.substr(2)
+	return ""
 
 
 func is_done() -> bool:
@@ -52,51 +160,116 @@ func check_and_update() -> void:
 		return
 	busy = true
 	status_changed.emit("Checking for updates...")
-	var res: Dictionary = await _http_get("https://api.github.com/repos/%s/releases?per_page=20" % REPO, true)
-	if not res.ok:
-		_finish("Couldn't check for updates (%s). Playing this version." % res.error)
+	if not await fetch_releases():
+		_finish("Couldn't check for updates. Playing this version.")
 		return
-	var parsed: Variant = JSON.parse_string(res.body.get_string_from_utf8())
-	var release: Dictionary = pick_latest_playtest(parsed)
+	var current: String = CrashReporter.build_version()
+	var channel: String = channel_of(current)
+	var release: Dictionary = pick_for_channel(releases, channel)
+	var ended: String = ""
+	if release.is_empty() and not channel.is_empty():
+		# This test has ended: go back to the main release.
+		release = pick_latest_playtest(releases)
+		ended = Changelog.build_title()
 	if release.is_empty():
 		_finish("")
 		return
 	var tag: String = release.get("tag_name", "")
-	if tag == CrashReporter.build_version():
+	if tag == current:
 		_finish("")
 		return
-	# Loop guard: never install the same release twice in a row.
+	# Loop guard: never auto-install the same release twice in a row.
 	var state := ConfigFile.new()
 	state.load(STATE_PATH)
 	if str(state.get_value("update", "last_installed", "")) == tag:
-		_finish("Update %s didn't take (still running %s). Playing this version." % [tag, CrashReporter.build_version()])
+		_finish("Update %s didn't take (still running %s). Playing this version." % [tag, current])
 		return
+	if not ended.is_empty():
+		status_changed.emit("%s has ended. Moving you back to the main release..." % ended)
+	var err: String = await _download_and_restart(release, PackedStringArray())
+	_finish(err)
+
+
+## Switches to the release with `tag` (from the Versions card or a host's version), then
+## restarts into it, passing `user_args` (e.g. ["--join=IP"]) to the new run. Returns an
+## error message, or never returns because the game restarts.
+func switch_to(tag: String, user_args: PackedStringArray = PackedStringArray()) -> String:
+	if busy:
+		return "Already downloading."
+	if not can_update():
+		return "Only downloaded builds can switch versions."
+	busy = true
+	if releases.is_empty() and not await fetch_releases():
+		busy = false
+		return "Couldn't reach GitHub."
+	var release: Dictionary = {}
+	for r: Variant in releases:
+		if typeof(r) == TYPE_DICTIONARY and str(r.get("tag_name", "")) == tag:
+			release = r
+	if release.is_empty():
+		busy = false
+		return "That version isn't available any more."
+	var err: String = await _download_and_restart(release, user_args)
+	busy = false
+	return err
+
+
+## Gets the release list from GitHub into `releases`. Returns false on failure.
+func fetch_releases() -> bool:
+	if _fetching:
+		var ok: bool = await releases_loaded
+		return ok
+	_fetching = true
+	var res: Dictionary = await _http_get("https://api.github.com/repos/%s/releases?per_page=100" % REPO, true)
+	_fetching = false
+	var parsed: Variant = JSON.parse_string(res.body.get_string_from_utf8()) if res.ok else null
+	if typeof(parsed) == TYPE_ARRAY:
+		releases = parsed
+	var ok2: bool = typeof(parsed) == TYPE_ARRAY
+	if not ok2:
+		push_warning("[update] release list failed: %s" % res.error)
+	releases_loaded.emit(ok2)
+	return ok2
+
+
+## Downloads and installs `release`, then restarts. Returns an error message on failure.
+func _download_and_restart(release: Dictionary, user_args: PackedStringArray) -> String:
+	var tag: String = release.get("tag_name", "")
 	var asset: Dictionary = pick_zip_asset(release)
 	if asset.is_empty():
-		_finish("Update %s has no zip. Playing this version." % tag)
-		return
-	status_changed.emit("Downloading update %s (%d MB)..." % [tag, int(asset.get("size", 0)) / 1_000_000])
+		return "%s has no zip. Playing this version." % tag
+	var size: int = int(asset.get("size", 0))
+	status_changed.emit("Downloading %s (%d MB)..." % [_name_of(release), size / 1_000_000])
 	# The API asset URL works with or without a token; it redirects to the file.
-	var dl: Dictionary = await _http_get(str(asset.get("url", "")), false, ZIP_PATH)
+	var dl: Dictionary = await _http_get(str(asset.get("url", "")), false, ZIP_PATH, size)
 	if not dl.ok:
-		_finish("Update download failed (%s). Playing this version." % dl.error)
-		return
-	status_changed.emit("Installing update %s..." % tag)
+		return "Download failed (%s). Playing this version." % dl.error
+	status_changed.emit("Installing %s..." % _name_of(release))
 	var err: String = _install(ProjectSettings.globalize_path(ZIP_PATH), OS.get_executable_path().get_base_dir())
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(ZIP_PATH))
 	if not err.is_empty():
-		_finish("Couldn't install the update (%s). Playing this version." % err)
-		return
+		return "Couldn't install it (%s). Playing this version." % err
+	var state := ConfigFile.new()
+	state.load(STATE_PATH)
 	state.set_value("update", "last_installed", tag)
 	state.save(STATE_PATH)
-	status_changed.emit("Restarting into %s..." % tag)
+	status_changed.emit("Restarting into %s..." % _name_of(release))
 	# This run ends cleanly here; the new exe must not find its lock and think it crashed.
 	CrashReporter.release_lock()
-	var pid: int = OS.create_process(OS.get_executable_path(), OS.get_cmdline_args())
+	var args: PackedStringArray = OS.get_cmdline_args()
+	if not user_args.is_empty():
+		args.append("--")
+		args.append_array(user_args)
+	var pid: int = OS.create_process(OS.get_executable_path(), args)
 	if pid <= 0:
-		_finish("Update installed, but the game couldn't restart itself. Close it and open StandGame.exe again.")
-		return
+		return "Installed, but the game couldn't restart itself. Close it and open StandGame.exe again."
 	get_tree().quit()
+	return ""
+
+
+static func _name_of(release: Dictionary) -> String:
+	var n: String = str(release.get("name", "")).strip_edges()
+	return n if not n.is_empty() and not n.begins_with("Playtest ") else str(release.get("tag_name", ""))
 
 
 func _finish(message: String) -> void:
@@ -225,7 +398,7 @@ func _remove_old_exes() -> void:
 
 ## GET with GitHub headers. api=true asks for JSON; otherwise asks for the raw file.
 ## Returns {ok, body, error}. With download_path the body is written there instead.
-func _http_get(url: String, api: bool, download_path: String = "") -> Dictionary:
+func _http_get(url: String, api: bool, download_path: String = "", expected_size: int = 0) -> Dictionary:
 	var http := HTTPRequest.new()
 	http.max_redirects = 8
 	http.timeout = 600.0 if not download_path.is_empty() else 20.0
@@ -243,7 +416,11 @@ func _http_get(url: String, api: bool, download_path: String = "") -> Dictionary
 	if err != OK:
 		http.queue_free()
 		return {"ok": false, "body": PackedByteArray(), "error": error_string(err)}
+	if not download_path.is_empty():
+		_download = http
+		_download.set_meta(&"expected", expected_size)
 	var r: Array = await http.request_completed
+	_download = null
 	http.queue_free()
 	var result: int = r[0]
 	var code: int = r[1]
@@ -252,6 +429,12 @@ func _http_get(url: String, api: bool, download_path: String = "") -> Dictionary
 	if code < 200 or code >= 300:
 		return {"ok": false, "body": PackedByteArray(), "error": "HTTP %d" % code}
 	return {"ok": true, "body": r[3], "error": ""}
+
+
+func _process(_delta: float) -> void:
+	if _download != null:
+		var total: int = _download.get_body_size()
+		progress.emit(_download.get_downloaded_bytes(), total if total > 0 else int(_download.get_meta(&"expected", 0)))
 
 
 func _token() -> String:

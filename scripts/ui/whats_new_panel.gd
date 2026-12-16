@@ -135,20 +135,25 @@ func _row(kind: String, text: String) -> Control:
 
 
 func _draw() -> void:
-	var w: float = size.x
-	var h: float = size.y
+	draw_card(self, size)
+
+
+## Slanted ink card with a pink edge and screentone dots; shared with VersionPanel.
+static func draw_card(c: CanvasItem, card_size: Vector2) -> void:
+	var w: float = card_size.x
+	var h: float = card_size.y
 	var slab := PackedVector2Array([Vector2(LEAN, 0), Vector2(w, 0), Vector2(w - LEAN, h), Vector2(0, h)])
 	var shadow := PackedVector2Array()
 	for p: Vector2 in slab:
 		shadow.append(p + Vector2(12, 12))
-	draw_colored_polygon(shadow, Color(0, 0, 0, 0.5))
-	draw_colored_polygon(slab, INK)
+	c.draw_colored_polygon(shadow, Color(0, 0, 0, 0.5))
+	c.draw_colored_polygon(slab, INK)
 	# Pink edge on the left, a thin echo beside it, like the in-match menu.
-	draw_colored_polygon(PackedVector2Array([Vector2(LEAN, 0), Vector2(LEAN + 10, 0), Vector2(10, h), Vector2(0, h)]), PINK)
-	draw_colored_polygon(PackedVector2Array([Vector2(LEAN + 22, 0), Vector2(LEAN + 25, 0), Vector2(25, h), Vector2(22, h)]), Color(PINK, 0.6))
+	c.draw_colored_polygon(PackedVector2Array([Vector2(LEAN, 0), Vector2(LEAN + 10, 0), Vector2(10, h), Vector2(0, h)]), PINK)
+	c.draw_colored_polygon(PackedVector2Array([Vector2(LEAN + 22, 0), Vector2(LEAN + 25, 0), Vector2(25, h), Vector2(22, h)]), Color(PINK, 0.6))
 	var outline := slab.duplicate()
 	outline.append(slab[0])
-	draw_polyline(outline, Color(PAPER, 0.18), 2.0)
+	c.draw_polyline(outline, Color(PAPER, 0.18), 2.0)
 	# Screentone dots in the bottom-right corner.
 	var step: float = 14.0
 	var y: float = h * 0.62
@@ -158,7 +163,7 @@ func _draw() -> void:
 		var right: float = w - LEAN * (y / h) - 10.0
 		while x < right:
 			var t: float = clampf((y - h * 0.62) / (h * 0.38), 0.0, 1.0) * clampf((x - w * 0.55) / (w * 0.4), 0.0, 1.0)
-			draw_circle(Vector2(x + (step * 0.5 if odd else 0.0), y), lerpf(0.3, 2.6, t), Color(PINK, 0.16))
+			c.draw_circle(Vector2(x + (step * 0.5 if odd else 0.0), y), lerpf(0.3, 2.6, t), Color(PINK, 0.16))
 			x += step
 		y += step
 
@@ -207,7 +212,7 @@ class Rule extends Control:
 ## Small "Update 7 · What's new" text link for menu corners. Pink when hovered or focused.
 class Link extends Button:
 	func _init(update_title: String) -> void:
-		text = "%s  ·  What's new" % update_title
+		text = "%s  ·  What's new" % update_title if not update_title.is_empty() else "What's new"
 		flat = true
 		focus_mode = Control.FOCUS_ALL
 		add_theme_font_size_override(&"font_size", 18)
@@ -221,6 +226,9 @@ class Link extends Button:
 
 ## Title of the update this build is ("Update 8", or "This build" for local builds).
 static func current_title(entries: Array[Dictionary]) -> String:
+	var named: String = Changelog.build_title()
+	if not named.is_empty():
+		return named
 	var version: String = Changelog.build_version()
 	for e: Dictionary in entries:
 		if str(e.get("version", "")) == version:

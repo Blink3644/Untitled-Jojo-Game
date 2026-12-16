@@ -43,6 +43,9 @@
 - Elijah to try the Hamon effect in game; then a breathing pose.
 - Soft push-apart if fighters overlapping looks wrong.
 
+## Version switcher (PR, stacked on the changelog PR)
+- Named test builds (`-Test "Name"`), Versions card in the main menu corner, amber test tag, channel-aware auto-update, exact build match on join with "Switch and join". End-to-end check needs a real main release with this code, then a test release.
+
 ## Known bugs
 - Not yet tested on two real machines or with a controller.
 - Lunging into someone at 200 ms gives small (0.1-0.24 m, smoothed) corrections, because the client sees the other fighter slightly in the past and stops its step at a different spot. Same kind as walking into them.
