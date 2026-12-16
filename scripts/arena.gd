@@ -354,6 +354,19 @@ func _hit_event(args: Array) -> void:
 	_show_hit(args)
 
 
+## Where the attacker's current move lands, for the victim's reaction: knees, heavies
+## and Hamon specials go to the body, a barrage alternates, jabs go to the head.
+static func hit_zone(attacker: Player) -> StringName:
+	if attacker == null or attacker.fight == null:
+		return &"head"
+	match attacker.fight.action:
+		FighterState.Action.HEAVY, FighterState.Action.DASH_HEAVY, FighterState.Action.HAMON_SPECIAL:
+			return &"body"
+		FighterState.Action.BARRAGE, FighterState.Action.DASH_BARRAGE, FighterState.Action.CLASH:
+			return &"mixed"
+	return &"head"
+
+
 ## Every peer: effects for a hit the host confirmed.
 func _show_hit(args: Array) -> void:
 	var attacker: Player = get_player(int(args[0]))
@@ -404,7 +417,7 @@ func _show_hit(args: Array) -> void:
 			attacker.show_landed(hitstop)
 	if ko and attacker != null:
 		attacker.hold_for_hitstop(hitstop, false)
-	target.show_hit(result, bool(args[5]), hitstop, ko)
+	target.show_hit(result, bool(args[5]), hitstop, ko, hit_zone(attacker))
 	_show_damage(target, damage, result)
 	hit_shown.emit(int(args[0]), int(args[1]), result, damage)
 

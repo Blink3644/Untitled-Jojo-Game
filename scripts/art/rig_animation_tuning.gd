@@ -205,8 +205,43 @@ extends Resource
 @export var barrage_pose: Dictionary = {}
 ## Random aim per fist (degrees up/down, in/out), so the fists and afterimages fan out.
 @export var barrage_spread: Vector2 = Vector2.ZERO
-## Torso jitter (degrees) so the lean doesn't look frozen.
-@export var barrage_jitter: float = 0.0
+## Frames each fist holds at full reach, then frames it eases back toward the chamber.
+@export var barrage_contact_frames: float = 1.0
+@export var barrage_back_frames: float = 3.0
+## Rhythm stutter: frames each punch's timing is nudged by an uneven repeating pattern.
+@export var barrage_rhythm: float = 1.0
+## How much shorter (0..1) the shortest punches are; short ones keep a bent elbow (hooks).
+@export var barrage_reach_var: float = 0.25
+## Degrees the chest turns and rolls toward the punching arm (hips and head counter it).
+@export var barrage_rock: float = 9.0
+## Degrees the head dips with each landing fist.
+@export var barrage_head_bob: float = 4.0
+## How much of the chest's barrage turn the head cancels, so the eyes stay on the
+## target (0 = head turns with the chest, 1 = head holds still).
+@export_range(0.0, 1.0) var barrage_head_steady: float = 0.8
+## Lean into range: within this distance (m, to the opponent) the fists land without
+## leaning; further out the body drives forward up to barrage_max_lean metres and the
+## chest pitches this many degrees per metre of lean (the head stays on the target).
+@export var barrage_contact_range: float = 0.85
+@export var barrage_max_lean: float = 0.1
+@export var barrage_lean_pitch: float = 0.0
+## How far (0..1) each barrage fist pulls back between punches (1 = all the way to the
+## chamber); low keeps the arms mostly punched out, pistoning.
+@export var barrage_retract: float = 0.5
+## Wall of fists: detached ghost fists per 60 fps frame, their life (frames), opacity,
+## the wall's half-size (m, across and up), depth (m), how far below the shoulders its
+## centre sits (m), and how far each ghost drives forward per frame (m).
+@export var barrage_wall_rate: float = 3.0
+@export var barrage_wall_life: float = 7.0
+@export var barrage_wall_alpha: float = 0.7
+@export var barrage_wall_size: Vector2 = Vector2(0.42, 0.32)
+@export var barrage_wall_depth: float = 0.3
+@export var barrage_wall_drop: float = 0.08
+@export var barrage_wall_drive: float = 0.025
+## Metres the punching shoulder slides forward at full barrage reach (no collarbone bone).
+@export var barrage_shoulder_reach: float = 0.06
+## Spring (Hz) the chest, head and hips follow the flurry on, so they drag behind the arms.
+@export var barrage_body_freq: float = 14.0
 ## Afterimages of the forearm and fist: life in frames, the most alive at once, and
 ## the opacity of a fresh one.
 @export var afterimage_life: int = 0
@@ -223,6 +258,12 @@ extends Resource
 @export var hit_heavy_frames: int = 30
 ## Chest twist (degrees), alternating left and right hit to hit.
 @export var hit_twist: float = 10.0
+## A body hit (knee, heavy, gut shot) laid on instead of hit_pose: the chest folds forward
+## over the blow, the chin drops, the arms pull in. X is flipped for hits from behind.
+@export var hit_body_pose: Dictionary = {}
+## Body hits drive the hips back this much more (times the push) and sink them (metres).
+@export var hit_body_push_scale: float = 1.3
+@export var hit_body_sink: float = 0.04
 ## The hips are shoved (back, down) in metres, light and heavy.
 @export var hit_push: Vector2 = Vector2(0.06, 0.02)
 @export var hit_heavy_push: Vector2 = Vector2(0.14, 0.06)
@@ -267,7 +308,71 @@ extends Resource
 @export var knee_chamber_pose: Dictionary = {}
 @export var knee_pose: Dictionary = {}
 @export var knee_hop: float = 0.1
+## The crouch before the knee leaves the ground (metres the hips sink in the chamber).
+@export var knee_dip: float = 0.05
 ## Barrage clash: braced legs and a lean into the other barrage, laid over the barrage.
 @export var clash_pose: Dictionary = {}
 @export var clash_drop: float = 0.08
 @export var clash_lean_in: float = 0.06
+## In a clash every fist drives at one point between the fighters (spread, degrees).
+@export var clash_spread: Vector2 = Vector2(4, 3)
+
+@export_group("Weight")
+## Successive breaking: as a reaction settles, each link down the chain (hips, torso,
+## arms, head and forearms, hands) lets go this many frames after the one before, so
+## parts never all settle together.
+@export var overlap_frames: float = 1.2
+## Ease-out warp (<1): reactions leave fast and settle slowly.
+@export var reaction_tail_warp: float = 0.6
+## The head snaps past its pose after the body stops, then settles (fraction of the pose).
+@export var head_snap_overshoot: float = 0.3
+@export var head_snap_frames: float = 6.0
+## Frames the hit pose holds at full strength before easing out.
+@export var hit_hold_frames: int = 3
+## Through a reaction's hold the pose keeps carrying this much further (fraction).
+@export var reaction_creep: float = 0.1
+## Impact squash: the struck torso and head flatten along the hit (fraction of depth),
+## bulge a little sideways, then rebound past rest and settle (a damped wobble).
+@export var hit_squash_torso: float = 0.2
+@export var hit_squash_head: float = 0.12
+@export var hit_squash_heavy_scale: float = 1.5
+@export var hit_squash_bulge: float = 0.4
+@export var hit_squash_frames: float = 14.0
+@export var hit_squash_wobble_hz: float = 5.0
+## Stagger: a quick catch step back with the rear foot (metres the hips sink on the catch).
+@export var stagger_catch_dip: float = 0.04
+## Open hands only in relaxed, out-of-fight idle. Off: fists all the time.
+@export var open_hands_idle: bool = false
+
+@export_group("Motion between poses")
+## Strikes whip out on a fast spring instead of jumping to the pose (Hz at the hips; each
+## link down the chain is divided by 1 + whip_trail * its rank, so the fist trails).
+@export var whip_freq: float = 20.0
+@export var whip_trail: float = 0.18
+## Below 1 overshoots: the arm snaps a little past full reach and settles back.
+@export var whip_damping: float = 0.6
+## Arcs: in the strike, the upper arm swings out first and the elbow opens late, so the
+## fist travels a curve up and out of the chamber instead of a straight line (power on the
+## forearm's blend weight; 1 = no arc).
+@export var elbow_lag: float = 2.2
+## The jab's arc (1 = the fist goes straight out from the guard).
+@export var jab_elbow_lag: float = 1.0
+## Recovery: powers on the forearm's and upper arm's return weights (>1 returns sooner).
+@export var back_fore_lag: float = 1.5
+@export var back_arm_lag: float = 1.0
+## Moving hold in a wind-up: after reaching the chamber, keep coiling this much further
+## (fraction of the chamber pose) until the strike.
+@export var wind_creep: float = 0.12
+## Contact: the strike pose keeps pushing this much further (fraction) through the hold.
+@export var contact_creep: float = 0.06
+## Recovery: in the first recoil_frames the strike drops this share of the way home fast,
+## then the rest settles with an ease in and out.
+@export var recoil_frames: float = 3.0
+@export var recoil_share: float = 0.4
+## Soft IK: over the last this-fraction of a leg's reach, the knee eases toward straight
+## instead of popping straight (the foot may stop a few mm short).
+@export var ik_soft: float = 0.08
+## Moving holds: a slow drift (degrees) on the chest, head and arms so a held pose never
+## freezes.
+@export var hold_drift: float = 1.5
+@export var hold_drift_hz: float = 0.35

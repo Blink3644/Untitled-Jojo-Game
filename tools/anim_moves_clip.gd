@@ -38,7 +38,7 @@ func _initialize() -> void:
 	env.environment = e
 	w.add_child(env)
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-50, 30, 0)
+	sun.rotation_degrees = Vector3(-50, 210, 0)
 	sun.shadow_enabled = true
 	w.add_child(sun)
 	var floor := MeshInstance3D.new()
@@ -98,23 +98,24 @@ func _process(delta: float) -> bool:
 	if frame == 22:
 		ha.set_guard(true)
 		fa.play_move_kind("r", &"heavy", 18, 4, 28)
-		_lunge(foe_pivot, 0.35, 9)
-	if frame == 31:
-		ha.set_guard(false)
+		_lunge(foe_pivot, 0.45, 9)
+	if frame == 32:
 		ha.perfect_block()
 		fa.stagger(40)
 		ha.freeze(0.08)
 		fa.freeze(0.08)
 		slow_left = 0.35
+	if frame == 55:
+		ha.set_guard(false)
 	# Dash jab: the hero closes a gap with a long straight.
 	if frame == 70:
-		_lunge(foe_pivot, -0.9, 8)
+		_lunge(foe_pivot, -0.85, 8)
 	if frame == 80:
 		ha.dash(10)
-		_lunge(hero_pivot, 0.9, 5)
+		_lunge(hero_pivot, 0.75, 5)
 	if frame == 85:
 		ha.play_move_kind("l", &"dash_jab", 9, 3, 20)
-		_lunge(hero_pivot, 0.35, 5)
+		_lunge(hero_pivot, 0.12, 5)
 	if frame == 90:
 		ha.freeze(0.09)
 		fa.freeze(0.09)
@@ -123,17 +124,17 @@ func _process(delta: float) -> bool:
 	# Flying knee.
 	if frame == 132:
 		ha.play_move_kind("r", &"knee", 14, 4, 26)
-		_lunge(hero_pivot, 0.4, 7)
+		_lunge(hero_pivot, 0.6, 7)
 	if frame == 139:
 		ha.freeze(0.12)
 		fa.freeze(0.12)
-		fa.hit_by(true, true)
+		fa.hit_by(true, true, &"body")
 		_lunge(foe_pivot, -0.35, 6)
 	# Barrage clash.
 	if frame == 172:
 		# Step back into barrage range (lunges move along each fighter's facing).
-		_lunge(hero_pivot, -0.62 - hero_pivot.position.x, 8)
-		_lunge(foe_pivot, foe_pivot.position.x - 0.62, 8)
+		_lunge(hero_pivot, -0.75 - hero_pivot.position.x, 8)
+		_lunge(foe_pivot, foe_pivot.position.x - 0.75, 8)
 	if frame == 185:
 		for a: RigAnimator in [ha, fa]:
 			a.cancel_moves()
@@ -159,7 +160,9 @@ func _process(delta: float) -> bool:
 		ha.look_at_point((fa.rig["head"] as Node3D).global_position)
 		fa.look_at_point((ha.rig["head"] as Node3D).global_position)
 	var mid: Vector3 = (hero_pivot.position + foe_pivot.position) * 0.5
-	cam.position = mid + Vector3(0.3, 1.5, 4.2)
+	# From the fighters' lead (left) side for the hero, so the parry arm and the
+	# attacker's punching arm face the camera.
+	cam.position = mid + Vector3(-0.6, 1.5, -4.2)
 	cam.look_at(mid + Vector3(0, 1.0, 0), Vector3.UP)
 	frame += 1
 	return frame >= END
