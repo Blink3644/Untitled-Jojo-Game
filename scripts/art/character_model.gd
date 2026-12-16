@@ -65,6 +65,7 @@ func reload() -> void:
 	_clear_parts()
 	if vox_mesh != null and _load_parts(loaded_path):
 		mesh = null
+		_load_loose(loaded_path)
 	else:
 		_load_head(loaded_path if vox_mesh != null else "")
 	rotation_degrees.y = yaw_offset_degrees
@@ -76,7 +77,7 @@ func get_part(part: String) -> Node3D:
 
 
 func _clear_parts() -> void:
-	for n: String in ["Head", "Hips", "Torso", "LegL", "LegR"]:
+	for n: String in ["Head", "Hips", "Torso", "LegL", "LegR", "LooseParts"]:
 		var old: Node = get_node_or_null(n)
 		if old != null:
 			remove_child(old)
@@ -193,6 +194,22 @@ func _add_joint_fillers(info: Dictionary, size: float, nodes: Dictionary) -> voi
 		joint.add_child(mi)
 		child.get_parent().add_child(joint)
 		child.set_meta("joint", joint)
+
+
+## Coats, flaps and hair listed under "loose" in the sidecar swing on springs (LooseParts).
+func _load_loose(vox_path: String) -> void:
+	var entries: Array = LooseParts.config_of(vox_path)
+	if entries.is_empty():
+		return
+	var lp := LooseParts.new()
+	add_child(lp)
+	if lp.setup(self, entries) == 0:
+		lp.queue_free()
+
+
+## The LooseParts node, or null when the model has no loose pieces.
+func get_loose() -> LooseParts:
+	return get_node_or_null("LooseParts") as LooseParts
 
 
 ## A part node's joint position in this model's space, at rest.
