@@ -32,8 +32,14 @@ func _initialize() -> void:
 	_test_model_ids()
 	_test_pause_menu()
 	_test_changelog()
+
+
+## Tests that need nodes inside the scene tree run on the first frame, once it is live.
+func _process(_delta: float) -> bool:
+	_test_loose_parts()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures > 0 else 0)
+	return true
 
 
 func _check(condition: bool, label: String) -> void:
@@ -835,3 +841,80 @@ func _test_changelog() -> void:
 	_check(Changelog.load_entries(path).size() == 3, "changelog.json loads")
 	_check(Changelog.load_entries("user://no_changelog.json").is_empty(), "missing changelog.json gives no entries")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+## A box body with a skirt band: the band is cut into front and back pieces on springs,
+## which sit at rest when still, swing on a hard stop, settle again, and hold during
+## hitstop.
+func _test_loose_parts() -> void:
+	var dir: String = CharacterModel.USER_DIR
+	DirAccess.make_dir_recursive_absolute(dir + "zz_loose_test_parts")
+	var size := Vector3i(8, 8, 60)
+	var pal := PackedColorArray()
+	pal.resize(256)
+	pal.fill(Color(0.3, 0.3, 0.5))
+	var hips := PackedByteArray()
+	var torso := PackedByteArray()
+	for z: int in range(20, 50):
+		for y: int in range(1, 7):
+			for x: int in range(1, 7):
+				(hips if z < 30 else torso).append_array([x, y, z, 1])
+	var body := hips.duplicate()
+	body.append_array(torso)
+	VoxWriter.write_vox(dir + "zz_loose_test.vox", {"size": size, "voxels": body, "palette": pal})
+	VoxWriter.write_vox(dir + "zz_loose_test_parts/hips.vox", {"size": size, "voxels": hips, "palette": pal})
+	VoxWriter.write_vox(dir + "zz_loose_test_parts/torso.vox", {"size": size, "voxels": torso, "palette": pal})
+	var side := {"voxel_size": 0.03, "parts": {
+		"hips": {"file": "zz_loose_test_parts/hips.vox", "pivot": [0.0, 0.75, 0.0]},
+		"torso": {"file": "zz_loose_test_parts/torso.vox", "pivot": [0.0, 0.9, 0.0]}},
+		"loose": [{"name": "skirt", "from": ["hips"], "parent": "hips",
+			"box": [[-1, 0.0, -1], [1, 0.85, 1]], "shell": 1, "split": "fb"}]}
+	var f := FileAccess.open(dir + "zz_loose_test.json", FileAccess.WRITE)
+	f.store_string(JSON.stringify(side))
+	f.close()
+
+	var holder := Node3D.new()
+	root.add_child(holder)
+	var model := CharacterModel.new()
+	model.model_id = "zz_loose_test"
+	holder.add_child(model)
+	model.reload()
+	var lp: LooseParts = model.get_loose()
+	_check(lp != null and lp._pieces.size() == 2, "a skirt band split front/back makes two loose pieces")
+	if lp == null or lp._pieces.size() != 2:
+		return
+	lp.set_process(false)
+	var hips_mesh: MeshInstance3D = model.get_part("hips").get_node("Mesh") as MeshInstance3D
+	_check(hips_mesh.mesh != null and hips_mesh.mesh.get_surface_count() == 1, "the hips keep their core under the skirt")
+	var front: Dictionary = lp._pieces[0] if (lp._pieces[0]["node"] as Node3D).name.ends_with("f") else lp._pieces[1]
+	var swing := func() -> float:
+		return rad_to_deg((front["node"] as Node3D).basis.get_rotation_quaternion().get_angle())
+	var dt: float = 1.0 / 60.0
+	for i: int in 60:
+		lp._process(dt)
+	_check(swing.call() < 0.5, "standing still, the skirt hangs at rest (%.2f deg)" % swing.call())
+	# Run forward (-Z) at 5 m/s, then stop dead: the front piece swings out.
+	for i: int in 30:
+		holder.position.z -= 5.0 * dt
+		lp._process(dt)
+	var peak: float = 0.0
+	for i: int in 20:
+		lp._process(dt)
+		peak = maxf(peak, swing.call())
+	_check(peak > 5.0, "a hard stop swings the front of the skirt out (%.1f deg)" % peak)
+	# Hitstop: the animator's freeze holds the cloth still.
+	var anim := RigAnimator.new()
+	anim.set_process(false)
+	model.add_child(anim)
+	lp.animator = anim
+	anim.freeze(0.5)
+	var held: float = swing.call()
+	for i: int in 10:
+		lp._process(dt)
+	_check(absf(swing.call() - held) < 0.01, "hitstop freezes the cloth")
+	anim._freeze_left = 0.0
+	for i: int in 240:
+		lp._process(dt)
+	_check(swing.call() < 1.0, "then it settles back to rest (%.2f deg)" % swing.call())
+	holder.queue_free()
+	for file: String in ["zz_loose_test.vox", "zz_loose_test.json", "zz_loose_test_parts/hips.vox", "zz_loose_test_parts/torso.vox"]:
+		DirAccess.remove_absolute(dir + file)
+	DirAccess.remove_absolute(dir + "zz_loose_test_parts")
