@@ -250,3 +250,24 @@ extends Resource
 ## Landing: frames and how far the hips dip (m) on a hard landing.
 @export var land_frames: int = 12
 @export var land_dip: float = 0.09
+
+@export_group("Combat reactions")
+## Perfect block: the lead arm slaps the attack aside. Laid over the guard, held, eased out.
+@export var deflect_pose: Dictionary = {}
+@export var deflect_frames: int = 16
+@export var deflect_hold_frames: int = 5
+## Parried attacker: thrown open, arms up and back, leaning away.
+@export var stagger_pose: Dictionary = {}
+@export var stagger_hold_frames: int = 14
+## Stagger shove of the hips (back, down), metres, easing out over the stagger.
+@export var stagger_push: Vector2 = Vector2(0.08, 0.03)
+## Dash jab: a long lunging straight (right-hand pose, mirrored for the left).
+@export var dash_jab_pose: Dictionary = {}
+## Flying knee: the rear knee drives up while the hands pull down; the body hops (m).
+@export var knee_chamber_pose: Dictionary = {}
+@export var knee_pose: Dictionary = {}
+@export var knee_hop: float = 0.1
+## Barrage clash: braced legs and a lean into the other barrage, laid over the barrage.
+@export var clash_pose: Dictionary = {}
+@export var clash_drop: float = 0.08
+@export var clash_lean_in: float = 0.06
