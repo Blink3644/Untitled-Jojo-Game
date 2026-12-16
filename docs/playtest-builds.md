@@ -17,6 +17,12 @@ The repo is private, so friends need to be added as collaborators (repo Settings
 - **Without the character pack (from anywhere):** push a tag named `playtest-<something>`. The "Playtest release" GitHub Action builds the zip on Linux and publishes it as a prerelease. Example: `git tag playtest-2026-12-14` then `git push origin playtest-2026-12-14`.
 - **With the character pack (from Elijah's PC):** commit first, then run `Build Playtest.bat -Release`. It builds locally, pushes the branch and runs `gh release create playtest-<commit>` with the zip. The pack never goes into git, only into the release zip.
 
+## What's new (changelog)
+
+Every change a player could notice adds a note file in `changes/` (format in `changes/README.md`). The build runs `tools/make_changelog.gd`, which sorts the notes into releases using git: a note belongs to the first `playtest-*` tag that contains the commit that added it, and notes newer than every tag belong to the build being made. It writes `changelog.json` next to the exe (like `version.txt`) and `build/release_notes.md`, which `-Release` and the Action use as the GitHub release text. Releases are numbered by tag order ("Update 8"); the hover tip shows the tag. A note line with no `New:`/`Changed:`/`Fixed:` stops the build (and fails a test), so typos never ship.
+
+In the game: the first launch of a new release shows a "What's new" card with every update since the version the player last saw (`last_seen_version` in `user://menu.cfg`). Brand new players and local builds skip the pop-up. The main menu corner and the Esc menu have an "Update 8 · What's new" link to the full history. Builds without `changelog.json` (the editor) show no link. Dev: `--menu-demo=2:whatsnew` opens it in a match.
+
 ## Auto-update
 
 On launch an exported build asks GitHub for the newest `playtest-*` release (`autoload/updater.gd`). If its tag differs from this build's `version.txt`, it downloads the zip, unpacks it into `_update/` next to the exe, renames the running `StandGame.exe` / `StandGame.console.exe` to `*.old.exe` (Windows lets you rename a running exe but not overwrite it), copies the new files over, starts the new exe and quits. The next launch deletes the `.old.exe` files. Files the zip doesn't contain, like a pack the friend already had, are left alone.

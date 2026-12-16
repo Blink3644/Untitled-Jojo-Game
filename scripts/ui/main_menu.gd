@@ -195,8 +195,8 @@ func _on_update_status(text: String) -> void:
 
 func _on_update_finished() -> void:
 	_set_buttons_enabled(true)
-	if not _auto_started and not Lobby.auto_start_pending:
-		_show_whats_new_after_update()
+	# Deferred: with no update to install this fires inside _ready, before --host/--join is known.
+	_show_whats_new_after_update.call_deferred()
 
 
 ## "Update 8 · What's new" in the bottom-right corner, when this build has a changelog.
@@ -218,7 +218,7 @@ func _add_whats_new_link() -> void:
 ## saw. Brand new players and local builds skip it (the link is still there).
 func _show_whats_new_after_update() -> void:
 	var version: String = CrashReporter.build_version()
-	if _changelog.is_empty() or not version.begins_with(Updater.TAG_PREFIX) or _settings.last_seen_version == version:
+	if _auto_started or _changelog.is_empty() or not version.begins_with(Updater.TAG_PREFIX) or _settings.last_seen_version == version:
 		return
 	var last_seen: String = _settings.last_seen_version
 	var first_run: bool = not _settings.existed

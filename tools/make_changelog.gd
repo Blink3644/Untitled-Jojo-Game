@@ -80,7 +80,8 @@ func build(version: String) -> Dictionary:
 			errors.append("changes/%s: %s" % [file, e])
 		var target: String = str(note.release)
 		if not target.is_empty() and not buckets.has(target):
-			errors.append("changes/%s: no release tag named %s" % [file, target])
+			# Usually just tags this clone hasn't fetched (git fetch --tags); release builds fetch them.
+			print("make_changelog: WARNING skipping changes/%s: no tag %s here" % [file, target])
 			continue
 		if target.is_empty():
 			target = current_key
