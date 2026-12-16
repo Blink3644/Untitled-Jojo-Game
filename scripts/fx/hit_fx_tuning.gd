@@ -44,8 +44,8 @@ extends Resource
 @export var number_pop: float = 1.35
 
 @export_group("Impact frame")
-## How long the two-tone impact frame shows on big Hamon hits (s).
-@export var impact_frame_time: float = 0.2
+## How long the two-tone impact frame shows on big Hamon hits (s). 0.1 = about 6 frames.
+@export var impact_frame_time: float = 0.1
 
 @export_group("Knockout")
 ## The knockout blow holds this long (s), longer than any normal hit.
