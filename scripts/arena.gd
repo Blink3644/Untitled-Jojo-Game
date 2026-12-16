@@ -40,6 +40,8 @@ var clock: float = 0.0
 var _combos: Dictionary = {}
 ## The latest BLOCK / DODGE word over each fighter, by peer id.
 var _tags: Dictionary = {}
+## Host: who is holding whom in a grab, thrower peer id -> caught peer id.
+var _holds: Dictionary = {}
 
 @onready var _players_root: Node3D = $Players
 @onready var _spawn_points: Node3D = $SpawnPoints
@@ -299,6 +301,12 @@ func view_rewind(player: Player, cap: bool = true) -> float:
 func resolve_hit(attacker: Player, m: MoveData) -> void:
 	if not multiplayer.is_server():
 		return
+	if attacker.fight.action == FighterState.Action.GRAB:
+		_try_grab(attacker)
+		return
+	if attacker.fight.action == FighterState.Action.THROWING:
+		_resolve_throw(attacker, m)
+		return
 	var rewind: float = view_rewind(attacker)
 	for target: Player in get_players():
 		if target == attacker:
@@ -347,6 +355,116 @@ func resolve_hit(attacker: Player, m: MoveData) -> void:
 			_on_knockout(attacker.peer_id)
 
 
+# --- Grabs (host) -------------------------------------------------------------------
+
+## Host: `attacker`'s grab is on a catch frame. Catches the first fighter in reach that
+## can be grabbed (lag compensated, like hits). A grab meeting a grab is a throw break.
+func _try_grab(attacker: Player) -> void:
+	var rewind: float = view_rewind(attacker)
+	for target: Player in get_players():
+		if target == attacker:
+			continue
+		var seen_at: Vector3 = target.position_at(rewind)
+		if not FighterSim.in_reach(attacker.global_position, attacker.facing_yaw(), COMBAT.grab, seen_at, COMBAT) \
+				or absf(seen_at.y - attacker.global_position.y) > COMBAT.grab_max_height:
+			continue
+		if FighterSim.is_reaching(target.fight, COMBAT):
+			FighterSim.break_throw(attacker.fight, COMBAT)
+			FighterSim.break_throw(target.fight, COMBAT)
+			_push_apart(attacker, target)
+			_grab_event(attacker, target, FighterSim.HitResult.THROW_BREAK)
+			return
+		if not FighterSim.can_be_grabbed(target.fight, COMBAT):
+			continue
+		FighterSim.start_throw(attacker.fight, target.fight, COMBAT)
+		_holds[attacker.peer_id] = target.peer_id
+		target.face_toward(attacker.global_position)
+		attacker.face_toward(target.global_position)
+		target.pull_toward(attacker.global_position, COMBAT.throw_hold_distance)
+		_grab_event(attacker, target, FighterSim.HitResult.GRAB_CAUGHT)
+		return
+
+
+## Host: the thrower's knee or throw lands on whoever it holds.
+func _resolve_throw(thrower: Player, m: MoveData) -> void:
+	var target: Player = get_player(int(_holds.get(thrower.peer_id, 0)))
+	if target == null or target.fight.action != FighterState.Action.GRABBED:
+		_holds.erase(thrower.peer_id)
+		return
+	var final: bool = m == COMBAT.throw_finish
+	var hp_before: int = target.fight.hp
+	var before: FighterState = target.fight.copy()
+	var outcome: Dictionary = FighterSim.apply_throw_hit(target.fight, m, final)
+	var result: FighterSim.HitResult = outcome["result"]
+	if result == FighterSim.HitResult.IGNORED:
+		return
+	result = _dummy_rules(thrower, target, result, m.hitstun)
+	if final or target.fight.action != FighterState.Action.GRABBED:
+		_holds.erase(thrower.peer_id)
+	if final:
+		target.apply_knockback(thrower.global_position, m, false)
+	var lost: int = clampi(hp_before - target.fight.hp, 0, int(outcome["damage"]))
+	_dummy_after_damage(thrower, target, lost)
+	_dummy_readout(thrower, target, result, before, true)
+	var args: Array = [thrower.peer_id, target.peer_id, int(result), lost, target.fight.hp, true, m.hitstop, Player.swing_key(thrower.fight)]
+	print("[fight] t=%.2f %s %s %s: %s, %d damage, %d hp left" % [Engine.get_physics_frames() / float(FighterSim.TICK_RATE),
+		thrower.display_name, "threw" if final else "kneed", target.display_name, FighterSim.HitResult.keys()[result], lost, target.fight.hp])
+	_show_hit(args)
+	for peer: int in ready_peers:
+		if peer != 1:
+			Lobby.send(self, peer, &"_hit_event", [args])
+	if result == FighterSim.HitResult.KO and not target.is_dummy():
+		_on_knockout(thrower.peer_id)
+
+
+## Host: a caught fighter broke free (its own step already put it in blockstun).
+func break_throw(victim: Player) -> void:
+	for thrower_id: int in _holds.keys():
+		if int(_holds[thrower_id]) != victim.peer_id:
+			continue
+		_holds.erase(thrower_id)
+		var thrower: Player = get_player(thrower_id)
+		if thrower == null:
+			return
+		FighterSim.break_throw(thrower.fight, COMBAT)
+		_push_apart(thrower, victim)
+		_grab_event(thrower, victim, FighterSim.HitResult.THROW_BREAK)
+		return
+
+
+## Host, every tick of a thrower: if it was knocked out of the throw (or its catch left),
+## the caught fighter is let go at once instead of waiting out the hold.
+func check_hold(thrower: Player) -> void:
+	if not _holds.has(thrower.peer_id):
+		return
+	var target: Player = get_player(int(_holds[thrower.peer_id]))
+	if thrower.fight.action == FighterState.Action.THROWING and target != null \
+			and target.fight.action == FighterState.Action.GRABBED:
+		return
+	_holds.erase(thrower.peer_id)
+	if target != null and target.fight.action == FighterState.Action.GRABBED:
+		FighterSim.break_throw(target.fight, COMBAT)
+
+
+func _push_apart(a: Player, b: Player) -> void:
+	var push := MoveData.new()
+	push.knockback = COMBAT.throw_break_push
+	a.apply_knockback(b.global_position, push, false)
+	b.apply_knockback(a.global_position, push, false)
+
+
+## Host: tells every peer a grab caught or broke (no damage).
+func _grab_event(attacker: Player, target: Player, result: FighterSim.HitResult) -> void:
+	print("[fight] t=%.2f %s grabbed %s: %s" % [Engine.get_physics_frames() / float(FighterSim.TICK_RATE),
+		attacker.display_name, target.display_name, FighterSim.HitResult.keys()[result]])
+	var hitstop: float = COMBAT.grab.hitstop if COMBAT.grab != null else 0.0
+	var args: Array = [attacker.peer_id, target.peer_id, int(result), 0, target.fight.hp, true, hitstop, Player.swing_key(attacker.fight)]
+	_show_hit(args)
+	for peer: int in ready_peers:
+		if peer != 1:
+			Lobby.send(self, peer, &"_hit_event", [args])
+
+
 @rpc("authority", "call_remote", "reliable")
 func _hit_event(args: Array) -> void:
 	if args.size() != 8:
@@ -360,7 +478,7 @@ static func hit_zone(attacker: Player) -> StringName:
 	if attacker == null or attacker.fight == null:
 		return &"head"
 	match attacker.fight.action:
-		FighterState.Action.HEAVY, FighterState.Action.DASH_HEAVY, FighterState.Action.HAMON_SPECIAL:
+		FighterState.Action.HEAVY, FighterState.Action.DASH_HEAVY, FighterState.Action.HAMON_SPECIAL, FighterState.Action.THROWING:
 			return &"body"
 		FighterState.Action.BARRAGE, FighterState.Action.DASH_BARRAGE, FighterState.Action.CLASH:
 			return &"mixed"
@@ -383,6 +501,20 @@ func _show_hit(args: Array) -> void:
 	var ko: bool = target.fight.hp <= 0 and (result == FighterSim.HitResult.HIT or result == FighterSim.HitResult.KO or result == FighterSim.HitResult.GUARD_BROKEN)
 	if ko:
 		hitstop = maxf(hitstop, HitFx.tuning().ko_hold)
+	if result == FighterSim.HitResult.GRAB_CAUGHT:
+		if attacker != null:
+			attacker.show_landed(hitstop)
+		target.hold_for_hitstop(hitstop, false)
+		hit_shown.emit(int(args[0]), int(args[1]), result, 0)
+		return
+	if result == FighterSim.HitResult.THROW_BREAK:
+		var bdir: Vector3 = target.global_position - attacker.global_position if attacker != null else Vector3.ZERO
+		HitFx.impact(self, contact_point(attacker, target), HitFx.Kind.BLOCK, bdir)
+		_show_tag(target, "BREAK", Color(0.75, 0.9, 1.0))
+		if attacker != null:
+			_show_tag(attacker, "BREAK", Color(0.75, 0.9, 1.0))
+		hit_shown.emit(int(args[0]), int(args[1]), result, 0)
+		return
 	if result == FighterSim.HitResult.DODGED or result == FighterSim.HitResult.PERFECT_DODGE:
 		var perfect_dodge: bool = result == FighterSim.HitResult.PERFECT_DODGE
 		_show_tag(target, "PERFECT DODGE" if perfect_dodge else "DODGE", Color(1.0, 0.92, 0.45) if perfect_dodge else Color(0.8, 0.8, 0.8))
@@ -702,6 +834,7 @@ func _physics_process(delta: float) -> void:
 	_round_over = false
 	round_winner = 0
 	round_number += 1
+	_holds.clear()
 	for p: Player in get_players():
 		p.reset_for_round()
 	_face_local_player()

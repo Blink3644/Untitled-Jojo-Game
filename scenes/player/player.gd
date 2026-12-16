@@ -59,6 +59,7 @@ var _jump_buffer: float = 0.0
 var _light_buffer: float = 0.0
 var _heavy_buffer: float = 0.0
 var _dash_buffer: float = 0.0
+var _grab_buffer: float = 0.0
 ## Where the local player last chose to face (kept while the stick is idle).
 var _input_face: float = 0.0
 
@@ -201,6 +202,7 @@ func _simulate(f: NetCodec.InputFrame) -> FighterSim.StepResult:
 	b.light = f.light
 	b.heavy = f.heavy
 	b.dash = f.dash
+	b.grab = f.grab
 	b.barrage = f.barrage
 	b.guard = f.guard
 	b.breathe = f.breathe
@@ -303,15 +305,19 @@ func _gather_input(delta: float) -> NetCodec.InputFrame:
 			_heavy_buffer = combat.attack_buffer_time
 		if Input.is_action_just_pressed(&"dash"):
 			_dash_buffer = combat.attack_buffer_time
+		if Input.is_action_just_pressed(&"grab"):
+			_grab_buffer = combat.attack_buffer_time
 	f.yaw = _camera_rig.yaw if _camera_rig != null else 0.0
 	f.jump = _jump_buffer > 0.0
 	f.light = _light_buffer > 0.0
 	f.heavy = _heavy_buffer > 0.0
 	f.dash = _dash_buffer > 0.0
+	f.grab = _grab_buffer > 0.0
 	_jump_buffer = maxf(0.0, _jump_buffer - delta)
 	_light_buffer = maxf(0.0, _light_buffer - delta)
 	_heavy_buffer = maxf(0.0, _heavy_buffer - delta)
 	_dash_buffer = maxf(0.0, _dash_buffer - delta)
+	_grab_buffer = maxf(0.0, _grab_buffer - delta)
 	# Face the lock-on target, else the way we move, else keep the last facing.
 	if lock_target != null and not is_instance_valid(lock_target):
 		lock_target = null
@@ -348,10 +354,15 @@ func _bot_input(f: NetCodec.InputFrame) -> void:
 		f.move = Vector2(-toward.y, toward.x) * (0.3 if (t / 120) % 2 == 0 else -0.3)
 	var beat: int = (t + peer_id * 37) % 240
 	var cycle: int = (t + peer_id * 37) / 240
+	# Odd cycles step in close before beat 60's grab.
+	if beat >= 40 and beat < 60 and cycle % 2 == 1:
+		f.move = toward
 	if beat == 10 or beat == 22 or beat == 34:
 		_light_buffer = movement.input_buffer_time
 	elif beat == 80:
 		_heavy_buffer = movement.input_buffer_time
+	elif beat == 60 and cycle % 2 == 1 and Vector2(to.x, to.z).length() < 1.3:
+		_grab_buffer = movement.input_buffer_time
 	elif beat == 200:
 		_dash_buffer = movement.input_buffer_time
 	elif beat == 204:
@@ -381,6 +392,9 @@ func _bot_input(f: NetCodec.InputFrame) -> void:
 ## to land with a perfect guard, a last-moment dash, or nothing.
 func _bot_react(f: NetCodec.InputFrame, distance: float, cycle: int) -> void:
 	var their: FighterState = lock_target.display_fight
+	# Breaks every other grab it's caught in.
+	if fight.action == A.GRABBED and fight.frame == 6 and cycle % 2 == 0:
+		_grab_buffer = movement.input_buffer_time
 	if fight.action == A.CLASH:
 		f.guard = false
 		# Mashing speeds alternate between clashes, so either side can win.
@@ -418,6 +432,8 @@ func _use_buffers(r: FighterSim.StepResult) -> void:
 		_heavy_buffer = 0.0
 	if r.used_dash:
 		_dash_buffer = 0.0
+	if r.used_grab:
+		_grab_buffer = 0.0
 
 
 # --- Lock-on ---------------------------------------------------------------------
@@ -490,10 +506,13 @@ func _process_client_input(f: NetCodec.InputFrame) -> void:
 
 
 func _server_after_step(r: FighterSim.StepResult) -> void:
-	if r.hit_move == null:
-		return
 	var arena := _arena()
-	if arena != null:
+	if arena == null:
+		return
+	if r.broke_free:
+		arena.break_throw(self)
+	arena.check_hold(self)
+	if r.hit_move != null:
 		arena.resolve_hit(self, r.hit_move)
 
 
@@ -519,6 +538,25 @@ func apply_knockback(from: Vector3, m: MoveData, blocked: bool) -> void:
 	if not blocked and m.knockback_up > 0.0:
 		velocity.y = m.knockback_up
 		_grounded = false
+
+
+## Host: turn to face `point` (a caught fighter faces its thrower). Sent with the state.
+func face_toward(point: Vector3) -> void:
+	var to := Vector3(point.x - global_position.x, 0.0, point.z - global_position.z)
+	if to.length_squared() > 0.0001:
+		_facing_yaw = atan2(-to.x, -to.z)
+
+
+## Host: slide toward `point`, stopping `distance` metres from it (knockback friction
+## brings the slide to rest there). Used to pull a caught fighter into the hold.
+func pull_toward(point: Vector3, distance: float) -> void:
+	var to := Vector3(point.x - global_position.x, 0.0, point.z - global_position.z)
+	var gap: float = to.length() - distance
+	if gap <= 0.0:
+		return
+	var speed: float = sqrt(2.0 * combat.knockback_friction * gap)
+	velocity.x = to.normalized().x * speed
+	velocity.z = to.normalized().z * speed
 
 
 ## Every peer, when a new round starts: point the camera back down the arena.

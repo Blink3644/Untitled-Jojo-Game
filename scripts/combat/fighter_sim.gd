@@ -34,6 +34,10 @@ class StepResult:
 	var used_light: bool = false
 	var used_heavy: bool = false
 	var used_dash: bool = false
+	var used_grab: bool = false
+	## Set when a caught fighter breaks the grab this tick (it is already in blockstun);
+	## the host then lets go of the thrower and pushes both apart (Arena.break_throw).
+	var broke_free: bool = false
 	## Set by the player after moving: whether it jumped this tick.
 	var jumped: bool = false
 	## How fast the fighter's time runs this tick: 1, or less in slow time. The body's
@@ -46,6 +50,8 @@ class Buttons:
 	var light: bool = false
 	var heavy: bool = false
 	var dash: bool = false
+	## Buffered press: grab (beats a guard, loses to strikes), or break a grab just caught in.
+	var grab: bool = false
 	var barrage: bool = false
 	var guard: bool = false
 	## Held: breathe to charge Hamon; with light or heavy, spend it.
@@ -105,10 +111,35 @@ static func step(s: FighterState, b: FighterSim.Buttons, t: CombatTuning) -> Ste
 					return r
 			else:
 				_set_action(s, A.NONE, false)
-		A.JAB, A.HEAVY, A.HAMON_STRIKE, A.HAMON_SPECIAL, A.DASH_JAB, A.DASH_HEAVY:
+		A.JAB, A.HEAVY, A.HAMON_STRIKE, A.HAMON_SPECIAL, A.DASH_JAB, A.DASH_HEAVY, A.GRAB:
 			s.frame += 1
 			if s.frame >= move_of(s, t).total_frames():
 				_set_action(s, A.NONE, false)
+		A.THROWING:
+			# Holding a caught fighter: the knee, then the throw, at fixed frames. The host
+			# applies both to whoever it is holding (Arena.resolve_throw).
+			s.frame += 1
+			if s.frame == t.throw_knee_frame:
+				r.hit_move = t.throw_knee
+			elif s.frame == t.throw_frame:
+				r.hit_move = t.throw_finish
+			if s.frame >= t.throw_total_frames:
+				_set_action(s, A.NONE, false)
+			else:
+				_body(s, b, t, r)
+				return r
+		A.GRABBED:
+			s.frame += 1
+			if s.frame <= t.throw_break_frames and b.grab:
+				# Broke free in time: both are pushed apart, no damage.
+				break_throw(s, t)
+				r.broke_free = true
+				r.used_grab = true
+			elif s.frame >= s.stun:
+				# The host's throw never came (thrower knocked away): let go.
+				_set_action(s, A.NONE, false)
+			_body(s, b, t, r)
+			return r
 		A.BREATHE:
 			s.frame += 1
 			if not b.breathe:
@@ -153,6 +184,10 @@ static func step(s: FighterState, b: FighterSim.Buttons, t: CombatTuning) -> Ste
 		else:
 			s.dash_yaw = wrapf(b.face + PI, -PI, PI)
 		r.used_dash = true
+	elif b.grab and free and has_stamina and t.grab != null:
+		_set_action(s, A.GRAB, true)
+		_spend(s, t, t.grab_stamina)
+		r.used_grab = true
 	elif b.heavy and b.breathe and free and has_stamina and _can_spend_hamon(s, t.hamon_special, t.hamon_special_cost):
 		_set_action(s, A.HAMON_SPECIAL, true)
 		_spend(s, t, t.hamon_special.stamina_cost)
@@ -219,7 +254,7 @@ static func step(s: FighterState, b: FighterSim.Buttons, t: CombatTuning) -> Ste
 ## can call it on the ticks that don't advance the fight).
 static func _body(s: FighterState, b: FighterSim.Buttons, t: CombatTuning, r: StepResult) -> void:
 	match s.action:
-		A.KO, A.HITSTUN, A.BLOCKSTUN, A.GUARD_BROKEN, A.STAGGERED, A.CLASH:
+		A.KO, A.HITSTUN, A.BLOCKSTUN, A.GUARD_BROKEN, A.STAGGERED, A.CLASH, A.THROWING, A.GRABBED:
 			_freeze(r)
 		A.NONE:
 			r.can_sprint = s.stamina > 0
@@ -296,6 +331,8 @@ static func move_of(s: FighterState, t: CombatTuning) -> MoveData:
 			return t.hamon_strike
 		A.HAMON_SPECIAL:
 			return t.hamon_special
+		A.GRAB:
+			return t.grab
 	return null
 
 
@@ -305,7 +342,7 @@ static func is_invulnerable(s: FighterState, t: CombatTuning) -> bool:
 
 
 ## Outcome of apply_hit, for effects. New values go at the end (sent as numbers).
-enum HitResult { IGNORED, HIT, BLOCKED, GUARD_BROKEN, KO, DODGED, PERFECT_BLOCK, PERFECT_DODGE }
+enum HitResult { IGNORED, HIT, BLOCKED, GUARD_BROKEN, KO, DODGED, PERFECT_BLOCK, PERFECT_DODGE, GRAB_CAUGHT, THROW_BREAK }
 
 
 ## The host's ruling on a hit. `from_front`: the attacker is inside the target's guard
@@ -449,6 +486,57 @@ static func apply_clash_loss(loser: FighterState, t: CombatTuning) -> Dictionary
 		result = HitResult.KO
 		_set_action(loser, A.KO, true)
 	return {"result": result, "damage": m.damage, "blocked": false}
+
+
+## Whether a grab can catch this fighter now. Strikes beat grabs: anyone in the startup or
+## hits of an attack (a grab too) slips it, as do the stunned, the knocked out, someone
+## already held, and the dash's i-frames. Recovery of a whiffed move can be grabbed.
+static func can_be_grabbed(s: FighterState, t: CombatTuning) -> bool:
+	match s.action:
+		A.NONE, A.GUARD, A.BREATHE:
+			return true
+		A.DASH:
+			return not is_invulnerable(s, t)
+		A.KO, A.HITSTUN, A.BLOCKSTUN, A.GUARD_BROKEN, A.STAGGERED, A.CLASH, A.THROWING, A.GRABBED, A.BARRAGE, A.DASH_BARRAGE:
+			return false
+	var m: MoveData = move_of(s, t)
+	return m != null and s.frame >= m.startup + m.active
+
+
+## Whether this fighter's grab is in its catch (startup or active), for a grab meeting a grab.
+static func is_reaching(s: FighterState, t: CombatTuning) -> bool:
+	return s.action == A.GRAB and t.grab != null and s.frame < t.grab.startup + t.grab.active
+
+
+## Host: a grab caught `victim`. The thrower holds it for the knee and the throw.
+static func start_throw(thrower: FighterState, victim: FighterState, t: CombatTuning) -> void:
+	_set_action(thrower, A.THROWING, true)
+	if victim.is_barrage():
+		victim.barrage_cd = t.barrage_cooldown
+	_set_action(victim, A.GRABBED, true)
+	# Held until the throw lands; a little longer, so a lost ruling still lets go.
+	victim.stun = t.throw_frame + t.throw_break_frames
+
+
+## Both fighters of a broken grab (or a grab meeting a grab): pushed apart, no damage.
+static func break_throw(s: FighterState, t: CombatTuning) -> void:
+	_set_action(s, A.BLOCKSTUN, true)
+	s.stun = t.throw_break_stun
+
+
+## Host: the thrower's knee (`final` false, the victim stays held) or throw (`final`
+## true, the victim flies off in hitstun). Can't be blocked. Returns like apply_hit.
+static func apply_throw_hit(victim: FighterState, m: MoveData, final: bool) -> Dictionary:
+	if victim.action == A.KO:
+		return {"result": HitResult.IGNORED, "damage": 0, "blocked": false}
+	victim.hp = maxi(0, victim.hp - m.damage)
+	if final:
+		_set_action(victim, A.HITSTUN, true)
+		victim.stun = m.hitstun
+	if victim.hp == 0:
+		_set_action(victim, A.KO, true)
+		return {"result": HitResult.KO, "damage": m.damage, "blocked": false}
+	return {"result": HitResult.HIT, "damage": m.damage, "blocked": false}
 
 
 ## Back to a fresh round.

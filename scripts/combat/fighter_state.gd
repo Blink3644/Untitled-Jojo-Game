@@ -7,8 +7,8 @@ extends RefCounted
 ## FighterSim.step() (deterministic from inputs) or FighterSim.apply_hit() (host only).
 
 enum Action { NONE, JAB, HEAVY, BARRAGE, DASH, GUARD, HITSTUN, BLOCKSTUN, GUARD_BROKEN, KO, BREATHE, HAMON_STRIKE, HAMON_SPECIAL,
-	STAGGERED, DASH_JAB, DASH_HEAVY, DASH_BARRAGE, CLASH }
-const LAST_ACTION: Action = Action.CLASH
+	STAGGERED, DASH_JAB, DASH_HEAVY, DASH_BARRAGE, CLASH, GRAB, THROWING, GRABBED }
+const LAST_ACTION: Action = Action.GRABBED
 
 ## Fields in network order. Bump Lobby.PROTOCOL_VERSION if this changes.
 const PACKED_SIZE: int = 23
@@ -155,7 +155,7 @@ func same_as(other: FighterState) -> bool:
 
 func is_stunned() -> bool:
 	return action == Action.HITSTUN or action == Action.BLOCKSTUN or action == Action.GUARD_BROKEN \
-		or action == Action.STAGGERED
+		or action == Action.STAGGERED or action == Action.GRABBED
 
 
 func is_attacking() -> bool:
