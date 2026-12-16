@@ -133,6 +133,16 @@ func _test_character_pack_paths() -> void:
 	_check(not CharacterPack.is_safe_relative("/etc/passwd"), "pack rejects absolute paths")
 	_check(not CharacterPack.is_safe_relative("C:/x.vox"), "pack rejects drive paths")
 	_check(CharacterPack.root().is_empty() or DirAccess.dir_exists_absolute(CharacterPack.root()), "pack root is empty or exists")
+	# The training dummy must wear an animated model when one exists (a partless one stands frozen).
+	_check(not CharacterModel.has_rig("duelist_a"), "built-in duelist has no animation parts")
+	var dummy_ids: PackedStringArray = CharacterModel.animated_models()
+	var any_rigged: bool = false
+	for id: String in CharacterModel.list_models():
+		any_rigged = any_rigged or CharacterModel.has_rig(id)
+	var all_rigged: bool = true
+	for id: String in dummy_ids:
+		all_rigged = all_rigged and CharacterModel.has_rig(id)
+	_check(not dummy_ids.is_empty() and (all_rigged or not any_rigged), "dummy only offers animated models when there are any")
 
 
 func _test_crash_reporter() -> void:
