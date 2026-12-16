@@ -397,7 +397,7 @@ func _bot_input(f: NetCodec.InputFrame) -> void:
 			_heavy_buffer = movement.input_buffer_time
 	if t % 150 == 0:
 		_jump_buffer = movement.input_buffer_time
-	_bot_react(f, Vector2(to.x, to.z).length(), Vector2(-toward.y, toward.x))
+	_bot_react(f, Vector2(to.x, to.z).length(), cycle, Vector2(-toward.y, toward.x))
 
 
 ## --bot-focus=grab: a staged grab demo. The host walks in and grabs every 3 s; the
@@ -444,7 +444,7 @@ func _bot_grab_demo(f: NetCodec.InputFrame) -> void:
 ## to land with a perfect guard, a last-moment dash, or nothing. Every other barrage is
 ## dashed through instead, and a perfect dash is punished with a dash attack.
 ## `side`: the stick direction that dashes sideways around the opponent.
-func _bot_react(f: NetCodec.InputFrame, distance: float, side: Vector2) -> void:
+func _bot_react(f: NetCodec.InputFrame, distance: float, cycle: int, side: Vector2) -> void:
 	var their: FighterState = lock_target.display_fight
 	# Breaks every other grab it's caught in.
 	if fight.action == A.GRABBED and fight.frame == 6 and cycle % 2 == 0:
