@@ -1216,7 +1216,9 @@ func _apply_kick_keys(pose: Dictionary, keys: Array) -> void:
 
 
 ## Value at time u of a smooth curve through vals at times (sorted): cubic Hermite with
-## Catmull-Rom tangents, flat at both ends; holds the end values outside.
+## monotone tangents (_track_tangent), flat at both ends; holds the end values outside.
+## Monotone so the curve never swings past a key: a knee that opens to -6 and holds there
+## must not overshoot into a backwards bend on the way.
 static func _track_curve(times: PackedFloat32Array, vals: Array, u: float) -> Vector3:
 	var n: int = times.size()
 	if n == 0:
@@ -1233,16 +1235,30 @@ static func _track_curve(times: PackedFloat32Array, vals: Array, u: float) -> Ve
 	var dt: float = maxf(t1 - t0, 0.0001)
 	var p0: Vector3 = vals[i]
 	var p1: Vector3 = vals[i + 1]
-	var m0: Vector3 = Vector3.ZERO
-	var m1: Vector3 = Vector3.ZERO
-	if i > 0:
-		m0 = ((vals[i + 1] as Vector3) - (vals[i - 1] as Vector3)) / maxf(t1 - times[i - 1], 0.0001)
-	if i + 2 < n:
-		m1 = ((vals[i + 2] as Vector3) - (vals[i] as Vector3)) / maxf(times[i + 2] - t0, 0.0001)
+	var m0: Vector3 = _track_tangent(times, vals, i)
+	var m1: Vector3 = _track_tangent(times, vals, i + 1)
 	var s: float = (u - t0) / dt
 	var s2: float = s * s
 	var s3: float = s2 * s
 	return p0 * (2 * s3 - 3 * s2 + 1) + m0 * dt * (s3 - 2 * s2 + s) + p1 * (-2 * s3 + 3 * s2) + m1 * dt * (s3 - s2)
+
+
+## Tangent at key i, per axis: Catmull-Rom, but zero at a turning point or a flat side and
+## capped at 3x the smaller neighbouring slope (Fritsch-Carlson), so no axis overshoots.
+static func _track_tangent(times: PackedFloat32Array, vals: Array, i: int) -> Vector3:
+	var n: int = times.size()
+	if i <= 0 or i >= n - 1:
+		return Vector3.ZERO
+	var a: Vector3 = ((vals[i] as Vector3) - (vals[i - 1] as Vector3)) / maxf(times[i] - times[i - 1], 0.0001)
+	var b: Vector3 = ((vals[i + 1] as Vector3) - (vals[i] as Vector3)) / maxf(times[i + 1] - times[i], 0.0001)
+	var m: Vector3 = ((vals[i + 1] as Vector3) - (vals[i - 1] as Vector3)) / maxf(times[i + 1] - times[i - 1], 0.0001)
+	for ax: int in 3:
+		if a[ax] * b[ax] <= 0.0:
+			m[ax] = 0.0
+		else:
+			var cap: float = 3.0 * minf(absf(a[ax]), absf(b[ax]))
+			m[ax] = clampf(m[ax], -cap, cap)
+	return m
 
 
 ## How far a kick's recoil pose is laid on at punch frame f: rises over kick_recoil_frames

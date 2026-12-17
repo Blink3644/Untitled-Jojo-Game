@@ -123,6 +123,18 @@ func _test_kicks() -> void:
 	s = FighterState.new()
 	FighterSim.step(s, side_kick, Combat)
 	_check(s.action == FighterState.Action.FRONT_KICK, "kick with the stick to the side stays the front kick")
+	# The kick track's curve never swings past its keys: the knee opens to its key and holds,
+	# it never bends backwards (shin above 0) on the way.
+	var keys: Array = anim_t_kicks().front_kick_keys
+	var times: PackedFloat32Array = []
+	var shins: Array = []
+	for k: Dictionary in keys:
+		times.append(float(k["u"]))
+		shins.append((k["pose"] as Dictionary).get("shin_r", Vector3(-20, 0, 0)))
+	var worst: float = -999.0
+	for step: int in 301:
+		worst = maxf(worst, RigAnimator._track_curve(times, shins, step / 100.0).x)
+	_check(worst <= 0.5, "front kick knee never bends backwards (max shin %.1f)" % worst)
 	# The front kick lands once on its startup frame, then ends after its recovery.
 	s = FighterState.new()
 	FighterSim.step(s, kick, Combat)
