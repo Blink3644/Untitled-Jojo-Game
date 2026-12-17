@@ -76,7 +76,9 @@ func _ready() -> void:
 	film_side = args.has("record-side")
 	# --record-side=1 / -1 keeps the camera on one side (default: the roomier side).
 	film_side_fixed = signi(args.get("record-side", "0").to_int())
-	if args.has("record"):
+	# A bare --record (the destruction lab's own flag) names no folder: leave it alone,
+	# or frames land in the project folder.
+	if args.has("record") and String(args["record"]) not in ["", "1"]:
 		var rec := FrameRecorder.new()
 		rec.out_dir = args["record"]
 		rec.delay = float(args.get("record-delay", "3"))

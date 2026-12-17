@@ -9,7 +9,8 @@ extends SceneTree
 ## Perf on a real GPU (Windows):         Godot.exe --path . --script res://tools/destruction_lab.gd -- --out=lab
 ##
 ## Args: --out=dir, --record (write frames), --seconds=12, --cam=bay|wide|close,
-##       --schedule=column (default) | chip.
+##       --schedule=column (default) | chip | sag (column, then heavies on the sagging
+##       bay until it comes down).
 ## Writes <out>/perf.json: frame times, every command's cost (carve, strain, islands,
 ## mesh), pieces, chips, and match = host and client voxel checksums are equal.
 
@@ -132,6 +133,12 @@ func _build_schedule(kind: String) -> void:
 	for k: int in 5:
 		t += 0.55
 		_schedule.append([t, col + Vector3(-0.3 + k * 0.12, 1.25, (k % 2) * 0.2 - 0.1), 35.0, push])
+	if kind == "sag":
+		# The bay now sags on its neighbours: heavies on what is left of the column
+		# under the slab bow it deeper, until it comes down (sag_hits_to_fall).
+		for k: int in 3:
+			t += 2.2
+			_schedule.append([t, col + Vector3(-0.32, 3.4 + k * 0.4, 0.0), 35.0, push])
 
 
 ## The most loaded links right now: where the structure would give next.

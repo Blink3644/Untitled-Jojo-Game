@@ -17,6 +17,9 @@ var grid: VoxelGrid
 var tuning: VoxelDestructionTuning
 var simulate: bool = true
 var hinge: HingeJoint3D
+## Stays on its hinge until it comes to rest (half of a sag that broke in two: it keeps
+## its far end on its support and leans into the V instead of letting go).
+var keep_hinge: bool = false
 var com_local := Vector3.ZERO
 
 var _hinge_age: float = 0.0
@@ -157,7 +160,7 @@ func _physics_process(delta: float) -> void:
 	if hinge:
 		_hinge_age += delta
 		var swung: float = rad_to_deg((_hinge_rest.inverse() * global_basis).get_rotation_quaternion().get_angle())
-		if swung > tuning.hinge_release_deg or _hinge_age > tuning.hinge_release_time:
+		if not keep_hinge and (swung > tuning.hinge_release_deg or _hinge_age > tuning.hinge_release_time):
 			release_hinge()
 	# A sudden drop in speed is a hard landing.
 	var v: Vector3 = linear_velocity
@@ -165,9 +168,10 @@ func _physics_process(delta: float) -> void:
 	if dv > tuning.crumble_speed and _prev_vel.length() > tuning.crumble_speed:
 		landed_hard.emit(self, dv)
 	_prev_vel = v
-	if v.length() < 0.15 and angular_velocity.length() < 0.2 and hinge == null:
+	if v.length() < 0.15 and angular_velocity.length() < 0.2 and (hinge == null or keep_hinge):
 		_rest_time += delta
 		if _rest_time > tuning.sleep_freeze_time and not freeze:
+			release_hinge()
 			freeze = true   # rubble: stays put, costs nothing
 	else:
 		_rest_time = 0.0
