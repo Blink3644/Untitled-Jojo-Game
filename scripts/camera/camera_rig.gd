@@ -101,10 +101,15 @@ func _film_close(delta: float) -> void:
 		body = lock_target
 	var goal: Vector3 = body.global_position + Vector3.UP * 1.2
 	var k: float = 1.0 - exp(-10.0 * delta)
+	# The view doesn't turn while the target hangs on the arm, so the hold reads.
+	var victim := lock_target as Player
+	var turn: float = k
+	if victim != null and victim.display_fight != null and victim.display_fight.action == FighterState.Action.IMPALED:
+		turn = 0.0
 	if _film_at == Vector3.INF:
 		_film_at = goal
 	_film_at = _film_at.lerp(goal, k)
-	_film_yaw = lerp_angle(_film_yaw, body.global_rotation.y + deg_to_rad(22.0), k)
+	_film_yaw = lerp_angle(_film_yaw, body.global_rotation.y + deg_to_rad(Lobby.film_donut_angle), turn)
 	global_position = _film_at
 	rotation = Vector3(deg_to_rad(-4.0), _film_yaw, 0.0)
 	_arm.spring_length = 2.3

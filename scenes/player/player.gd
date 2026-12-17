@@ -946,11 +946,17 @@ func _pin_to_thrower(delta: float) -> void:
 func _impale_offset(attacker: Player) -> Vector3:
 	var hand: Node3D = attacker._animator.rig.get("hand_r", null) as Node3D
 	var forearm: Node3D = attacker._animator.rig.get("forearm_r", null) as Node3D
-	var hole: Vector3 = global_position + _visual.position + Vector3.UP * donut_hole_height_m()
+	# The hole's real spot on the posed body (the chest part carries it), else a guess
+	# from the feet for a model without voxels.
+	var hole: Vector3 = _model.hole_world_position(combat.donut_hole_height)
+	if hole == Vector3.INF:
+		hole = global_position + _visual.position + Vector3.UP * donut_hole_height_m()
 	if hand == null or forearm == null or not is_instance_valid(hand) or not is_instance_valid(forearm):
 		var fwd: Vector3 = Basis(Vector3.UP, attacker.facing_yaw()) * Vector3.FORWARD
 		var at: Vector3 = attacker.global_position + fwd * combat.donut_hold_distance + Vector3.UP * donut_hole_height_m()
 		return at - hole
+	# The fist's middle sits impale_fist_out past the hole's middle along the forearm, so
+	# the forearm fills the hole and the fist comes out of the back.
 	var along: Vector3 = (hand.global_position - forearm.global_position).normalized()
 	var through: Vector3 = hand.global_position - along * _animator.tuning.impale_fist_out
 	return through - hole

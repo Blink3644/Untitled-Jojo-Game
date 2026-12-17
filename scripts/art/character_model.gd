@@ -50,6 +50,7 @@ func _ready() -> void:
 
 func reload() -> void:
 	_hole_backup.clear()
+	_hole_cache.clear()
 	loaded_path = resolve_path(model_id)
 	var vox_mesh: ArrayMesh = null
 	if loaded_path != "":
@@ -88,7 +89,51 @@ const HOLE_RIM: float = 1.6
 func punch_hole(height: float, radius: float) -> void:
 	if loaded_path == "" or not _hole_backup.is_empty():
 		return
+	var src: Dictionary = _hole_source(height)
+	if src.is_empty():
+		return
 	var size: float = model_voxel_size(loaded_path, voxel_size)
+	var r: float = radius / size
+	for m: MeshInstance3D in src["targets"]:
+		var path: String = String(m.get_meta(&"vox_path", loaded_path))
+		var model: Dictionary = VoxLoader.read_vox(path)
+		if model.is_empty():
+			continue
+		var carved: Dictionary = carve_hole(model, src["line"], r, HOLE_RIM, HOLE_RIM_COLOR)
+		_hole_backup[m] = m.mesh
+		m.mesh = VoxLoader.build_mesh(carved, size)
+
+
+## Where the middle of the hole is (or will be) in the world right now, following the
+## pose: the centre of the body's depth at that height, carried by the chest part. Lets
+## Donut put the victim's gut on the attacker's arm. INF if the model can't say.
+func hole_world_position(height: float) -> Vector3:
+	var src: Dictionary = _hole_source(height)
+	if src.is_empty():
+		return Vector3.INF
+	var m: MeshInstance3D = src["targets"][0]
+	if not is_instance_valid(m) or not m.is_inside_tree():
+		return Vector3.INF
+	return m.global_transform * (src["local"] as Vector3)
+
+
+## The meshes a hole goes through (chest and hips of a split model, or the whole model),
+## its line in voxels (_hole_line) and its centre in the first mesh's own space. Cached
+## per model and height; empty if there's no voxel body there.
+var _hole_cache: Dictionary = {}
+
+
+func _hole_source(height: float) -> Dictionary:
+	var key: String = "%s@%.3f" % [loaded_path, height]
+	if _hole_cache.has(key):
+		var cached: Dictionary = _hole_cache[key]
+		var ok: bool = true
+		for m: Variant in cached.get("targets", []):
+			ok = ok and is_instance_valid(m)
+		if ok:
+			return cached
+	if loaded_path == "":
+		return {}
 	var targets: Array[MeshInstance3D] = []
 	for part: String in ["torso", "hips"]:
 		var node: Node3D = get_part(part)
@@ -97,24 +142,34 @@ func punch_hole(height: float, radius: float) -> void:
 			targets.append(m)
 	if parts.is_empty() and mesh is ArrayMesh:
 		targets.append(self)
+	if targets.is_empty():
+		return {}
 	# The hole's centre line comes from the chest (or whole model): it stays in one place
 	# however the parts split.
-	var src: String = String(targets[0].get_meta(&"vox_path", loaded_path)) if not targets.is_empty() else ""
-	var src_model: Dictionary = VoxLoader.read_vox(src) if src != "" else {}
-	if not src_model.is_empty():
-		src_model["body_top"] = _top_of(VoxLoader.read_vox(loaded_path))
-	var line: Vector2 = _hole_line(src_model, height) if not src_model.is_empty() else Vector2(-1, -1)
+	var src_model: Dictionary = VoxLoader.read_vox(String(targets[0].get_meta(&"vox_path", loaded_path)))
+	if src_model.is_empty():
+		return {}
+	src_model["body_top"] = _top_of(VoxLoader.read_vox(loaded_path))
+	var line: Vector2 = _hole_line(src_model, height)
 	if line.x < 0.0:
-		return
-	var r: float = radius / size
-	for m: MeshInstance3D in targets:
-		var path: String = String(m.get_meta(&"vox_path", loaded_path))
-		var model: Dictionary = VoxLoader.read_vox(path)
-		if model.is_empty():
-			continue
-		var carved: Dictionary = carve_hole(model, line, r, HOLE_RIM, HOLE_RIM_COLOR)
-		_hole_backup[m] = m.mesh
-		m.mesh = VoxLoader.build_mesh(carved, size)
+		return {}
+	# Depth: the middle of the body front to back along the hole.
+	var voxels: PackedByteArray = src_model["voxels"]
+	var sum: float = 0.0
+	var n: int = 0
+	for i: int in voxels.size() / 4:
+		if Vector2(voxels[i * 4 + 1] + 0.5, voxels[i * 4 + 2] + 0.5).distance_to(line) <= 2.5:
+			sum += voxels[i * 4] + 0.5
+			n += 1
+	if n == 0:
+		return {}
+	var grid: Vector3i = src_model["size"]
+	var vs: float = model_voxel_size(loaded_path, voxel_size)
+	var mv := Vector3(sum / n, line.x, line.y) - Vector3(grid.x * 0.5, grid.y * 0.5, 0.0)
+	var local := Vector3(-mv.y, mv.z, -mv.x) * vs
+	var out: Dictionary = {"targets": targets, "line": line, "local": local}
+	_hole_cache[key] = out
+	return out
 
 
 ## Puts the whole body back (a new round).

@@ -32,6 +32,7 @@ var bot_focus: String = ""
 ## Dev (--film-donut): the camera films the locked-on target close up from behind its
 ## shoulder, so Donut's fist out of the back and the hole show; no lock-on dot.
 var film_donut: bool = false
+var film_donut_angle: float = 22.0
 ## --net-debug: print details of every prediction correction over 10 cm.
 var net_debug: bool = false
 ## Shown on the main menu after a session ends.
@@ -78,6 +79,8 @@ func _ready() -> void:
 		Engine.physics_ticks_per_second = FighterSim.TICK_RATE / n
 	film_side = args.has("record-side")
 	film_donut = args.has("film-donut")
+	# --film-donut=<degrees>: how far round from behind the target (90: side on).
+	film_donut_angle = float(args.get("film-donut", "22")) if args.get("film-donut", "") != "" else 22.0
 	# --record-side=1 / -1 keeps the camera on one side (default: the roomier side).
 	film_side_fixed = signi(args.get("record-side", "0").to_int())
 	if args.has("record"):
