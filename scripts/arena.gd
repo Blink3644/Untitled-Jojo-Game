@@ -491,7 +491,7 @@ static func hit_zone(attacker: Player) -> StringName:
 	if attacker == null or attacker.fight == null:
 		return &"head"
 	match attacker.fight.action:
-		FighterState.Action.HEAVY, FighterState.Action.DASH_HEAVY, FighterState.Action.HAMON_SPECIAL:
+		FighterState.Action.HEAVY, FighterState.Action.DASH_HEAVY, FighterState.Action.HAMON_SPECIAL, FighterState.Action.BARRAGE_FINISHER:
 			return &"body"
 		FighterState.Action.THROWING:
 			# The knee goes to the gut, the headbutt to the head.

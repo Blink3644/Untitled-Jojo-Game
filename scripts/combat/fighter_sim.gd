@@ -111,7 +111,7 @@ static func step(s: FighterState, b: FighterSim.Buttons, t: CombatTuning) -> Ste
 					return r
 			else:
 				_set_action(s, A.NONE, false)
-		A.JAB, A.HEAVY, A.HAMON_STRIKE, A.HAMON_SPECIAL, A.DASH_JAB, A.DASH_HEAVY, A.GRAB:
+		A.JAB, A.HEAVY, A.HAMON_STRIKE, A.HAMON_SPECIAL, A.DASH_JAB, A.DASH_HEAVY, A.GRAB, A.BARRAGE_FINISHER:
 			s.frame += 1
 			if s.frame >= move_of(s, t).total_frames():
 				_set_action(s, A.NONE, false)
@@ -152,7 +152,11 @@ static func step(s: FighterState, b: FighterSim.Buttons, t: CombatTuning) -> Ste
 			s.frame += 1
 			var past_startup: bool = s.frame > move_of(s, t).startup
 			if s.frame >= t.barrage_max_frames or (past_startup and not b.barrage) or s.stamina <= 0:
-				_set_action(s, A.NONE, false)
+				# Let go (or held to the end): one last, harder punch. Out of stamina: none.
+				if s.stamina > 0 and t.barrage_finisher != null:
+					_set_action(s, A.BARRAGE_FINISHER, true)
+				else:
+					_set_action(s, A.NONE, false)
 				s.barrage_cd = t.barrage_cooldown
 		A.DASH:
 			s.frame += 1
@@ -335,6 +339,8 @@ static func move_of(s: FighterState, t: CombatTuning) -> MoveData:
 			return t.hamon_special
 		A.GRAB:
 			return t.grab
+		A.BARRAGE_FINISHER:
+			return t.barrage_finisher
 	return null
 
 

@@ -7,8 +7,9 @@ extends RefCounted
 ## FighterSim.step() (deterministic from inputs) or FighterSim.apply_hit() (host only).
 
 enum Action { NONE, JAB, HEAVY, BARRAGE, DASH, GUARD, HITSTUN, BLOCKSTUN, GUARD_BROKEN, KO, BREATHE, HAMON_STRIKE, HAMON_SPECIAL,
-	STAGGERED, DASH_JAB, DASH_HEAVY, DASH_BARRAGE, CLASH, GRAB, THROWING, GRABBED }
-const LAST_ACTION: Action = Action.GRABBED
+	STAGGERED, DASH_JAB, DASH_HEAVY, DASH_BARRAGE, CLASH, GRAB, THROWING, GRABBED,
+	BARRAGE_FINISHER }
+const LAST_ACTION: Action = Action.BARRAGE_FINISHER
 
 ## Fields in network order. Host and client must match: NetFingerprint checks that on join.
 const PACKED_SIZE: int = 24
@@ -167,7 +168,7 @@ func is_stunned() -> bool:
 func is_attacking() -> bool:
 	return action == Action.JAB or action == Action.HEAVY or is_barrage() \
 		or action == Action.HAMON_STRIKE or action == Action.HAMON_SPECIAL \
-		or action == Action.DASH_JAB or action == Action.DASH_HEAVY
+		or action == Action.DASH_JAB or action == Action.DASH_HEAVY or action == Action.BARRAGE_FINISHER
 
 
 ## A barrage of either kind (the dash barrage drives forward first).

@@ -945,6 +945,10 @@ func _start_animation(s: FighterState) -> void:
 		A.HEAVY:
 			var h: MoveData = combat.heavy
 			_animator.play_move("r", true, h.startup, h.active, h.recovery)
+		A.BARRAGE_FINISHER:
+			# The barrage's last punch: a wide rear-hand swing on the finisher's timing.
+			var bf: MoveData = combat.barrage_finisher
+			_animator.play_move("r", true, bf.startup, bf.active, bf.recovery)
 		A.HAMON_STRIKE, A.HAMON_SPECIAL:
 			var hm: MoveData = FighterSim.move_of(s, combat)
 			var hand: String = "r" if s.action == A.HAMON_SPECIAL else "l"

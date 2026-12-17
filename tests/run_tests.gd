@@ -352,10 +352,11 @@ func _test_fight_sim() -> void:
 	hits = _run(s, hold, 40)
 	_check(s.action == FighterState.Action.BARRAGE and hits > 3, "holding barrage keeps hitting (%d hits)" % hits)
 	FighterSim.step(s, idle, Combat)
-	_check(s.action == FighterState.Action.NONE and s.barrage_cd > 0, "releasing ends the barrage and starts its cooldown")
+	_check(s.action == FighterState.Action.BARRAGE_FINISHER and s.barrage_cd > 0, "releasing ends the barrage in its finisher and starts its cooldown")
 	s = FighterState.new()
 	_run(s, hold, Combat.barrage_max_frames + 1)
 	_check(s.action != FighterState.Action.BARRAGE, "a barrage stops at its maximum length")
+	_test_barrage_finisher()
 
 	# Host rulings.
 	var target := FighterState.new()
@@ -748,6 +749,46 @@ func _test_perfect_block() -> void:
 	var gap: float = sqrt(start_gap * start_gap + slid * slid)
 	var dj: MoveData = Combat.dash_jab
 	_check(gap <= dj.lunge + dj.reach + dj.radius + Combat.body_radius, "a dash jab reaches after a sideways perfect dash (%.2f m)" % gap)
+
+
+## The barrage ends in one harder punch: it hits once, harder than a barrage hit, can be
+## blocked (never breaks a guard by itself) and leaves the attacker open on block.
+func _test_barrage_finisher() -> void:
+	var fin: MoveData = Combat.barrage_finisher
+	_check(fin != null, "the barrage has a finisher")
+	if fin == null:
+		return
+	_check(fin.damage > Combat.barrage.damage and fin.knockback > Combat.barrage.knockback and fin.hitstop > Combat.barrage.hitstop,
+		"the finisher hits harder than a barrage hit")
+	_check(not fin.guard_break and fin.hit_interval == 0, "the finisher is one blockable hit, not a guard break")
+	_check(fin.blockstun < fin.active + fin.recovery, "a blocked finisher leaves the attacker open")
+	# Held to the end, it comes out too, and lands once.
+	var hold := _buttons()
+	hold.barrage = true
+	var s := FighterState.new()
+	_run(s, hold, Combat.barrage_max_frames + 1)
+	_check(s.action == FighterState.Action.BARRAGE_FINISHER and s.is_attacking() and not s.is_barrage(), "a barrage held to its end finishes too")
+	var hits: int = _run(s, hold, fin.total_frames())
+	_check(hits == 1 and s.action != FighterState.Action.BARRAGE, "the finisher hits once and doesn't restart the barrage")
+	# Out of stamina: no finisher.
+	s = FighterState.new()
+	_run(s, hold, Combat.barrage.startup + 2)
+	s.stamina = 0
+	FighterSim.step(s, hold, Combat)
+	_check(s.action == FighterState.Action.NONE, "a barrage that runs out of stamina has no finisher")
+	# Blocked with stamina to spare: blockstun, not a guard break.
+	var guard := _buttons()
+	guard.guard = true
+	var d := FighterState.new()
+	_run(d, guard, 30)
+	var res: Dictionary = FighterSim.apply_hit(d, fin, true, Combat)
+	_check(res["result"] == FighterSim.HitResult.BLOCKED and d.action == FighterState.Action.BLOCKSTUN, "a guard blocks the finisher")
+	# Packed state carries the new action.
+	s = FighterState.new()
+	_run(s, hold, 20)
+	FighterSim.step(s, _buttons(), Combat)
+	var back: FighterState = FighterState.unpack(s.pack())
+	_check(back != null and back.action == FighterState.Action.BARRAGE_FINISHER, "the finisher survives packing for the network")
 
 
 func _test_slow_time() -> void:

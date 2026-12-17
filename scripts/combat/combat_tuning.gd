@@ -17,6 +17,9 @@ extends Resource
 @export var barrage_max_frames: int = 90
 ## Frames before another barrage, counted from when it ends.
 @export var barrage_cooldown: int = 120
+## The last, harder punch that ends a barrage released (or held to its maximum length).
+## A barrage that runs out of stamina, or is cut short by a dash or a hit, has none.
+@export var barrage_finisher: MoveData
 
 ## Attack and dash presses are remembered this long (seconds), so a press during the
 ## previous move's recovery comes out the moment it can. Longer flows better.
