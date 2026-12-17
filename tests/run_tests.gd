@@ -68,9 +68,10 @@ func _test_hit_zones() -> void:
 				_check(MoveData.ZONES.has(z), "%s lands on a known zone (%s)" % [m.resource_path.get_file(), z])
 	# Tags follow where the limb really lands in the clip tool's [contact] log. Punches meet
 	# the chest as authored; a jab or heavy tagged head or gut is aimed there by
-	# aim_head_pose / aim_gut_pose (jab 1 ~1.5 m, heavy ~0.95 m on a 1.55 m neck).
+	# aim_head_pose / aim_gut_pose (jab 1 ~1.5 m on a 1.55 m neck). A gut punch was too deep
+	# to look real (Carsen, 2026-12-17): low hits are for kicks and knees.
 	_check(t.jabs[0].zone_for_hit(0) == &"head", "the first jab is thrown at the head")
-	_check(t.heavy.zone_for_hit(0) == &"gut", "the heavy is thrown low, into the gut")
+	_check(t.heavy.zone_for_hit(0) == &"chest", "the heavy lands at its natural chest height and rocks the chest back")
 	_check(t.dash_heavy.zone_for_hit(0) == &"gut", "the knee goes to the gut")
 	var anim_t: RigAnimationTuning = load("res://data/animation/rig_animation_default.tres")
 	_check(not anim_t.aim_head_pose.is_empty() and not anim_t.aim_gut_pose.is_empty(), "head and gut punches have aim poses")
