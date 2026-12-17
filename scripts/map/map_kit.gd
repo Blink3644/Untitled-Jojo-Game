@@ -21,6 +21,10 @@ var _materials: Dictionary = {}   # StringName -> Material
 var _counts: Dictionary = {}      # StringName -> boxes added
 ## Every box added: [key, Transform3D, size]. Voxel destruction rebuilds map parts from it.
 var boxes: Array = []
+## Boxes whose centre falls in one of these regions are not drawn or collided here; they
+## go to `excluded` instead, for a VoxelStructure to build as breakable voxels.
+var exclude: Array[AABB] = []
+var excluded: Array = []
 
 
 func _init(parent: Node3D, collision_layer: int = 1) -> void:
@@ -60,6 +64,10 @@ func box(key: StringName, center: Vector3, size: Vector3, collide: bool = true, 
 		center = (lo + hi) * 0.5
 		size = hi - lo
 	var xf := Transform3D(basis, center)
+	for r: AABB in exclude:
+		if r.has_point(center):
+			excluded.append([key, xf, size])
+			return
 	boxes.append([key, xf, size])
 	_add_box_faces(key, xf, size)
 	if collide:
@@ -196,6 +204,9 @@ func balustrade(key: StringName, a: Vector3, b: Vector3, height: float = 1.0, sp
 
 
 func _invisible_wall(center: Vector3, size: Vector3, basis: Basis) -> void:
+	for r: AABB in exclude:
+		if r.has_point(center):
+			return   # breakable railings get no invisible wall (it would outlive them)
 	var cs := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
 	shape.size = size

@@ -1,0 +1,6 @@
+[gd_resource type="Resource" script_class="VoxelDestructionTuning" format=3]
+
+[ext_resource type="Script" uid="uid://bwxl7im1dbdq8" path="res://scripts/destruction/voxel_destruction_tuning.gd" id="1"]
+
+[resource]
+script = ExtResource("1")

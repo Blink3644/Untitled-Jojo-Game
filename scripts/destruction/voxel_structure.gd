@@ -46,6 +46,8 @@ var _log: Array = []               # commands applied since build/repair, in ord
 var _source := PackedByteArray()   # intact voxels, for repair()
 var _source_anchor := PackedByteArray()
 var _mark := PackedByteArray()
+var _seen := PackedInt32Array()    # flood fill visit stamps (no per-search Dictionary)
+var _stamp: int = 0
 var _colors: Dictionary = {}       # material index -> debris colour
 
 
@@ -137,21 +139,35 @@ func carve(center: Vector3, radius: float, push: Vector3, seed: int, quiet: bool
 	var lo: Vector3i = res.lo
 	var hi: Vector3i = res.hi
 	strain.refresh(lo, hi)
-	var t1: int = Time.get_ticks_usec()
-	var snapped: Array = strain.solve()
-	stats.strain_ms = (Time.get_ticks_usec() - t1) / 1000.0
-	stats.snapped = snapped.size()
-	var t2: int = Time.get_ticks_usec()
-	var loose: Array = _strain_islands(snapped)
-	loose.append_array(_local_islands(lo - Vector3i.ONE, hi + Vector3i.ONE))
-	stats.islands_ms = (Time.get_ticks_usec() - t2) / 1000.0
 	var dirty_lo: Vector3i = lo
 	var dirty_hi: Vector3i = hi
-	for isl: Dictionary in loose:
-		dirty_lo = dirty_lo.min(isl.lo)
-		dirty_hi = dirty_hi.max(isl.hi)
-	stats.pieces = _cut_loose(loose, push, quiet)
-	strain.refresh(dirty_lo, dirty_hi)
+	stats.strain_ms = 0.0
+	stats.islands_ms = 0.0
+	# Snap, cut loose, and look again: removing a piece can leave what is left
+	# overloaded (a beam that was resting on it), up to a few passes per hit.
+	for pass_i: int in 4:
+		var t1: int = Time.get_ticks_usec()
+		var snapped: Array = strain.solve()
+		stats.strain_ms += (Time.get_ticks_usec() - t1) / 1000.0
+		stats.snapped += snapped.size()
+		if pass_i > 0 and snapped.is_empty():
+			break
+		var t2: int = Time.get_ticks_usec()
+		var loose: Array = _strain_islands(snapped)
+		if pass_i == 0:
+			loose.append_array(_local_islands(lo - Vector3i.ONE, hi + Vector3i.ONE))
+		stats.islands_ms += (Time.get_ticks_usec() - t2) / 1000.0
+		if loose.is_empty():
+			break
+		var cut_lo: Vector3i = grid.size
+		var cut_hi := Vector3i(-1, -1, -1)
+		for isl: Dictionary in loose:
+			cut_lo = cut_lo.min(isl.lo)
+			cut_hi = cut_hi.max(isl.hi)
+		stats.pieces += _cut_loose(loose, push, quiet)
+		strain.refresh(cut_lo, cut_hi)
+		dirty_lo = dirty_lo.min(cut_lo)
+		dirty_hi = dirty_hi.max(cut_hi)
 	var t3: int = Time.get_ticks_usec()
 	_remesh(dirty_lo - Vector3i.ONE, dirty_hi + Vector3i.ONE)
 	stats.mesh_ms = (Time.get_ticks_usec() - t3) / 1000.0
@@ -320,7 +336,12 @@ func _local_islands(lo: Vector3i, hi: Vector3i) -> Array:
 func _flood(s: int, cap: int) -> Array:
 	var visited := PackedInt32Array()
 	var stack := PackedInt32Array([s])
-	var seen: Dictionary = {s: true}
+	if _seen.size() != grid.data.size():
+		_seen.resize(grid.data.size())
+		_seen.fill(0)
+		_stamp = 0
+	_stamp += 1
+	_seen[s] = _stamp
 	var sx: int = grid.size.x
 	var sxy: int = sx * grid.size.y
 	while not stack.is_empty():
@@ -339,11 +360,11 @@ func _flood(s: int, cap: int) -> Array:
 			if w[axis] < 0 or w[axis] >= grid.size[axis]:
 				continue
 			var j: int = w.x + w.y * sx + w.z * sxy
-			if grid.data[j] == 0 or seen.has(j) or _mark[j] == 3:
+			if grid.data[j] == 0 or _seen[j] == _stamp or _mark[j] == 3:
 				continue
 			if strain.crosses_broken(v, axis, plus):
 				continue
-			seen[j] = true
+			_seen[j] = _stamp
 			stack.push_back(j)
 	return [visited, false]
 
@@ -504,6 +525,7 @@ func _rebuild_all() -> void:
 		(e.mesh as Node).queue_free()
 	_chunks.clear()
 	strain = VoxelStrain.new(grid, tuning)
+	strain.calibrate(tuning.design_margin)
 	_chunk_dims = Vector3i(ceili(grid.size.x / float(CHUNK)), ceili(grid.size.y / float(CHUNK)), ceili(grid.size.z / float(CHUNK)))
 	_remesh(Vector3i.ZERO, grid.size - Vector3i.ONE)
 

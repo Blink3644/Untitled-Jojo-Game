@@ -32,16 +32,21 @@ var _broken: Node3D
 var _intact_kit: MapKit
 var _broken_kit: MapKit
 var _rng := RandomNumberGenerator.new()
+## Set before adding the hall to the tree: map parts inside these boxes are built as
+## breakable voxels by make_voxel_structure() instead of static geometry.
+var voxel_regions: Array[AABB] = []
 
 
 func _ready() -> void:
 	_rng.seed = 1888
 	_static = MapKit.new(self)
+	_static.exclude = voxel_regions
 	_define_materials(_static)
 	_intact = Node3D.new()
 	_intact.name = "BreakableIntact"
 	add_child(_intact)
 	_intact_kit = MapKit.new(_intact)
+	_intact_kit.exclude = voxel_regions
 	_define_materials(_intact_kit)
 	_broken = Node3D.new()
 	_broken.name = "BreakableBroken"
@@ -603,6 +608,51 @@ func _build_breakable() -> void:
 	fm.edge_fade = 0.5
 	dust.material = fm
 	_broken.add_child(dust)
+
+
+## The east gallery (its four columns, beam, slab, railing, and the stair foot) as one
+## breakable region, for the destruction lab and the first in-game test.
+const EAST_GALLERY := AABB(Vector3(GALLERY_EDGE - 0.2, 0.0, -HALF_Z), Vector3(HALF_X - GALLERY_EDGE + 0.2, GALLERY_Y + 1.3, HALF_Z * 2.0))
+
+
+## Builds the map parts excluded by voxel_regions[index] as real voxels that can be
+## carved and collapse (scripts/destruction/). Anything touching the floor, the outer
+## walls or the region's ends is held by the world. Returns the structure.
+func make_voxel_structure(index: int, tuning: VoxelDestructionTuning, simulate: bool = true) -> VoxelStructure:
+	var region: AABB = voxel_regions[index]
+	var vs: float = MapKit.CELL
+	var lo: Vector3 = (region.position / vs).round() * vs
+	var hi: Vector3 = (region.end / vs).round() * vs
+	var g := VoxelGrid.new(Vector3i(((hi - lo) / vs).round()), vs, lo)
+	var inv := 0
+	for b: Array in _static.excluded + _intact_kit.excluded:
+		var xf: Transform3D = b[1]
+		var size: Vector3 = b[2]
+		if not region.has_point(xf.origin):
+			continue
+		if not xf.basis.is_equal_approx(Basis()):
+			inv += 1
+			continue
+		g.fill_box(AABB(xf.origin - size * 0.5, size), b[0])
+	if inv > 0:
+		push_warning("make_voxel_structure: %d rotated boxes skipped" % inv)
+	var t: float = vs * 0.5
+	var sz: Vector3 = hi - lo
+	g.anchor_box(AABB(lo, Vector3(sz.x, t, sz.z)))                      # floor
+	g.anchor_box(AABB(Vector3(hi.x - t, lo.y, lo.z), Vector3(t, sz.y, sz.z)))   # outer wall
+	g.anchor_box(AABB(lo, Vector3(sz.x, sz.y, t)))                       # north end wall
+	g.anchor_box(AABB(Vector3(lo.x, lo.y, hi.z - t), Vector3(sz.x, sz.y, t)))   # south end wall
+	var mats: Dictionary = {}
+	for m: StringName in g.materials:
+		mats[m] = _static.get_material(m)
+	var st := VoxelStructure.new()
+	st.name = "Voxels%d" % index
+	st.simulate = simulate
+	add_child(st)
+	st.build(g, mats, tuning)
+	_broken.visible = false
+	_broken_kit.body.process_mode = Node.PROCESS_MODE_DISABLED
+	return st
 
 
 # ---------------------------------------------------------------- outside

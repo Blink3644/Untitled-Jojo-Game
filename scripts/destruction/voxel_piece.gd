@@ -158,7 +158,7 @@ func _on_body_entered(other: Node) -> void:
 	var speed: float = _prev_vel.length()
 	if speed < tuning.chain_speed:
 		return
-	if other is StaticBody3D and other.get_meta(&"voxel_structure", null) != null:
+	if other is StaticBody3D and other.has_meta(&"voxel_structure"):
 		_strike_cooldown = 0.3
 		# The leading side of the piece, roughly where it struck.
 		var lead: Vector3 = world_com() + _prev_vel.normalized() * _radius() * 0.8

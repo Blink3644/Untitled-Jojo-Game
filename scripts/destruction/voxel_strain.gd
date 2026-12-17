@@ -27,6 +27,9 @@ var anchored := PackedByteArray()
 ## next cell, and whether the bond has snapped (1) for good.
 var contact := PackedInt32Array()
 var broken := PackedByteArray()
+## Per bond: extra strength from calibrate(), so the structure as built holds its own
+## weight with a margin (like a real building is designed to).
+var boost := PackedFloat32Array()
 ## Last trace: cost to reach the world, and stress ratio per bond.
 var cost := PackedFloat32Array()
 var ratio := PackedFloat32Array()
@@ -47,6 +50,8 @@ func _init(p_grid: VoxelGrid, p_tuning: VoxelDestructionTuning) -> void:
 	anchored.resize(ccount)
 	contact.resize(ccount * 3)
 	broken.resize(ccount * 3)
+	boost.resize(ccount * 3)
+	boost.fill(1.0)
 	cost.resize(ccount)
 	ratio.resize(ccount * 3)
 	for m: int in grid.materials.size():
@@ -132,7 +137,40 @@ func capacity(bond: int, other: int) -> float:
 	var a: int = bond / 3
 	var sa: float = strength_sum[a] / maxf(solid[a], 1)
 	var sb: float = strength_sum[other] / maxf(solid[other], 1)
-	return contact[bond] * minf(sa, sb)
+	return contact[bond] * minf(sa, sb) * boost[bond]
+
+
+## Makes the intact structure stand, like a real building designed for its own weight:
+## links get stronger until none carries more than `margin` of what it can hold.
+## Strength is smoothed over neighbouring links (a max over `spread` cells each way), so
+## a whole column layer is as strong as its most loaded link and damage has to eat a
+## real share of the section before it gives. Call once after building, before any
+## carve. Returns the highest ratio found before.
+func calibrate(margin: float, spread: int = 2) -> float:
+	_trace()
+	var worst: float = 0.0
+	var need := PackedFloat32Array()
+	need.resize(ccount * 3)
+	for b: int in ccount * 3:
+		worst = maxf(worst, ratio[b])
+		need[b] = maxf(1.0, ratio[b] / margin)
+	# Separable max filter per bond axis: along x, then y, then z.
+	var strides: Array[int] = [1, cdim.x, cdim.x * cdim.y]
+	for d: int in 3:
+		var out := need.duplicate()
+		for ci: int in ccount:
+			var c: Vector3i = cell_coords(ci)
+			for axis: int in 3:
+				var m: float = need[ci * 3 + axis]
+				for o: int in range(-spread, spread + 1):
+					var p: int = c[d] + o
+					if o == 0 or p < 0 or p >= cdim[d]:
+						continue
+					m = maxf(m, need[(ci + o * strides[d]) * 3 + axis])
+				out[ci * 3 + axis] = m
+		need = out
+	boost = need
+	return worst
 
 
 ## Runs the load trace and snaps overloaded bonds, round after round until nothing more
@@ -184,100 +222,138 @@ func _edge_cost(k: int) -> float:
 func _trace() -> void:
 	ratio.fill(0.0)
 	cost.fill(INF)
-	# Dijkstra from the anchored cells, over live bonds, by the cost of load flowing
-	# from a cell to the world. Reverse edges: reaching n from c means n's load goes to c.
-	var heap: Array = []   # [cost, cell] min-heap
+	# Integer costs (quarter units) so a bucket queue replaces a heap: Dijkstra from the
+	# anchored cells over live bonds, by the cost of load flowing from a cell to the
+	# world. Reverse edges: reaching n from c means n's load flows to c.
+	var ec := PackedInt32Array()
+	ec.resize(6)
+	for k: int in 6:
+		ec[k] = maxi(1, roundi(_edge_cost(k) * 4.0))
+	var icost := PackedInt32Array()
+	icost.resize(ccount)
+	icost.fill(0x3FFFFFFF)
+	var buckets: Array[PackedInt32Array] = [PackedInt32Array()]
 	for ci: int in ccount:
 		if solid[ci] > 0 and anchored[ci]:
-			cost[ci] = 0.0
-			_heap_push(heap, [0.0, ci])
-	while not heap.is_empty():
-		var e: Array = _heap_pop(heap)
-		var ci: int = e[1]
-		if float(e[0]) > cost[ci]:
-			continue
-		var c: Vector3i = cell_coords(ci)
-		for k: int in 6:
-			var nb: Vector2i = _neighbour(ci, c, k)
-			if nb.x < 0 or solid[nb.x] == 0 or not _bond_alive(nb.y):
+			icost[ci] = 0
+			buckets[0].push_back(ci)
+	var order := PackedInt32Array()   # cells in increasing cost
+	# Cells walked sideways since the last vertical support, along the cheapest path:
+	# the lever arm. Bending stress grows with it (a cantilever fails at its root).
+	var run := PackedInt32Array()
+	run.resize(ccount)
+	var d: int = 0
+	var sx: int = cdim.x
+	var sxy: int = cdim.x * cdim.y
+	while d < buckets.size():
+		var bucket: PackedInt32Array = buckets[d]
+		var bi: int = 0
+		while bi < bucket.size():
+			var ci: int = bucket[bi]
+			bi += 1
+			if icost[ci] != d:
 				continue
-			# Load flows from nb to ci, i.e. in the direction opposite to k.
-			var nc: float = cost[ci] + _edge_cost(k ^ 1)
-			if nc < cost[nb.x] - 1e-6:
-				cost[nb.x] = nc
-				_heap_push(heap, [nc, nb.x])
-	# Pass loads downhill, highest cost first. Ties break by cell index (deterministic).
-	var order: Array = []
-	for ci: int in ccount:
-		if solid[ci] > 0 and cost[ci] < INF:
-			order.append(ci)
-	order.sort_custom(func(a: int, b: int) -> bool: return cost[a] > cost[b] or (cost[a] == cost[b] and a < b))
+			order.push_back(ci)
+			var cx: int = ci % sx
+			var cy: int = (ci / sx) % cdim.y
+			var cz: int = ci / sxy
+			for k: int in 6:
+				var ni: int
+				var bond: int
+				match k:
+					0:
+						if cx + 1 >= cdim.x: continue
+						ni = ci + 1; bond = ci * 3
+					1:
+						if cx == 0: continue
+						ni = ci - 1; bond = ni * 3
+					2:
+						if cy + 1 >= cdim.y: continue
+						ni = ci + sx; bond = ci * 3 + 1
+					3:
+						if cy == 0: continue
+						ni = ci - sx; bond = ni * 3 + 1
+					4:
+						if cz + 1 >= cdim.z: continue
+						ni = ci + sxy; bond = ci * 3 + 2
+					_:
+						if cz == 0: continue
+						ni = ci - sxy; bond = ni * 3 + 2
+				if solid[ni] == 0 or contact[bond] == 0 or broken[bond] != 0:
+					continue
+				# Load flows from ni to ci: direction opposite to k.
+				var nc: int = d + ec[k ^ 1]
+				if nc < icost[ni]:
+					icost[ni] = nc
+					run[ni] = run[ci] + 1 if (k >> 1) != 1 else 0
+					while buckets.size() <= nc:
+						buckets.append(PackedInt32Array())
+					buckets[nc].push_back(ni)
+			# The bucket array may have grown; re-read in case d's bucket got pushes.
+			bucket = buckets[d]
+		d += 1
+	for ci: int in order:
+		cost[ci] = icost[ci] * 0.25
+	# Pass loads downhill, highest cost first (reverse of the order found). Each cell
+	# shares its load among all neighbours closer to the world, by contact (a weakened
+	# link takes less, its neighbours more), preferring down over sideways.
 	var load := PackedFloat32Array()
 	load.resize(ccount)
-	for ci: int in order:
+	var tn := PackedInt32Array()
+	var tb := PackedInt32Array()
+	var tk := PackedInt32Array()
+	var tw := PackedFloat32Array()
+	tn.resize(6); tb.resize(6); tk.resize(6); tw.resize(6)
+	for oi: int in range(order.size() - 1, -1, -1):
+		var ci: int = order[oi]
 		load[ci] += mass[ci]
 		if anchored[ci]:
 			continue
-		var c: Vector3i = cell_coords(ci)
-		var targets: Array = []
+		var cx: int = ci % sx
+		var cy: int = (ci / sx) % cdim.y
+		var cz: int = ci / sxy
+		var n: int = 0
 		var wsum: float = 0.0
 		for k: int in 6:
-			var nb: Vector2i = _neighbour(ci, c, k)
-			if nb.x < 0 or solid[nb.x] == 0 or not _bond_alive(nb.y):
+			var ni: int
+			var bond: int
+			match k:
+				0:
+					if cx + 1 >= cdim.x: continue
+					ni = ci + 1; bond = ci * 3
+				1:
+					if cx == 0: continue
+					ni = ci - 1; bond = ni * 3
+				2:
+					if cy + 1 >= cdim.y: continue
+					ni = ci + sx; bond = ci * 3 + 1
+				3:
+					if cy == 0: continue
+					ni = ci - sx; bond = ni * 3 + 1
+				4:
+					if cz + 1 >= cdim.z: continue
+					ni = ci + sxy; bond = ci * 3 + 2
+				_:
+					if cz == 0: continue
+					ni = ci - sxy; bond = ni * 3 + 2
+			if solid[ni] == 0 or contact[bond] == 0 or broken[bond] != 0:
 				continue
-			if cost[nb.x] + _edge_cost(k) > cost[ci] + 1e-4:
-				continue   # not on a cheapest path to the world
-			var w: float = float(contact[nb.y]) / _edge_cost(k)
-			targets.append([nb.x, nb.y, k, w])
-			wsum += w
+			if icost[ni] >= icost[ci]:
+				continue   # only downhill: toward the world
+			tn[n] = ni; tb[n] = bond; tk[n] = k
+			tw[n] = float(contact[bond]) / ec[k]
+			wsum += tw[n]
+			n += 1
 		if wsum <= 0.0:
 			continue
-		for t: Array in targets:
-			var share: float = load[ci] * float(t[3]) / wsum
-			load[t[0]] += share
-			var bend: float = 1.0 if (int(t[2]) >> 1) == 1 else tuning.sideways_factor
-			var cap: float = capacity(t[1], t[0])
-			ratio[t[1]] = maxf(ratio[t[1]], share * bend / maxf(cap, 0.001))
-
-
-func _heap_push(h: Array, e: Array) -> void:
-	h.append(e)
-	var i: int = h.size() - 1
-	while i > 0:
-		var p: int = (i - 1) >> 1
-		if _less(h[p], h[i]):
-			break
-		var t: Array = h[p]
-		h[p] = h[i]
-		h[i] = t
-		i = p
-
-
-func _heap_pop(h: Array) -> Array:
-	var top: Array = h[0]
-	var last: Array = h.pop_back()
-	if not h.is_empty():
-		h[0] = last
-		var i: int = 0
-		while true:
-			var l: int = i * 2 + 1
-			var r: int = l + 1
-			var m: int = i
-			if l < h.size() and _less(h[l], h[m]):
-				m = l
-			if r < h.size() and _less(h[r], h[m]):
-				m = r
-			if m == i:
-				break
-			var t: Array = h[m]
-			h[m] = h[i]
-			h[i] = t
-			i = m
-	return top
-
-
-static func _less(a: Array, b: Array) -> bool:
-	return float(a[0]) < float(b[0]) or (float(a[0]) == float(b[0]) and int(a[1]) < int(b[1]))
+		for j: int in n:
+			var share: float = load[ci] * tw[j] / wsum
+			load[tn[j]] += share
+			# Down = compression (1), up = hanging in tension, sideways = bending.
+			var bend: float = 1.0 if tk[j] == 3 else (tuning.tension_factor if tk[j] == 2 else tuning.bend_factor * (1.0 + tuning.lever_per_cell * run[ci]))
+			var r: float = share * bend / maxf(capacity(tb[j], tn[j]), 0.001)
+			if r > ratio[tb[j]]:
+				ratio[tb[j]] = r
 
 
 ## True when crossing from voxel index i to its +/- neighbour along axis crosses a

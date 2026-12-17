@@ -23,12 +23,24 @@ extends Resource
 @export var cell_voxels: int = 4
 ## What one voxel-to-voxel contact can carry, in voxel weights, per material.
 @export var bond_strength: Dictionary = {&"stone": 3.2, &"stone_plain": 3.2, &"wood": 2.4}
-## Load carried sideways costs more than load carried straight down (bending).
+## Load prefers to go straight down: a sideways step costs this many down steps when
+## choosing where weight flows.
 @export var sideways_factor: float = 2.5
+## Load carried sideways stresses a link this much more than load carried down (bending).
+@export var bend_factor: float = 1.6
+## Bending grows with the lever arm: +this per cell walked sideways from the last
+## support. A slab that loses its column suddenly spans much further and gives.
+@export var lever_per_cell: float = 0.35
+## Load hanging from a link above (tension) stresses it this much more: stone and
+## mortar barely hold in tension, so a column cut through drops instead of dangling.
+@export var tension_factor: float = 6.0
 ## Weight per voxel by material (stone 1).
 @export var density: Dictionary = {&"stone": 1.0, &"stone_plain": 1.0, &"wood": 0.45}
+## The structure as built carries at most this fraction of what each link can hold
+## (weak spots are strengthened to it). Lower = sturdier; damage has to do more.
+@export var design_margin: float = 0.35
 ## Rounds of "snap the overloaded links, re-trace the load" per hit.
-@export var max_strain_rounds: int = 8
+@export var max_strain_rounds: int = 40
 
 @export_group("Gradual")
 ## A link loaded up to this many times its strength bends instead of snapping at once:
