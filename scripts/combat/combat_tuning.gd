@@ -176,6 +176,30 @@ extends Resource
 ## Can't catch someone this far above or below you (in the air), metres.
 @export var grab_max_height: float = 0.4
 
+@export_group("Donut (experimental special)")
+## Donut: a lunging command grab that punches through the victim's gut. Like a grab it
+## goes through a guard and loses to strikes; it can't be broken once it lands. Off:
+## the special button does nothing.
+@export var donut_enabled: bool = true
+## The lunge and catch (startup, active catch frames, whiff recovery, reach, lunge).
+@export var donut: MoveData
+@export var donut_stamina: float = 25.0
+## Frames before Donut can be used again, counted from its start (a whiff costs it too).
+@export var donut_cooldown: int = 600
+## Once caught: the fist goes through on donut_impale_frame, is ripped out on
+## donut_rip_frame (the victim flies off), and the attacker is free at donut_total_frames.
+@export var donut_impale_frame: int = 6
+@export var donut_rip_frame: int = 52
+@export var donut_total_frames: int = 72
+@export var donut_impale: MoveData
+@export var donut_rip: MoveData
+## Metres between centres while the victim hangs on the arm (the fist out their back).
+@export var donut_hold_distance: float = 0.55
+## The hole left in the victim's body (metres): radius, and height above the feet as a
+## fraction of the body (0.5 = the middle of the torso on a 1.9 m model is about 0.55).
+@export var donut_hole_radius: float = 0.11
+@export var donut_hole_height: float = 0.56
+
 @export_group("Netcode")
 ## Host hit checks rewind the target to where the attacker saw it: the attacker's round
 ## trip (its view was half a trip old, and its input took the other half to arrive),

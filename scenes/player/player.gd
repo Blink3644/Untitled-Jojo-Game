@@ -60,6 +60,7 @@ var _light_buffer: float = 0.0
 var _heavy_buffer: float = 0.0
 var _dash_buffer: float = 0.0
 var _grab_buffer: float = 0.0
+var _special_buffer: float = 0.0
 ## Where the local player last chose to face (kept while the stick is idle).
 var _input_face: float = 0.0
 
@@ -212,6 +213,7 @@ func _simulate(f: NetCodec.InputFrame) -> FighterSim.StepResult:
 	b.heavy = f.heavy
 	b.dash = f.dash
 	b.grab = f.grab
+	b.special = f.special
 	b.barrage = f.barrage
 	b.guard = f.guard
 	b.breathe = f.breathe
@@ -316,17 +318,21 @@ func _gather_input(delta: float) -> NetCodec.InputFrame:
 			_dash_buffer = combat.attack_buffer_time
 		if Input.is_action_just_pressed(&"grab"):
 			_grab_buffer = combat.attack_buffer_time
+		if Input.is_action_just_pressed(&"special"):
+			_special_buffer = combat.attack_buffer_time
 	f.yaw = _camera_rig.yaw if _camera_rig != null else 0.0
 	f.jump = _jump_buffer > 0.0
 	f.light = _light_buffer > 0.0
 	f.heavy = _heavy_buffer > 0.0
 	f.dash = _dash_buffer > 0.0
 	f.grab = _grab_buffer > 0.0
+	f.special = _special_buffer > 0.0
 	_jump_buffer = maxf(0.0, _jump_buffer - delta)
 	_light_buffer = maxf(0.0, _light_buffer - delta)
 	_heavy_buffer = maxf(0.0, _heavy_buffer - delta)
 	_dash_buffer = maxf(0.0, _dash_buffer - delta)
 	_grab_buffer = maxf(0.0, _grab_buffer - delta)
+	_special_buffer = maxf(0.0, _special_buffer - delta)
 	# Face the lock-on target, else the way we move, else keep the last facing.
 	if lock_target != null and not is_instance_valid(lock_target):
 		lock_target = null
@@ -349,6 +355,9 @@ func _bot_input(f: NetCodec.InputFrame) -> void:
 		lock_target = _find_opponent()
 	if Lobby.bot_focus == "grab" and lock_target != null:
 		_bot_grab_demo(f)
+		return
+	if Lobby.bot_focus == "donut" and lock_target != null:
+		_bot_donut_demo(f)
 		return
 	var t: int = _seq
 	if lock_target == null:
@@ -375,6 +384,8 @@ func _bot_input(f: NetCodec.InputFrame) -> void:
 		_heavy_buffer = movement.input_buffer_time
 	elif beat == 60 and cycle % 2 == 1 and Vector2(to.x, to.z).length() < 1.3:
 		_grab_buffer = movement.input_buffer_time
+	elif beat == 100 and cycle % 2 == 1 and Vector2(to.x, to.z).length() < 1.8:
+		_special_buffer = movement.input_buffer_time
 	elif beat == 200:
 		_dash_buffer = movement.input_buffer_time
 	elif beat == 204:
@@ -398,6 +409,22 @@ func _bot_input(f: NetCodec.InputFrame) -> void:
 	if t % 150 == 0:
 		_jump_buffer = movement.input_buffer_time
 	_bot_react(f, Vector2(to.x, to.z).length(), cycle, Vector2(-toward.y, toward.x))
+
+
+## --bot-focus=donut: the host walks in and throws Donut whenever it's ready; the client
+## stands guarding (Donut goes through a guard).
+func _bot_donut_demo(f: NetCodec.InputFrame) -> void:
+	f.guard = not multiplayer.is_server()
+	if not multiplayer.is_server():
+		return
+	var to: Vector3 = lock_target.global_position - global_position
+	var cam_yaw: float = _camera_rig.yaw if _camera_rig != null else 0.0
+	var local: Vector3 = Basis(Vector3.UP, -cam_yaw) * Vector3(to.x, 0.0, to.z)
+	var d: float = Vector2(to.x, to.z).length()
+	if d > 1.5 and fight.action == A.NONE:
+		f.move = Vector2(local.x, local.z).normalized()
+	elif fight.action == A.NONE and fight.special_cd == 0:
+		_special_buffer = movement.input_buffer_time
 
 
 ## --bot-focus=grab: a staged grab demo. The host walks in and grabs every 3 s; the
@@ -503,6 +530,8 @@ func _use_buffers(r: FighterSim.StepResult) -> void:
 		_dash_buffer = 0.0
 	if r.used_grab:
 		_grab_buffer = 0.0
+	if r.used_special:
+		_special_buffer = 0.0
 
 
 # --- Lock-on ---------------------------------------------------------------------
@@ -846,7 +875,8 @@ func _animate(delta: float) -> void:
 	if _anim_action == A.CLASH and s.action != A.CLASH:
 		_anim_call(&"set_clash", [false])
 	_anim_action = s.action
-	if s.action == A.GRAB or s.action == A.THROWING or s.action == A.GRABBED:
+	if s.action == A.GRAB or s.action == A.THROWING or s.action == A.GRABBED \
+			or s.action == A.DONUT or s.action == A.DONUT_HOLD or s.action == A.IMPALED:
 		_anim_call(&"sync_track", [float(s.frame)])
 	# Slow time slows the drawn body with the fight (both fighters at once).
 	if &"time_scale" in _animator:
@@ -873,18 +903,22 @@ func _animate(delta: float) -> void:
 ## land wherever the two stand. Eases in over the catch and back out after.
 func _pin_to_thrower(delta: float) -> void:
 	var thrower: Player = null
-	if display_fight.action == A.GRABBED:
+	var impaled: bool = display_fight.action == A.IMPALED
+	if display_fight.action == A.GRABBED or impaled:
+		var holding: FighterState.Action = A.DONUT_HOLD if impaled else A.THROWING
 		var best: float = INF
 		for sibling: Node in get_parent().get_children():
 			var p := sibling as Player
-			if p == null or p == self or p.display_fight == null or p.display_fight.action != A.THROWING:
+			if p == null or p == self or p.display_fight == null or p.display_fight.action != holding:
 				continue
 			var d: float = p.global_position.distance_squared_to(global_position)
 			if d < best:
 				best = d
 				thrower = p
 	_pin_w = move_toward(_pin_w, 1.0 if thrower != null else 0.0, delta * (_animator.tuning.pin_in_rate if thrower != null else _animator.tuning.pin_out_rate))
-	if thrower != null:
+	if thrower != null and impaled:
+		_pin_offset = _impale_offset(thrower)
+	elif thrower != null:
 		var hand: Node3D = thrower._animator.rig.get("hand_l", null) as Node3D
 		var forearm: Node3D = thrower._animator.rig.get("forearm_l", null) as Node3D
 		var head: Node3D = _animator.rig.get("head", null) as Node3D
@@ -898,6 +932,42 @@ func _pin_to_thrower(delta: float) -> void:
 	if _pin_w <= 0.0:
 		_pin_offset = Vector3.ZERO
 	_visual.position += _pin_offset * _pin_w
+
+
+## Impaled on Donut: the drawn body is moved so the hole's height sits on the attacker's
+## punching forearm, a little short of the fist, which then comes out of the back.
+## Without a rig (placeholder), the hole goes to the fist's height in front of them.
+func _impale_offset(attacker: Player) -> Vector3:
+	var hand: Node3D = attacker._animator.rig.get("hand_r", null) as Node3D
+	var forearm: Node3D = attacker._animator.rig.get("forearm_r", null) as Node3D
+	var hole: Vector3 = global_position + _visual.position + Vector3.UP * donut_hole_height_m()
+	if hand == null or forearm == null or not is_instance_valid(hand) or not is_instance_valid(forearm):
+		var fwd: Vector3 = Basis(Vector3.UP, attacker.facing_yaw()) * Vector3.FORWARD
+		var at: Vector3 = attacker.global_position + fwd * combat.donut_hold_distance + Vector3.UP * donut_hole_height_m()
+		return at - hole
+	var along: Vector3 = (hand.global_position - forearm.global_position).normalized()
+	var through: Vector3 = hand.global_position - along * _animator.tuning.impale_fist_out
+	return through - hole
+
+
+## Height of the Donut hole above the feet, in metres, on this player's model.
+func donut_hole_height_m() -> float:
+	return combat.donut_hole_height * _animator.tuning.impale_body_height
+
+
+## Every peer: Donut went through this player. Carves the hole (it stays for the round)
+## and sprays out of the back.
+func show_donut_hole() -> void:
+	_model.punch_hole(combat.donut_hole_height, combat.donut_hole_radius)
+	var back: Vector3 = Basis(Vector3.UP, _visual.global_rotation.y) * Vector3.BACK
+	var at: Vector3 = _visual.global_position + Vector3.UP * donut_hole_height_m() + back * 0.18
+	if _arena() != null:
+		HitFx.impact(_arena(), at, HitFx.Kind.HEAVY, back)
+
+
+## Every peer, when a new round starts: the body is whole again.
+func clear_donut_hole() -> void:
+	_model.clear_hole()
 
 
 ## Locked on, the fighters look at each other (head, and the chest a little). Our own
@@ -976,6 +1046,12 @@ func _start_animation(s: FighterState) -> void:
 			_anim_call(&"play_track", [&"throw"])
 		A.GRABBED:
 			_anim_call(&"play_track", [&"grabbed"])
+		A.DONUT:
+			_anim_call(&"play_track", [&"donut"])
+		A.DONUT_HOLD:
+			_anim_call(&"play_track", [&"donut_hold"])
+		A.IMPALED:
+			_anim_call(&"play_track", [&"impaled"])
 		_:
 			_animator.cancel_moves()
 

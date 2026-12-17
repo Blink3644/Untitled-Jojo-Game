@@ -336,6 +336,17 @@ extends Resource
 @export var pin_collar_drop: float = 0.1
 @export var pin_in_rate: float = 20.0
 @export var pin_out_rate: float = 6.0
+## Donut (experimental special): the attacker's lunge, chamber and straight punch, then
+## whiff if nothing was caught (frames from the start of the move).
+@export var donut_track: Array = []
+## The attacker from the catch: the fist goes through, lifts them, rips back out.
+@export var donut_hold_track: Array = []
+## The impaled fighter from the catch: doubled over the arm, hanging, then torn off.
+@export var impaled_track: Array = []
+## Impaled, the fist sticks this far out of the victim's back (metres past the hole).
+@export var impale_fist_out: float = 0.2
+## Body height (metres) the Donut hole's height fraction is taken of.
+@export var impale_body_height: float = 1.9
 
 @export_group("Weight")
 ## Successive breaking: as a reaction settles, each link down the chain (hips, torso,

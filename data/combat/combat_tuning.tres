@@ -1,4 +1,4 @@
-[gd_resource type="Resource" script_class="CombatTuning" load_steps=17 format=3]
+[gd_resource type="Resource" script_class="CombatTuning" load_steps=20 format=3]
 
 [ext_resource type="Script" path="res://scripts/combat/combat_tuning.gd" id="1"]
 [ext_resource type="Resource" path="res://data/combat/jab_1.tres" id="2"]
@@ -16,6 +16,9 @@
 [ext_resource type="Resource" path="res://data/combat/grab.tres" id="14"]
 [ext_resource type="Resource" path="res://data/combat/throw_knee.tres" id="15"]
 [ext_resource type="Resource" path="res://data/combat/throw_finish.tres" id="16"]
+[ext_resource type="Resource" path="res://data/combat/donut.tres" id="17"]
+[ext_resource type="Resource" path="res://data/combat/donut_impale.tres" id="18"]
+[ext_resource type="Resource" path="res://data/combat/donut_rip.tres" id="19"]
 
 [resource]
 script = ExtResource("1")
@@ -67,6 +70,9 @@ clash_finisher = ExtResource("13")
 grab = ExtResource("14")
 throw_knee = ExtResource("15")
 throw_finish = ExtResource("16")
+donut = ExtResource("17")
+donut_impale = ExtResource("18")
+donut_rip = ExtResource("19")
 clash_tie_knockback = 6.0
 clash_tie_stun = 18
 clash_tie_hitstop = 0.12

@@ -317,7 +317,8 @@ func set_clash(on: bool) -> void:
 
 
 ## Plays a grab keyframe track from its start: &"grab" (the reach and its whiff),
-## &"throw" (the thrower's hold, knee and headbutt) or &"grabbed" (the caught fighter).
+## &"throw" (the thrower's hold, knee and headbutt) or &"grabbed" (the caught fighter);
+## Donut's &"donut" (lunge and punch), &"donut_hold" (through, lift, rip) and &"impaled".
 func play_track(kind: StringName) -> void:
 	cancel_moves()
 	match kind:
@@ -327,10 +328,16 @@ func play_track(kind: StringName) -> void:
 			_track = tuning.throw_track
 		&"grabbed":
 			_track = tuning.grabbed_track
+		&"donut":
+			_track = tuning.donut_track
+		&"donut_hold":
+			_track = tuning.donut_hold_track
+		&"impaled":
+			_track = tuning.impaled_track
 		_:
 			_track = []
 	_track_t = 0.0 if not _track.is_empty() else -1.0
-	_track_free = PackedStringArray(["l", "r"]) if kind == &"grabbed" else PackedStringArray()
+	_track_free = PackedStringArray(["l", "r"]) if kind == &"grabbed" or kind == &"impaled" else PackedStringArray()
 
 
 ## Keeps the track on the fight's own frame (the move's frame since it started), so the
@@ -1058,7 +1065,7 @@ func _apply_track(pose: Dictionary) -> void:
 		pose[k] = va.lerp(vb, u)
 	_track_open = bool(prev[2]) if u < 0.5 else bool(next[2])
 	# A key that raises a thigh past horizontal-ish (the knee) frees that foot.
-	if _track != tuning.grabbed_track:
+	if _track != tuning.grabbed_track and _track != tuning.impaled_track:
 		_track_free = PackedStringArray()
 		for side: String in SIDES:
 			if ((pa.get("leg_" + side, Vector3.ZERO) as Vector3).x > 60.0) or ((pb.get("leg_" + side, Vector3.ZERO) as Vector3).x > 60.0):

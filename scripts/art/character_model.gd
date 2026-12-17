@@ -49,6 +49,7 @@ func _ready() -> void:
 
 
 func reload() -> void:
+	_hole_backup.clear()
 	loaded_path = resolve_path(model_id)
 	var vox_mesh: ArrayMesh = null
 	if loaded_path != "":
@@ -69,6 +70,108 @@ func reload() -> void:
 	else:
 		_load_head(loaded_path if vox_mesh != null else "")
 	rotation_degrees.y = yaw_offset_degrees
+
+
+# --- Donut hole --------------------------------------------------------------------
+
+## Meshes a hole was carved into, and their whole meshes (to put back).
+var _hole_backup: Dictionary = {}
+## Colour of the wound's rim, and how many voxels wide it is.
+const HOLE_RIM_COLOR: Color = Color(0.32, 0.03, 0.04)
+const HOLE_RIM: float = 1.6
+
+
+## Punches a hole front to back through the body, `height` (fraction of the model's
+## height) above the feet, `radius` metres wide: the voxels inside are removed and a
+## dark rim is left round the edge. Carves the chest and hips parts of a split model, or
+## the whole model. Does nothing on the placeholder capsule or if a hole is already there.
+func punch_hole(height: float, radius: float) -> void:
+	if loaded_path == "" or not _hole_backup.is_empty():
+		return
+	var size: float = model_voxel_size(loaded_path, voxel_size)
+	var targets: Array[MeshInstance3D] = []
+	for part: String in ["torso", "hips"]:
+		var node: Node3D = get_part(part)
+		var m: MeshInstance3D = node.get_node_or_null("Mesh") as MeshInstance3D if node != null else null
+		if m != null and m.has_meta(&"vox_path"):
+			targets.append(m)
+	if parts.is_empty() and mesh is ArrayMesh:
+		targets.append(self)
+	# The hole's centre line comes from the chest (or whole model): it stays in one place
+	# however the parts split.
+	var src: String = String(targets[0].get_meta(&"vox_path", loaded_path)) if not targets.is_empty() else ""
+	var line: Vector2 = _hole_line(VoxLoader.read_vox(src), height) if src != "" else Vector2(-1, -1)
+	if line.x < 0.0:
+		return
+	var r: float = radius / size
+	for m: MeshInstance3D in targets:
+		var path: String = String(m.get_meta(&"vox_path", loaded_path))
+		var model: Dictionary = VoxLoader.read_vox(path)
+		if model.is_empty():
+			continue
+		var carved: Dictionary = carve_hole(model, line, r, HOLE_RIM, HOLE_RIM_COLOR)
+		_hole_backup[m] = m.mesh
+		m.mesh = VoxLoader.build_mesh(carved, size)
+
+
+## Puts the whole body back (a new round).
+func clear_hole() -> void:
+	for m: Variant in _hole_backup.keys():
+		if is_instance_valid(m):
+			(m as MeshInstance3D).mesh = _hole_backup[m]
+	_hole_backup.clear()
+
+
+func has_hole() -> bool:
+	return not _hole_backup.is_empty()
+
+
+## Where a front-to-back hole `height` (fraction of the grid's height) up a model goes:
+## (side-to-side, up) in voxels, MagicaVoxel axes (y, z), centred on the body at that
+## height. (-1, -1) if there's no body there.
+static func _hole_line(model: Dictionary, height: float) -> Vector2:
+	if model.is_empty():
+		return Vector2(-1, -1)
+	var grid: Vector3i = model["size"]
+	var voxels: PackedByteArray = model["voxels"]
+	var z: float = height * grid.z
+	var sum: float = 0.0
+	var n: int = 0
+	for i: int in voxels.size() / 4:
+		if absf(voxels[i * 4 + 2] + 0.5 - z) <= 2.0:
+			sum += voxels[i * 4 + 1] + 0.5
+			n += 1
+	if n == 0:
+		return Vector2(-1, -1)
+	return Vector2(sum / n, z)
+
+
+## A copy of a VoxLoader model with a front-to-back (MagicaVoxel x) hole through it:
+## voxels within `r` voxels of `line` (y, z) are dropped, those within `r + rim` turn to
+## `rim_color` (written into a palette slot no voxel uses).
+static func carve_hole(model: Dictionary, line: Vector2, r: float, rim: float, rim_color: Color) -> Dictionary:
+	var voxels: PackedByteArray = model["voxels"]
+	var palette: PackedColorArray = (model["palette"] as PackedColorArray).duplicate()
+	var used: Dictionary = {}
+	for i: int in voxels.size() / 4:
+		used[voxels[i * 4 + 3]] = true
+	var rim_index: int = 0
+	for c: int in range(255, 0, -1):
+		if not used.has(c):
+			rim_index = c
+			break
+	if rim_index > 0:
+		palette[rim_index - 1] = rim_color
+	var out := PackedByteArray()
+	for i: int in voxels.size() / 4:
+		var d: float = Vector2(voxels[i * 4 + 1] + 0.5, voxels[i * 4 + 2] + 0.5).distance_to(line)
+		if d < r:
+			continue
+		var at: int = out.size()
+		out.append_array(voxels.slice(i * 4, i * 4 + 4))
+		if d < r + rim and rim_index > 0:
+			out[at + 3] = rim_index
+	return {"size": model["size"], "voxels": out, "palette": palette}
 
 
 ## The node of an animation part ("torso", "head", "arm_l" ...), or null.
@@ -111,6 +214,7 @@ func _load_parts(vox_path: String) -> bool:
 		if entry.has("path"):
 			m.mesh = VoxLoader.load_mesh(entry["path"], size)
 			m.position = -pivot
+			m.set_meta(&"vox_path", entry["path"])
 		elif part == "head" and not head_info.is_empty():
 			m.mesh = VoxLoader.load_mesh(head_info["path"], head_info["voxel_size"])
 			m.position = (head_info["offset"] as Vector3) - pivot
