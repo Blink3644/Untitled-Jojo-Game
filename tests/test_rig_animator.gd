@@ -37,6 +37,7 @@ func _init() -> void:
 	test_hit_snaps_then_recovers()
 	test_hit_shows_during_hitstop()
 	test_body_hit_folds_forward()
+	test_barrage_hits_throw_back()
 	test_barrage_punches_spread()
 	test_fists_close_to_fight()
 	test_hit_squashes_torso()
@@ -296,6 +297,22 @@ func test_body_hit_folds_forward() -> void:
 	b.hit_by(true, false, &"head")
 	b.step(FRAME)
 	check(_rot(b, "head").x > guard_torso.x, "a head hit snaps the head back")
+
+
+## Barrage hits alternate head and chest, and every one throws the chest and head back
+## (+X), never forward into the attacker (which read as a headbutt).
+func test_barrage_hits_throw_back() -> void:
+	var a := _make()
+	a.set_guard(true)
+	_run(a, 1.0)
+	var torso0: Vector3 = _rot(a, "torso")
+	var head0: Vector3 = _rot(a, "head")
+	for i: int in 4:
+		a.hit_by(true, false, &"mixed")
+		a.step(FRAME)
+		check(_rot(a, "torso").x > torso0.x and _rot(a, "head").x > head0.x - 0.5,
+			"barrage hit %d throws the chest and head back (torso %.1f, head %.1f)" % [i + 1, _rot(a, "torso").x - torso0.x, _rot(a, "head").x - head0.x])
+		_run(a, 0.1)
 
 
 func test_hit_shows_during_hitstop() -> void:
