@@ -84,7 +84,7 @@ Film moves with one command instead of writing a one-off recorder:
 - A move the game can't play yet: extend `tools/clip_move.gd` (keyframe tracks over the stance, see `tools/clip_moves/grab.gd`) and pass `move=res://tools/clip_moves/<name>.gd`.
 - `renderer=forward` for glow/HDR effects (slower). Needs pack models with parts; the script copies them from the project's models_anim_ready folder.
 - Review the storyboard first (one image); open the video only when motion between key frames is in question.
-- Contact-point check, for every move you add or change: the clip log prints a `[contact]` line per hit (striking limb height vs the victim's neck and waist). The move's `hit_zones` tag in `data/combat/` must match it (head: at or above the neck, chest: upper half between waist and neck, gut: around the waist). If they disagree, re-aim the strike (`aim_head_pose` / `aim_gut_pose`) or fix the tag, never leave a flinch that doesn't match where the hit lands. Put the numbers in the PR.
+- Contact-point check, for every move you add or change: `tools/clip.sh` prints a `[contact]` line per hit (striking limb height vs the victim's neck and waist). The move's `hit_zones` tag in `data/combat/` must match it (head: at the chin or higher, within ~10 cm of the neck joint; chest: the rest of the way down to about halfway between neck and waist; gut: from there to ~15 cm below the waist). If they disagree, re-aim the strike (`aim_head_pose` / `aim_gut_pose`) or fix the tag, never leave a flinch that doesn't match where the hit lands. Put the numbers in the PR.
 
 ## Output Preferences
 - Short summaries: what changed, how to test it, what to try in-game
