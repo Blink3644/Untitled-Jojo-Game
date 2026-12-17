@@ -136,6 +136,8 @@ var _hit_count: int = 0
 ## Where the last hit landed (MoveData.hit_zones): picks hit_pose, hit_chest_pose or
 ## hit_body_pose.
 var _hit_zone: StringName = &"head"
+## Where the current punch is aimed (see play_move).
+var _punch_aim: StringName = &"chest"
 ## Which take of the zone's flinch plays (0 straight, 1 and 2 turned either way).
 var _hit_take: int = 0
 ## Impact squash clock (frames since the hit, -1 when idle) and its strength.
@@ -285,13 +287,17 @@ func play_punch(side: String, heavy: bool) -> bool:
 
 ## Starts a punch with the given frame data at once, cutting off any punch or barrage
 ## in progress (the fight code drives this, so the arm matches the move's real timing).
-func play_move(side: String, heavy: bool, startup: int, active: int, recovery: int) -> void:
+## `aim`: where the punch is thrown (the move's MoveData.hit_zones): &"head" lifts the fist
+## to the face (aim_head_pose), &"gut" sinks it into the body (aim_gut_pose), &"chest" is
+## the pose as authored. So the fist lands where the victim's flinch says it did.
+func play_move(side: String, heavy: bool, startup: int, active: int, recovery: int, aim: StringName = &"chest") -> void:
 	if side != "l" and side != "r":
 		return
 	_barrage = false
 	_dash_t = -1.0
 	_start_punch(side, heavy, maxi(startup, 1), maxi(active, 1), maxi(recovery, 1))
 	_move_kind = "heavy" if heavy else "jab"
+	_punch_aim = aim
 
 
 ## Plays an attack by kind: "jab", "heavy", "dash_jab" (a long lunging straight),
@@ -985,6 +991,12 @@ func _apply_punch(pose: Dictionary) -> bool:
 		out_src = t.finisher_pose
 		if not t.finisher_chamber_pose.is_empty():
 			chamber_src = t.finisher_chamber_pose
+	var aim_src: Dictionary = t.aim_head_pose if _punch_aim == &"head" else (t.aim_gut_pose if _punch_aim == &"gut" else {})
+	if not aim_src.is_empty() and (_move_kind == "jab" or _move_kind == "heavy"):
+		var aimed: Dictionary = out_src.duplicate()
+		for key: String in aim_src:
+			aimed[key] = (aimed.get(key, Vector3.ZERO) as Vector3) + (aim_src[key] as Vector3)
+		out_src = aimed
 	var out: Dictionary = _side(out_src, _punch_side)
 	var chamber: Dictionary = _side(chamber_src, _punch_side)
 	var keys: Dictionary = {}

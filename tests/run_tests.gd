@@ -66,10 +66,14 @@ func _test_hit_zones() -> void:
 		if m != null:
 			for z: StringName in m.hit_zones:
 				_check(MoveData.ZONES.has(z), "%s lands on a known zone (%s)" % [m.resource_path.get_file(), z])
-	# Tags follow where the limb really lands in the clip tool's [contact] log: every punch
-	# meets the chest (1.1-1.3 m on a 1.55 m neck, 0.95 m waist); the knee meets the gut.
-	_check(t.heavy.zone_for_hit(0) == &"chest", "the heavy lands on the chest, so it doesn't fold the body over")
+	# Tags follow where the limb really lands in the clip tool's [contact] log. Punches meet
+	# the chest as authored; a jab or heavy tagged head or gut is aimed there by
+	# aim_head_pose / aim_gut_pose (jab 1 ~1.5 m, heavy ~0.95 m on a 1.55 m neck).
+	_check(t.jabs[0].zone_for_hit(0) == &"head", "the first jab is thrown at the head")
+	_check(t.heavy.zone_for_hit(0) == &"gut", "the heavy is thrown low, into the gut")
 	_check(t.dash_heavy.zone_for_hit(0) == &"gut", "the knee goes to the gut")
+	var anim_t: RigAnimationTuning = load("res://data/animation/rig_animation_default.tres")
+	_check(not anim_t.aim_head_pose.is_empty() and not anim_t.aim_gut_pose.is_empty(), "head and gut punches have aim poses")
 	var b: MoveData = t.barrage
 	_check(b.hit_index(b.startup) == 0 and b.hit_index(b.startup + b.hit_interval * 3) == 3, "barrage hits count up by hit_interval")
 	_check(b.zone_for_hit(b.hit_zones.size()) == b.zone_for_hit(0), "a barrage starts its zone list over")

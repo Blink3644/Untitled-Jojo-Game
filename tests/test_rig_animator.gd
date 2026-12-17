@@ -39,6 +39,7 @@ func _init() -> void:
 	test_body_hit_folds_forward()
 	test_barrage_hits_throw_back()
 	test_hit_takes_vary()
+	test_punch_aim()
 	test_barrage_punches_spread()
 	test_fists_close_to_fight()
 	test_hit_squashes_torso()
@@ -335,6 +336,21 @@ func test_hit_takes_vary() -> void:
 		yaws.append(_rot(a, "torso").y - y0)
 	check(absf(yaws[0]) < 2.0 and yaws[1] > 3.0 and yaws[2] < -3.0,
 		"three chest hits turn the chest 0, one way, then the other (%.1f, %.1f, %.1f)" % yaws)
+
+
+## A punch aimed at the head lifts the striking arm above the authored pose; one aimed at
+## the gut drops it.
+func test_punch_aim() -> void:
+	var lifts: Array[float] = []
+	for aim: StringName in [&"chest", &"head", &"gut"]:
+		var a := _make()
+		a.set_guard(true)
+		_run(a, 1.0)
+		a.play_move("r", false, 5, 3, 12, aim)
+		_run(a, 6.0 / 60.0)
+		lifts.append(_rot(a, "arm_r").x)
+	check(lifts[1] > lifts[0] + 8.0 and lifts[2] < lifts[0] - 8.0,
+		"aimed jabs: head lifts the arm, gut drops it (chest %.1f, head %.1f, gut %.1f)" % lifts)
 
 
 func test_hit_shows_during_hitstop() -> void:

@@ -965,10 +965,10 @@ func _start_animation(s: FighterState) -> void:
 			var m: MoveData = FighterSim.move_of(s, combat)
 			# Lead hand, rear hand, then a wide finisher.
 			var side: String = "l" if s.combo % 2 == 0 else "r"
-			_animator.play_move(side, s.combo >= 2, m.startup, m.active, m.recovery)
+			_animator.play_move(side, s.combo >= 2, m.startup, m.active, m.recovery, m.zone_for_hit(0))
 		A.HEAVY:
 			var h: MoveData = combat.heavy
-			_animator.play_move("r", true, h.startup, h.active, h.recovery)
+			_animator.play_move("r", true, h.startup, h.active, h.recovery, h.zone_for_hit(0))
 		A.BARRAGE_FINISHER:
 			# The barrage's last punch: a long rear-hand straight on the finisher's timing.
 			var bf: MoveData = combat.barrage_finisher

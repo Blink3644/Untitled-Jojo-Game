@@ -176,6 +176,20 @@ heavy_chamber_pose = {
 "shin_r": Vector3(-36, 0, 0),
 "torso": Vector3(0, -20, 0)
 }
+aim_head_pose = {
+"arm_r": Vector3(24, 0, 0),
+"head": Vector3(-4, 0, 0),
+"torso": Vector3(4, 0, 0)
+}
+aim_gut_pose = {
+"arm_r": Vector3(-16, 0, 0),
+"forearm_r": Vector3(8, 0, 0),
+"hips": Vector3(-8, 0, 0),
+"leg_l": Vector3(14, 0, 0),
+"leg_r": Vector3(-6, 0, 0),
+"shin_l": Vector3(-14, 0, 0),
+"torso": Vector3(-12, 0, 0)
+}
 punch_lead = {
 "arm": 1.5,
 "head": 2.5,

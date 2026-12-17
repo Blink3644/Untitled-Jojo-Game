@@ -343,10 +343,10 @@ func _start(i: int) -> void:
 func _animate_start(k: String, m: MoveData) -> void:
 	if k.begins_with("jab"):
 		var side: String = "l" if combo % 2 == 0 else "r"
-		a_anim.play_move(side, combo >= 2, m.startup, m.active, m.recovery)
+		a_anim.play_move(side, combo >= 2, m.startup, m.active, m.recovery, m.zone_for_hit(0))
 		combo += 1
 	elif k == "heavy":
-		a_anim.play_move("r", true, m.startup, m.active, m.recovery)
+		a_anim.play_move("r", true, m.startup, m.active, m.recovery, m.zone_for_hit(0))
 	elif _is_finisher(k):
 		a_anim.play_move_kind("r", &"finisher", m.startup, m.active, m.recovery)
 	elif k == "hamon_strike" or k == "hamon_special":
