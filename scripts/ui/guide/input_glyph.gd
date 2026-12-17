@@ -88,6 +88,7 @@ static func describe(ev: InputEvent) -> Dictionary:
 			JOY_BUTTON_RIGHT_STICK: return {"device": Device.PAD, "kind": "stick", "text": "R3"}
 			JOY_BUTTON_BACK: return {"device": Device.PAD, "kind": "system", "text": "View"}
 			JOY_BUTTON_START: return {"device": Device.PAD, "kind": "system", "text": "Menu"}
+			JOY_BUTTON_MISC1: return {"device": Device.PAD, "kind": "system", "text": "Share"}
 			JOY_BUTTON_DPAD_UP: return {"device": Device.PAD, "kind": "system", "text": "D-pad ↑"}
 			JOY_BUTTON_DPAD_DOWN: return {"device": Device.PAD, "kind": "system", "text": "D-pad ↓"}
 			JOY_BUTTON_DPAD_LEFT: return {"device": Device.PAD, "kind": "system", "text": "D-pad ←"}
