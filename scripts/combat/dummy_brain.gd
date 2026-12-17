@@ -1,5 +1,5 @@
 class_name DummyBrain
-extends RefCounted
+extends FighterBrain
 ## The training dummy's mind (host only). Each physics tick it looks at the nearest
 ## player, as that player was `reaction` ticks ago, and fills an input frame: how it
 ## defends against the attack it sees coming, what it attacks with, and how it moves.

@@ -174,7 +174,8 @@ func _update_banner() -> void:
 		_banner.visible = true
 		_banner.text = "K.O."
 		_banner_sub.visible = true
-		var winner: String = Lobby.players.get(_arena.round_winner, "Someone")
+		var winner_player: Player = _arena.get_player(_arena.round_winner)
+		var winner: String = Lobby.players.get(_arena.round_winner, winner_player.display_name if winner_player != null else "Someone")
 		_banner_sub.text = "%s wins the round" % winner
 		_banner_count.visible = true
 		_banner_count.text = "Next round in %d" % ceili(_arena.reset_left)

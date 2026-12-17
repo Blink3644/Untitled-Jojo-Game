@@ -29,6 +29,7 @@ func _initialize() -> void:
 	_test_dash_attacks()
 	_test_barrage_clash()
 	_test_grab()
+	_test_cpu_brain()
 	_test_hit_geometry()
 	_test_barrage_hold()
 	_test_model_ids()
@@ -927,6 +928,114 @@ func _test_barrage_clash() -> void:
 	FighterSim.start_clash(e)
 	_run(e, idle, Combat.clash_frames + Combat.clash_ruling_timeout)
 	_check(e.action == FighterState.Action.NONE, "a clash with no ruling lets go")
+
+
+## Steps a CpuBrain's own fighter through `ticks` ticks against an opponent whose state
+## each tick comes from `their_at` (already delayed by the CPU's reaction, as it sees it).
+## Returns the CPU's state on the last tick.
+func _cpu_run(brain: CpuBrain, my: FighterState, their_at: Callable, ticks: int, dist: float = 1.5) -> FighterState:
+	for k: int in ticks:
+		var f := Codec.InputFrame.new()
+		var stick: Vector2 = brain.decide(my, their_at.call(k), dist, Vector2(0, -1), Combat, f)
+		brain.take_presses(f)
+		var b := _buttons()
+		b.light = f.light
+		b.heavy = f.heavy
+		b.dash = f.dash
+		b.grab = f.grab
+		b.guard = f.guard
+		b.barrage = f.barrage
+		b.breathe = f.breathe
+		b.move_dir = Vector3(stick.x, 0, stick.y)
+		brain.used(FighterSim.step(my, b, Combat))
+	return my
+
+
+## The state of a fighter `frame` ticks into `action` (NONE before frame 0).
+func _cpu_seen(action: FighterState.Action, frame: int, serial: int = 1) -> FighterState:
+	var s := FighterState.new()
+	FighterSim.reset(s, Combat)
+	if frame >= 0:
+		s.action = action
+		s.frame = frame
+		s.serial = serial
+	return s
+
+
+func _test_cpu_brain() -> void:
+	var tuning: CpuTuning = load("res://data/cpu_tuning.tres")
+	_check(tuning != null and tuning.reaction_ticks.size() == CpuBrain.DIFFICULTY_NAMES.size(), "cpu tuning loads, one value per difficulty")
+	var clamp_brain := CpuBrain.new(7)
+	_check(clamp_brain.difficulty == CpuBrain.Difficulty.HARD, "cpu difficulty is clamped")
+	# A heavy (a guard break) coming: a plain guard loses, so a good answer is a perfect
+	# block, a dodge, or a jab before it lands. Hard finds one far more often than Easy.
+	var heavy: MoveData = Combat.heavy
+	var good: Array[int] = [0, 0, 0]
+	var plain_guard_hard: int = 0
+	for level: int in 3:
+		for trial: int in 200:
+			var brain := CpuBrain.new(level, trial)
+			var r: int = tuning.reaction_ticks[level]
+			var my := FighterState.new()
+			FighterSim.reset(my, Combat)
+			my = _cpu_run(brain, my, func(k: int) -> FighterState: return _cpu_seen(FighterState.Action.HEAVY, k - r), heavy.startup)
+			var jab_out: bool = my.action == FighterState.Action.JAB and my.frame >= Combat.jabs[0].startup
+			if FighterSim.is_perfect_guard(my) or FighterSim.is_invulnerable(my, Combat) or jab_out:
+				good[level] += 1
+			elif level == CpuBrain.Difficulty.HARD and my.is_guarding():
+				plain_guard_hard += 1
+	_check(good[2] > 100 and good[2] > good[1] and good[1] >= good[0], "cpu answers a heavy well, more often on harder levels (%s)" % str(good))
+	_check(plain_guard_hard * 3 < good[2], "hard cpu mostly answers a guard break with more than a guard (%d guarded, %d answered)" % [plain_guard_hard, good[2]])
+	# A staggered opponent in reach gets punished, mostly with the heavy.
+	var punished: int = 0
+	for trial: int in 50:
+		var brain := CpuBrain.new(CpuBrain.Difficulty.HARD, trial)
+		var my := FighterState.new()
+		FighterSim.reset(my, Combat)
+		var stagger := func(k: int) -> FighterState:
+			var s: FighterState = _cpu_seen(FighterState.Action.STAGGERED, k)
+			s.stun = Combat.perfect_dodge_stagger_frames
+			return s
+		my = _cpu_run(brain, my, stagger, 6)
+		if my.action == FighterState.Action.HEAVY or my.action == FighterState.Action.JAB:
+			punished += 1
+	_check(punished >= 35, "hard cpu punishes a stagger (%d of 50)" % punished)
+	# Caught in a grab: it presses grab to break inside the window, Hard more than Easy.
+	var broke: Array[int] = [0, 0, 0]
+	for level: int in [0, 2]:
+		for trial: int in 100:
+			var brain := CpuBrain.new(level, trial)
+			var my := FighterState.new()
+			FighterSim.reset(my, Combat)
+			var thrower := FighterState.new()
+			FighterSim.reset(thrower, Combat)
+			FighterSim.start_throw(thrower, my, Combat)
+			for k: int in Combat.throw_break_frames + 2:
+				var f := Codec.InputFrame.new()
+				brain.decide(my, thrower, 0.9, Vector2(0, -1), Combat, f)
+				brain.take_presses(f)
+				var b := _buttons()
+				b.grab = f.grab
+				var res: FighterSim.StepResult = FighterSim.step(my, b, Combat)
+				brain.used(res)
+				if res.broke_free:
+					broke[level] += 1
+					break
+	_check(broke[2] > broke[0] and broke[2] > 50, "cpu breaks grabs, hard more than easy (%s)" % str(broke))
+	# In a clash it mashes barrage at its difficulty's pace.
+	var masher := CpuBrain.new(CpuBrain.Difficulty.NORMAL, 1)
+	var clash := FighterState.new()
+	FighterSim.reset(clash, Combat)
+	FighterSim.start_clash(clash)
+	var presses: int = 0
+	var was: bool = false
+	for k: int in 60:
+		var f := Codec.InputFrame.new()
+		masher.decide(clash, clash, 1.0, Vector2(0, -1), Combat, f)
+		if f.barrage and not was:
+			presses += 1
+		was = f.barrage
+	_check(presses == ceili(60.0 / tuning.clash_mash_period[1]), "cpu mashes in a clash (%d presses a second)" % presses)
 
 
 func _test_grab() -> void:

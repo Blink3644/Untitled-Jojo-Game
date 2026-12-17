@@ -10,6 +10,10 @@ signal back_pressed
 signal setting_changed(key: StringName, value: int)
 ## The character row changed: the model id the dummy should wear.
 signal character_picked(model_id: String)
+## The CPU opponent column: spawn, remove, and its difficulty (CpuBrain.Difficulty).
+signal cpu_spawn_pressed
+signal cpu_remove_pressed
+signal cpu_difficulty_changed(level: int)
 
 const INK := PauseMenu.INK
 const PINK := PauseMenu.PINK
@@ -40,6 +44,9 @@ var _char_row: DummyRow
 var _char_ids: PackedStringArray = []
 var _note: Label
 var _spawned: bool = false
+var _cpu_spawn: PauseMenu.SlantButton
+var _cpu_row: DummyRow
+var _cpu_spawned: bool = false
 
 
 func _init() -> void:
@@ -102,7 +109,58 @@ func _build() -> void:
 	_note.modulate = Color(1, 1, 1, 0.7)
 	# Under BACK in the same column, so a new row can't push them into each other.
 	box.add_child(_note)
+	_build_cpu()
 	set_spawned(false)
+	set_cpu_spawned(false)
+
+
+## A second column: the CPU opponent, which fights for real instead of training you.
+func _build_cpu() -> void:
+	# It sits past the menu's slanted edge, over the game: a dark slab keeps it readable.
+	var backing := Control.new()
+	backing.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	backing.position = Vector2(515, 136)
+	backing.draw.connect(func() -> void:
+		backing.draw_colored_polygon(PackedVector2Array([Vector2(24, 0), Vector2(470, 0), Vector2(446, 150), Vector2(0, 150)]), Color(INK, 0.85)))
+	add_child(backing)
+	var box := VBoxContainer.new()
+	box.position = Vector2(540, 150)
+	box.add_theme_constant_override(&"separation", 8)
+	add_child(box)
+	_cpu_spawn = PauseMenu.SlantButton.new("SPAWN CPU")
+	_cpu_spawn.custom_minimum_size = Vector2(400, 54)
+	_cpu_spawn.pressed.connect(func() -> void:
+		if _cpu_spawned:
+			cpu_remove_pressed.emit()
+		else:
+			cpu_spawn_pressed.emit())
+	box.add_child(_cpu_spawn)
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(0, 8)
+	box.add_child(gap)
+	_cpu_row = DummyRow.new(&"cpu_difficulty", "DIFFICULTY", Array(CpuBrain.DIFFICULTY_NAMES))
+	_cpu_row.tooltip_text = "How well the CPU fights. Changes right away.\nEasy reacts slowly and rarely defends; Hard reads you, punishes and perfect blocks."
+	_cpu_row.changed.connect(func(_key: StringName, value: int) -> void: cpu_difficulty_changed.emit(value))
+	box.add_child(_cpu_row)
+	var note := Label.new()
+	note.text = "The CPU fights for real: its knockouts end rounds."
+	note.add_theme_font_size_override(&"font_size", 17)
+	note.add_theme_color_override(&"font_outline_color", INK)
+	note.add_theme_constant_override(&"outline_size", 4)
+	note.modulate = Color(1, 1, 1, 0.7)
+	box.add_child(note)
+
+
+func set_cpu_spawned(spawned: bool) -> void:
+	_cpu_spawned = spawned
+	_cpu_spawn.label_text = "REMOVE CPU" if spawned else "SPAWN CPU"
+	_cpu_spawn.tooltip_text = "Takes the CPU out of the arena." if spawned else "Adds a CPU opponent that fights you for real."
+	_cpu_spawn.queue_redraw()
+
+
+func set_cpu_difficulty(level: int) -> void:
+	_cpu_row.index = clampi(level, 0, _cpu_row.values.size() - 1)
+	_cpu_row.queue_redraw()
 
 
 ## Shows the current values (indices into each row's list).
@@ -134,7 +192,8 @@ func set_spawned(spawned: bool) -> void:
 ## Only the host spawns dummies; a client sees the page greyed with a note.
 func set_host(is_host: bool) -> void:
 	_spawn.disabled = not is_host
-	for r: DummyRow in _rows + [_char_row]:
+	_cpu_spawn.disabled = not is_host
+	for r: DummyRow in _rows + [_char_row, _cpu_row]:
 		r.disabled = not is_host
 		r.modulate.a = 1.0 if is_host else 0.5
 	if not is_host:
