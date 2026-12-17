@@ -172,6 +172,8 @@ Write-Host "== Importing project"
 Invoke-Godot @("--headless", "--path", $Root, "--import")
 Write-Host "== Running tests"
 Invoke-Godot @("--headless", "--path", $Root, "--script", "res://tests/run_tests.gd")
+Write-Host "== Baking the network fingerprint"
+Invoke-Godot @("--headless", "--path", $Root, "--script", "res://tools/write_net_fingerprint.gd")
 Write-Host "== Exporting Windows build"
 Invoke-Godot @("--headless", "--path", $Root, "--export-release", "Windows Desktop", (Join-Path $out "StandGame.exe"))
 if (-not (Test-Path -LiteralPath (Join-Path $out "StandGame.exe"))) { throw "Export failed: no StandGame.exe" }

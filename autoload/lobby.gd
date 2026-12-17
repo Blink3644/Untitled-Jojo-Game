@@ -6,7 +6,6 @@ signal players_changed
 signal pings_changed
 signal join_failed(reason: String)
 
-const PROTOCOL_VERSION: int = 10
 const DEFAULT_PORT: int = 7000
 ## M1 is a two-player duel: the host plus one client.
 const MAX_CLIENTS: int = 1
@@ -180,23 +179,28 @@ func _deliver(target: Variant, peer: int, method: StringName, args: Array) -> vo
 # --- Joining handshake -------------------------------------------------------
 
 func _on_connected_to_server() -> void:
-	send(self, 1, &"_register", [PROTOCOL_VERSION, local_name, local_character, CrashReporter.build_version()])
+	send(self, 1, &"_register", [NetFingerprint.current(), local_name, local_character, CrashReporter.build_version()])
 
 
+## version is the client's NetFingerprint (a String). Builds from before it sent an int,
+## hence the Variant: they get the normal rejection instead of a silently dropped call.
 @rpc("any_peer", "call_remote", "reliable")
-func _register(version: int, player_name: String, character: String = "", build: String = "") -> void:
+func _register(version: Variant, player_name: String, character: String = "", build: String = "") -> void:
 	if not multiplayer.is_server():
 		return
 	var sender: int = multiplayer.get_remote_sender_id()
-	if version != PROTOCOL_VERSION:
-		send(self, sender, &"_rejected", ["Version mismatch: the host runs version %d and you run %d." % [PROTOCOL_VERSION, version]])
-		_kick_later(sender)
-		return
-	# Downloaded builds must match exactly (same protocol can still mean different moves or
-	# animations). Local/dev builds only need the protocol to match.
+	# Two downloaded builds compare release tags, so a friend on another release gets the
+	# "Switch and join" offer. Anything else (a local or dev build on either side) must run
+	# the same game files, which the fingerprint checks.
 	var mine: String = CrashReporter.build_version()
-	if build != mine and Updater.is_release_tag(build) and Updater.is_release_tag(mine):
-		send(self, sender, &"_rejected_build", [mine, Changelog.build_title(), local_name])
+	if Updater.is_release_tag(build) and Updater.is_release_tag(mine):
+		if build != mine:
+			send(self, sender, &"_rejected_build", [mine, Changelog.build_title(), local_name])
+			_kick_later(sender)
+			return
+	elif str(version) != NetFingerprint.current():
+		print("[lobby] refused peer %d: network fingerprint %s, ours %s" % [sender, str(version), NetFingerprint.current()])
+		send(self, sender, &"_rejected", ["You and the host are on different versions of the game. Both need the same build."])
 		_kick_later(sender)
 		return
 	if players.has(sender):

@@ -34,6 +34,7 @@ func _initialize() -> void:
 	_test_model_ids()
 	_test_pause_menu()
 	_test_changelog()
+	_test_net_fingerprint()
 
 
 ## Tests that need nodes inside the scene tree run on the first frame, once it is live.
@@ -657,6 +658,34 @@ func _test_perfect_block() -> void:
 	_check(attacker.action == FighterState.Action.STAGGERED and attacker.is_stunned(), "a perfectly blocked attacker staggers")
 	_check(_run(attacker, press, Combat.parry_stagger_frames - 1) == 0 and attacker.action == FighterState.Action.STAGGERED, "and can't act during the stagger")
 	_check(Combat.parry_stagger_frames > jab.startup + 2, "the stagger is long enough to punish with a jab")
+	# A perfect dash ends the attacker's move, even a barrage, and leaves time to punish.
+	attacker = FighterState.new()
+	var rush := _buttons()
+	rush.barrage = true
+	_run(attacker, rush, Combat.barrage.startup + 2)
+	_check(attacker.is_barrage(), "(a barrage is going)")
+	var dodger := FighterState.new()
+	var side_dash := _buttons()
+	side_dash.dash = true
+	side_dash.move_dir = Vector3.RIGHT
+	FighterSim.step(dodger, side_dash, Combat)
+	_run(dodger, _buttons(), Combat.dash_iframe_start)
+	_check(FighterSim.apply_hit(dodger, Combat.barrage, true, Combat)["result"] == FighterSim.HitResult.PERFECT_DODGE, "dashing into a barrage dodges it perfectly")
+	FighterSim.apply_dodged(attacker, Combat)
+	_check(attacker.action == FighterState.Action.STAGGERED and attacker.barrage_cd > 0, "a perfect dash ends the attacker's barrage")
+	_check(_run(attacker, rush, Combat.perfect_dodge_stagger_frames - 1) == 0 and attacker.action == FighterState.Action.STAGGERED, "and the attacker can't act or barrage again during the stagger")
+	# The dodger's punish: dash attack as soon as allowed, from the latest perfect frame.
+	var latest: int = Combat.perfect_dash_frames - 1
+	var dash_jab_lands: int = (Combat.dash_attack_from - latest) + Combat.dash_jab.startup
+	var dash_heavy_lands: int = (Combat.dash_attack_from - latest) + Combat.dash_heavy.startup
+	_check(dash_jab_lands < Combat.perfect_dodge_stagger_frames and dash_heavy_lands < Combat.perfect_dodge_stagger_frames,
+		"a dash jab or dash knee lands before the stagger ends")
+	# And reaches: a sideways dash from barrage range, then the dash jab's lunge.
+	var start_gap: float = Combat.barrage.reach + Combat.barrage.radius
+	var slid: float = Combat.dash_speed * mini(Combat.dash_attack_from, Combat.dash_move_frames) / FighterSim.TICK_RATE
+	var gap: float = sqrt(start_gap * start_gap + slid * slid)
+	var dj: MoveData = Combat.dash_jab
+	_check(gap <= dj.lunge + dj.reach + dj.radius + Combat.body_radius, "a dash jab reaches after a sideways perfect dash (%.2f m)" % gap)
 
 
 func _test_slow_time() -> void:
@@ -1027,6 +1056,20 @@ func _test_loose_parts() -> void:
 	for file: String in ["zz_loose_test.vox", "zz_loose_test.json", "zz_loose_test_parts/hips.vox", "zz_loose_test_parts/torso.vox"]:
 		DirAccess.remove_absolute(dir + file)
 	DirAccess.remove_absolute(dir + "zz_loose_test_parts")
+
+
+func _test_net_fingerprint() -> void:
+	var fp: String = NetFingerprint.compute()
+	_check(fp.length() == NetFingerprint.LENGTH and fp.is_valid_hex_number(), "fingerprint is %d hex digits" % NetFingerprint.LENGTH)
+	_check(NetFingerprint.compute() == fp, "fingerprint is stable")
+	_check(NetFingerprint.current() == fp, "run from source, current() hashes the source")
+	var a: Dictionary[String, String] = {"res://a.gd": "var x = 1\n", "res://b.tres": "[res]\n"}
+	var b: Dictionary[String, String] = {"res://b.tres": "[res]\r\n", "res://a.gd": "var x = 1\r\n"}
+	_check(NetFingerprint.digest(a) == NetFingerprint.digest(b), "fingerprint ignores file order and CRLF line endings")
+	var c: Dictionary[String, String] = {"res://a.gd": "var x = 2\n", "res://b.tres": "[res]\n"}
+	_check(NetFingerprint.digest(a) != NetFingerprint.digest(c), "a changed number changes the fingerprint")
+	var d: Dictionary[String, String] = {"res://c.gd": "var x = 1\n", "res://b.tres": "[res]\n"}
+	_check(NetFingerprint.digest(a) != NetFingerprint.digest(d), "a renamed file changes the fingerprint")
 
 
 ## The barrage reaches only as far as its fists, and each hit slides the victim to the

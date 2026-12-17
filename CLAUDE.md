@@ -50,6 +50,7 @@ All design decisions: `docs/game-design.md`, organized by milestone. Before star
 - Show each player's ping in the HUD.
 - Test multiplayer with two local instances (host + client on 127.0.0.1), and test every combat change with simulated latency of 100 ms and 200 ms as well as zero.
 - Version every save format and network message from the start.
+- Network compatibility needs no hand-bumped number: `NetFingerprint` (scripts/net/) hashes the game's scripts, scenes and data, and a join is refused when host and client differ. Never add a protocol version constant back.
 
 ## Code Conventions
 - Static typing everywhere (`var hp: int`, typed function returns)
@@ -74,6 +75,15 @@ All design decisions: `docs/game-design.md`, organized by milestone. Before star
 - Commit after each working step with a clear message
 - End each session by updating `docs/progress.md`: what works, what's next, known bugs
 - Every PR a player could notice adds a note file in `changes/` (one plain sentence per line, `New:` / `Changed:` / `Fixed:`; see `changes/README.md`). Releases turn these into the in-game "What's new" card
+
+## Mockup and Review Clips
+Film moves with one command instead of writing a one-off recorder:
+`tools/clip.sh move=heavy a=josuke b=dio react=block name=heavy_block`
+- Writes `<name>_full_speed.mp4` (60 fps), `<name>_half_speed.mp4` and `<name>_storyboard.png` (labelled key frames + phase timeline) to `/mnt/project-files/art/previews/clips/` (`to=` changes it). About 20-40 s per clip on the cloud CPU.
+- `move=` any game move (`jab`, `jabs`, `heavy`, `hamon_strike`, `hamon_special`, `dash_jab`, `knee`, `barrage`, `dash_barrage`, `clash`, `dash`), comma-chained, with frame data from `data/combat/`. `react=` hit, block, perfect, dash or none.
+- A move the game can't play yet: extend `tools/clip_move.gd` (keyframe tracks over the stance, see `tools/clip_moves/grab.gd`) and pass `move=res://tools/clip_moves/<name>.gd`.
+- `renderer=forward` for glow/HDR effects (slower). Needs pack models with parts; the script copies them from the project's models_anim_ready folder.
+- Review the storyboard first (one image); open the video only when motion between key frames is in question.
 
 ## Output Preferences
 - Short summaries: what changed, how to test it, what to try in-game

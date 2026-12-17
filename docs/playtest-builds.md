@@ -64,6 +64,6 @@ Canon-named models and names stay on Elijah's PC and are never committed. They r
 
 - Windows SmartScreen warns about the unsigned exe: More info > Run anyway.
 - The host's first Host press triggers a Windows Firewall prompt. Allow both Private and Public, since Tailscale's adapter often counts as public.
-- Both players need the same build. Downloaded builds (playtest-*/test-*) must match exactly; the client is offered "Switch and join". Local builds are only checked by protocol version, so compare `version.txt` (commit, plus `-dirty` for uncommitted builds).
+- Both players need the same build. Downloaded builds (playtest-*/test-*) must match exactly; the client is offered "Switch and join". Anything else (a local build, the editor, a cloud test run) must run the same game files: the join sends a network fingerprint, a hash of `project.godot`, `autoload/`, `scripts/`, `data/` and `scenes/` (`scripts/net/net_fingerprint.gd`). From source it is computed at start; the build scripts bake it into the export as `res://net_fingerprint.txt` (`tools/write_net_fingerprint.gd`) because exported scripts are binary tokens. A changed tuning value is enough to refuse a join, which is the point: the fight is predicted on both sides.
 - Building inside OneDrive syncs about 140 MB of `build\` output each time. Pause OneDrive or exclude the folder if that's a problem.
 - Release builds don't flush stdout, so headless smoke tests should end with `--quit-after N` rather than `timeout` to see their logs.
