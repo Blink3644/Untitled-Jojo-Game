@@ -24,12 +24,14 @@ var _hinge_rest := Basis()
 var _prev_vel := Vector3.ZERO
 var _rest_time: float = 0.0
 var _mesh: MeshInstance3D
+var _count: int = 0
 ## Client-side snapshot interpolation: [time, Transform3D] pairs.
 var _snaps: Array = []
 var _strike_cooldown: float = 0.0
 
 
-func setup(p_id: int, p_grid: VoxelGrid, p_tuning: VoxelDestructionTuning, materials: Dictionary, p_simulate: bool) -> void:
+## pre: [ArrayMesh, shape_data()] made on a worker thread; built here if empty.
+func setup(p_id: int, p_grid: VoxelGrid, p_tuning: VoxelDestructionTuning, materials: Dictionary, p_simulate: bool, pre: Array = []) -> void:
 	piece_id = p_id
 	grid = p_grid
 	tuning = p_tuning
@@ -38,18 +40,29 @@ func setup(p_id: int, p_grid: VoxelGrid, p_tuning: VoxelDestructionTuning, mater
 	collision_layer = 1
 	collision_mask = 1
 	position = grid.origin
-	var local := VoxelGrid.new(grid.size, grid.voxel_size, Vector3.ZERO)
-	local.data = grid.data
-	local.materials = grid.materials
-	var surfaces: Dictionary = VoxelGreedyMesher.mesh(VoxelGreedyMesher.padded(local, Vector3i.ZERO, grid.size), grid.size, grid.voxel_size, Vector3.ZERO)
+	if pre.is_empty():
+		var local := VoxelGrid.new(grid.size, grid.voxel_size, Vector3.ZERO)
+		local.data = grid.data
+		local.materials = grid.materials
+		var surfaces: Dictionary = VoxelGreedyMesher.mesh(VoxelGreedyMesher.padded(local, Vector3i.ZERO, grid.size), grid.size, grid.voxel_size, Vector3.ZERO)
+		pre = [VoxelGreedyMesher.to_array_mesh(surfaces, grid, materials), shape_data(grid, tuning)]
 	_mesh = MeshInstance3D.new()
-	_mesh.mesh = VoxelGreedyMesher.to_array_mesh(surfaces, grid, materials)
+	_mesh.mesh = pre[0]
 	_mesh.set_instance_shader_parameter("local_space", 1.0)
 	_mesh.set_instance_shader_parameter("space_origin", grid.origin)
 	_mesh.set_instance_shader_parameter("tint_amount", 1.0)
 	add_child(_mesh)
-	var weight: float = _build_shapes()
-	mass = maxf(weight * tuning.mass_per_voxel, 0.5)
+	var sd: Dictionary = pre[1]
+	_count = sd.count
+	com_local = sd.com
+	for box: Array in sd.boxes:
+		var cs := CollisionShape3D.new()
+		var bs := BoxShape3D.new()
+		bs.size = box[1]
+		cs.shape = bs
+		cs.position = box[0]
+		add_child(cs)
+	mass = maxf(float(sd.weight) * tuning.mass_per_voxel, 0.5)
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 	center_of_mass = com_local
 	physics_material_override = PhysicsMaterial.new()
@@ -66,7 +79,7 @@ func setup(p_id: int, p_grid: VoxelGrid, p_tuning: VoxelDestructionTuning, mater
 
 
 func voxel_count() -> int:
-	return grid.count_solid()
+	return _count
 
 
 ## World position of the centre of mass.
@@ -170,36 +183,44 @@ func _radius() -> float:
 
 
 ## Collision: one box per strain-sized cell that is at least a quarter full, merged
-## into runs along x. Returns the piece's total weight (voxel weights).
-func _build_shapes() -> float:
-	var cell: int = maxi(1, tuning.cell_voxels)
+## into runs along x. Pure data (safe on a worker thread): {weight, com, count,
+## boxes: [[centre, size], ...]} in body space.
+static func shape_data(grid: VoxelGrid, tuning: VoxelDestructionTuning) -> Dictionary:
+	var cell: int = tuning.cells_for(grid.voxel_size)
 	var vs: float = grid.voxel_size
 	var dims := Vector3i(ceili(grid.size.x / float(cell)), ceili(grid.size.y / float(cell)), ceili(grid.size.z / float(cell)))
-	if dims.x * dims.y * dims.z > 600:
+	while dims.x * dims.y * dims.z > 600:
 		cell *= 2
 		dims = Vector3i(ceili(grid.size.x / float(cell)), ceili(grid.size.y / float(cell)), ceili(grid.size.z / float(cell)))
 	var weight: float = 0.0
+	var count: int = 0
 	var com := Vector3.ZERO
-	var full := PackedByteArray()
+	var full := PackedInt32Array()
 	full.resize(dims.x * dims.y * dims.z)
-	var dens: Dictionary = {}
+	var dens := PackedFloat32Array()
+	dens.resize(16)
+	dens.fill(1.0)
 	for m: int in grid.materials.size():
 		dens[m + 1] = float(tuning.density.get(grid.materials[m], 1.0))
+	var sx: int = grid.size.x
+	var sxy: int = sx * grid.size.y
+	var data: PackedByteArray = grid.data
 	for z: int in grid.size.z:
 		for y: int in grid.size.y:
-			for x: int in grid.size.x:
-				var b: int = grid.data[grid.index(x, y, z)]
+			var row: int = y * sx + z * sxy
+			var crow: int = (y / cell) * dims.x + (z / cell) * dims.x * dims.y
+			for x: int in sx:
+				var b: int = data[row + x]
 				if b == 0:
 					continue
-				var w: float = float(dens.get(b & VoxelGrid.MAT_MASK, 1.0))
+				var w: float = dens[b & VoxelGrid.MAT_MASK]
 				weight += w
-				com += (Vector3(x, y, z) + Vector3.ONE * 0.5) * vs * w
-				var ci: int = (x / cell) + (y / cell) * dims.x + (z / cell) * dims.x * dims.y
-				full[ci] = mini(full[ci] + 1, 255)
-	com_local = com / maxf(weight, 0.001)
+				count += 1
+				com += Vector3(x + 0.5, y + 0.5, z + 0.5) * (vs * w)
+				full[crow + x / cell] += 1
 	var need: int = maxi(1, (cell * cell * cell) / 4)
-	var shapes: int = 0
 	var inset: float = vs * 0.4
+	var boxes: Array = []
 	for z: int in dims.z:
 		for y: int in dims.y:
 			var x: int = 0
@@ -212,20 +233,9 @@ func _build_shapes() -> float:
 					x1 += 1
 				var lo := Vector3(x, y, z) * cell * vs
 				var hi := (Vector3(x1 + 1, y + 1, z + 1) * cell * vs).min(Vector3(grid.size) * vs)
-				var cs := CollisionShape3D.new()
-				var box := BoxShape3D.new()
-				box.size = (hi - lo - Vector3.ONE * inset * 2.0).max(Vector3.ONE * vs * 0.5)
-				cs.shape = box
-				cs.position = (lo + hi) * 0.5
-				add_child(cs)
-				shapes += 1
+				boxes.append([(lo + hi) * 0.5, (hi - lo - Vector3.ONE * inset * 2.0).max(Vector3.ONE * vs * 0.5)])
 				x = x1 + 1
-	if shapes == 0:
+	if boxes.is_empty():
 		# A thin sliver: one box around its voxels.
-		var cs := CollisionShape3D.new()
-		var box := BoxShape3D.new()
-		box.size = (Vector3(grid.size) * vs - Vector3.ONE * inset).max(Vector3.ONE * vs)
-		cs.shape = box
-		cs.position = Vector3(grid.size) * vs * 0.5
-		add_child(cs)
-	return weight
+		boxes.append([Vector3(grid.size) * vs * 0.5, (Vector3(grid.size) * vs - Vector3.ONE * inset).max(Vector3.ONE * vs)])
+	return {"weight": weight, "count": count, "com": com / maxf(weight, 0.001), "boxes": boxes}

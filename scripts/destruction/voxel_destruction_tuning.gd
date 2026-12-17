@@ -19,8 +19,9 @@ extends Resource
 @export var hit_cooldown_frames: int = 5
 
 @export_group("Strain")
-## Strain cells are this many voxels on a side (4 x 5 cm = 20 cm).
-@export var cell_voxels: int = 4
+## Strain cells are this big (metres, a whole number of voxels): 40 cm is 4 voxels of a
+## 10 cm wall and 8 of a 5 cm column, so both grids share one lattice of cells.
+@export var cell_size: float = 0.4
 ## What one voxel-to-voxel contact can carry, in voxel weights, per material.
 @export var bond_strength: Dictionary = {&"stone": 3.2, &"stone_plain": 3.2, &"wood": 2.4}
 ## Load prefers to go straight down: a sideways step costs this many down steps when
@@ -28,19 +29,20 @@ extends Resource
 @export var sideways_factor: float = 2.5
 ## Load carried sideways stresses a link this much more than load carried down (bending).
 @export var bend_factor: float = 1.6
-## Bending grows with the lever arm: +this per cell walked sideways from the last
+## Bending grows with the lever arm: +this per metre walked sideways from the last
 ## support. A slab that loses its column suddenly spans much further and gives.
-@export var lever_per_cell: float = 0.35
+@export var lever_per_metre: float = 1.75
 ## Load hanging from a link above (tension) stresses it this much more: stone and
 ## mortar barely hold in tension, so a column cut through drops instead of dangling.
 @export var tension_factor: float = 6.0
 ## Weight per voxel by material (stone 1).
 @export var density: Dictionary = {&"stone": 1.0, &"stone_plain": 1.0, &"wood": 0.45}
 ## The structure as built carries at most this fraction of what each link can hold
-## (weak spots are strengthened to it). Lower = sturdier; damage has to do more.
-@export var design_margin: float = 0.35
+## (weak spots are strengthened to it). Lower = sturdier; damage has to do more. Near
+## 1, losing a column brings down the bay it held, as in The Finals.
+@export var design_margin: float = 0.8
 ## Rounds of "snap the overloaded links, re-trace the load" per hit.
-@export var max_strain_rounds: int = 40
+@export var max_strain_rounds: int = 200
 
 @export_group("Gradual")
 ## A link loaded up to this many times its strength bends instead of snapping at once:
@@ -55,6 +57,9 @@ extends Resource
 @export_group("Physics")
 ## Loose parts smaller than this many voxels turn into debris instead of bodies.
 @export var min_body_voxels: int = 60
+## A part that comes loose bigger than this (voxels) breaks into slab-sized pieces
+## along its length as it goes, like a floor giving way in sections.
+@export var max_piece_voxels: int = 12000
 ## At most this many falling bodies; extra pieces turn to debris.
 @export var max_bodies: int = 24
 ## kg per voxel weight (5 cm stone ~ 0.3 kg).
@@ -78,3 +83,8 @@ extends Resource
 @export var debris_life: float = 4.5
 @export var debris_speed: float = 3.6
 @export var dust_per_carve: float = 1.0
+
+
+## Strain cells per side for a grid of this voxel size.
+func cells_for(voxel_size: float) -> int:
+	return maxi(1, roundi(cell_size / voxel_size))

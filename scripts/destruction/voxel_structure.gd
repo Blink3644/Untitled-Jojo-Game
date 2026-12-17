@@ -2,7 +2,7 @@ class_name VoxelStructure
 extends Node3D
 ## A breakable part of a map built from real 5 cm voxels, Teardown style, with The
 ## Finals' three layers on top:
-##   damage    hits carve ragged holes and throw chips (carve())
+##   damage    hits carve ragged holes and throw chips (CMD_CARVE)
 ##   strain    weight is traced to the world; overloaded links snap (VoxelStrain)
 ##   gradual   barely-failing parts hang from a hinge and swing before letting go
 ##   physics   loose parts fall as rigid bodies, crumble on landing and carve
@@ -13,6 +13,11 @@ extends Node3D
 ## voxels, the same snapped links and the same pieces with the same ids. Only the host
 ## simulates the pieces; it streams their transforms (snapshot()) and clients follow.
 ## Late joiners replay the command log (commands()).
+##
+## Real time: a command's data work (carve, strain, islands) runs on a worker thread,
+## then every changed chunk and new piece is meshed in parallel, then the main thread
+## commits the results in one short step. Commands run strictly one after another in
+## arrival order, so the threads never change what happens, only when it shows up.
 ##
 ## Coordinates: the grid is axis-aligned in world space; keep this node at the origin
 ## with no rotation (map geometry is built in world space anyway).
@@ -49,6 +54,17 @@ var _mark := PackedByteArray()
 var _seen := PackedInt32Array()    # flood fill visit stamps (no per-search Dictionary)
 var _stamp: int = 0
 var _colors: Dictionary = {}       # material index -> debris colour
+## Pipeline: false runs every command to completion inside apply_command (tests).
+var threaded: bool = true
+var _queue: Array = []             # [cmd, quiet] waiting their turn
+var _job: Dictionary = {}          # the command in flight
+var _stage: int = 0                # 0 idle, 1 data work, 2 meshing
+var _task: int = -1
+var _group: int = -1
+## Chunk collision waiting to be rebuilt (chunk -> faces), a few per frame: building a
+## trimesh is the costly part of a commit, and collision can trail the picture by a
+## frame or two.
+var _pending_shapes: Dictionary = {}
 
 
 ## Call once after filling `g` (fill_box / anchor_box) and before adding pieces.
@@ -72,6 +88,9 @@ func build(g: VoxelGrid, p_materials: Dictionary, p_tuning: VoxelDestructionTuni
 
 ## Back to the intact structure (new round).
 func repair() -> void:
+	_finish_in_flight()
+	_queue.clear()
+	_pending_shapes.clear()
 	grid.data = _source.duplicate()
 	grid.anchor = _source_anchor.duplicate()
 	for p: VoxelPiece in pieces.values():
@@ -95,12 +114,388 @@ func commands() -> Array:
 
 
 ## Applies a command from the host (or the log). quiet: no chips, dust or sound (replay).
+## Commands queue and run in order; the result shows a few frames later (applied).
 func apply_command(cmd: Array, quiet: bool = false) -> void:
+	_log.append(cmd.duplicate(true))
+	_queue.append([cmd, quiet])
+	_pump(not threaded)
+
+
+## True while commands are queued or in flight.
+func busy() -> bool:
+	return _stage != 0 or not _queue.is_empty()
+
+
+## Runs everything queued to completion now (tools, tests, before a checksum).
+func flush() -> void:
+	_pump(true)
+	_apply_shapes(-1)
+
+
+func _process(_delta: float) -> void:
+	_pump(false)
+	_apply_shapes(2000)
+
+
+## Rebuilds pending chunk collision for up to budget_us microseconds (all if < 0).
+func _apply_shapes(budget_us: int) -> void:
+	if _pending_shapes.is_empty():
+		return
+	var t0: int = Time.get_ticks_usec()
+	for c: Vector3i in _pending_shapes.keys():
+		var faces: PackedVector3Array = _pending_shapes[c]
+		_pending_shapes.erase(c)
+		var e: Dictionary = _chunks.get(c, {})
+		if not e.is_empty():
+			if faces.is_empty():
+				(e.shape as CollisionShape3D).shape = null
+			else:
+				var sh := ConcavePolygonShape3D.new()
+				sh.set_faces(faces)
+				(e.shape as CollisionShape3D).shape = sh
+		if budget_us >= 0 and Time.get_ticks_usec() - t0 > budget_us:
+			return
+
+
+func _exit_tree() -> void:
+	_finish_in_flight()
+
+
+## Waits for worker work in flight (without committing it).
+func _finish_in_flight() -> void:
+	if _task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_task)
+		_task = -1
+	if _group >= 0:
+		WorkerThreadPool.wait_for_group_task_completion(_group)
+		_group = -1
+	_stage = 0
+	_job = {}
+
+
+func _pump(block: bool) -> void:
+	while true:
+		if _stage == 1:
+			if _task >= 0:
+				if not block and not WorkerThreadPool.is_task_completed(_task):
+					return
+				WorkerThreadPool.wait_for_task_completion(_task)
+				_task = -1
+			_start_meshing()
+		if _stage == 2:
+			if _group >= 0:
+				if not block and not WorkerThreadPool.is_group_task_completed(_group):
+					return
+				WorkerThreadPool.wait_for_group_task_completion(_group)
+				_group = -1
+			_commit()
+		if _queue.is_empty():
+			return
+		var e: Array = _queue.pop_front()
+		_start(e[0], e[1])
+
+
+func _start(cmd: Array, quiet: bool) -> void:
+	_job = {"cmd": cmd, "quiet": quiet, "t0": Time.get_ticks_usec(), "chunks": [], "new_pieces": [],
+		"stats": {"cmd": "carve" if int(cmd[0]) == CMD_CARVE else "crumble"}}
+	_stage = 1
 	match int(cmd[0]):
 		CMD_CARVE:
-			carve(cmd[1], cmd[2], cmd[3], int(cmd[4]), quiet)
+			_job.piece_count = pieces.size()
+			if threaded:
+				_task = WorkerThreadPool.add_task(_carve_work.bind(_job), true, "voxel carve")
+			else:
+				_carve_work(_job)
 		CMD_CRUMBLE:
-			crumble(int(cmd[1]), int(cmd[2]), quiet)
+			var p: VoxelPiece = pieces.get(int(cmd[1]))
+			_job.stats.piece = int(cmd[1])
+			if p == null:
+				return
+			# What the worker needs, read now; the body keeps falling meanwhile and the
+			# parts are moved along with it when they are committed.
+			_job.piece_grid = p.grid
+			_job.xf = p.global_transform
+			_job.lin = p.linear_velocity
+			_job.ang = p.angular_velocity
+			_job.piece_count = pieces.size() - 1
+			if threaded:
+				_task = WorkerThreadPool.add_task(_crumble_work.bind(_job), true, "voxel crumble")
+			else:
+				_crumble_work(_job)
+
+
+# ------------------------------------------------------------------ commands: data
+# Runs on a worker thread: reads and writes the grid and the strain, nothing else.
+
+## Layer 0 + 1 + 2: carve a hole, re-trace the strain, cut loose what no longer holds.
+func _carve_work(job: Dictionary) -> void:
+	var cmd: Array = job.cmd
+	var center: Vector3 = cmd[1]
+	var push: Vector3 = cmd[3]
+	var t0: int = Time.get_ticks_usec()
+	var res: Dictionary = grid.carve(center, float(cmd[2]), tuning.carve_jag, tuning.crack_band, int(cmd[4]), tuning.toughness)
+	var removed: PackedInt32Array = res.indices
+	var stats: Dictionary = job.stats
+	stats.removed = removed.size()
+	stats.pieces = 0
+	stats.snapped = 0
+	job.removed = removed
+	job.old = res.old
+	if removed.is_empty():
+		return
+	var lo: Vector3i = res.lo
+	var hi: Vector3i = res.hi
+	strain.refresh(lo, hi)
+	var chunk_set: Dictionary = {}
+	_add_chunks(chunk_set, lo - Vector3i.ONE, hi + Vector3i.ONE)
+	stats.strain_ms = 0.0
+	stats.islands_ms = 0.0
+	var count: int = job.piece_count
+	# Snap, cut loose, and look again: removing a piece can leave what is left
+	# overloaded (a beam that was resting on it), up to a few passes per hit.
+	for pass_i: int in 4:
+		var t1: int = Time.get_ticks_usec()
+		var snapped: Array = strain.solve()
+		stats.strain_ms += (Time.get_ticks_usec() - t1) / 1000.0
+		stats.snapped += snapped.size()
+		stats["solve%d" % pass_i] = strain.solve_stats
+		if pass_i > 0 and snapped.is_empty() and strain.disconnected.is_empty():
+			break
+		var t2: int = Time.get_ticks_usec()
+		var loose: Array = _strain_islands(snapped, strain.take_disconnected())
+		stats.strain_islands_ms = stats.get("strain_islands_ms", 0.0) + (Time.get_ticks_usec() - t2) / 1000.0
+		if pass_i == 0:
+			loose.append_array(_local_islands(removed))
+		stats.islands_ms += (Time.get_ticks_usec() - t2) / 1000.0
+		var t3: int = Time.get_ticks_usec()
+		if loose.is_empty():
+			break
+		for isl: Dictionary in loose:
+			if isl.has("cells"):
+				for box: Array in isl.boxes:
+					_add_chunks(chunk_set, box[0] - Vector3i.ONE, box[1])
+			else:
+				_add_chunks(chunk_set, isl.lo - Vector3i.ONE, isl.hi + Vector3i.ONE)
+			var np: Dictionary = _take_island(isl, push, count)
+			job.new_pieces.append(np)
+			if not np.chips:
+				count += 1
+				stats.pieces += 1
+			if isl.has("cells"):
+				strain.refresh_list(isl.cells)
+			else:
+				strain.refresh(isl.lo, isl.hi)
+		stats.take_ms = stats.get("take_ms", 0.0) + (Time.get_ticks_usec() - t3) / 1000.0
+	# Chunks left with nothing in them need no meshing, just clearing.
+	var keys: Array = chunk_set.keys()
+	keys.sort()
+	var full: Array = []
+	var empty: Array = []
+	for c: Vector3i in keys:
+		if _chunk_empty(c):
+			empty.append(c)
+		else:
+			full.append(c)
+	job.chunks = full
+	job.empty_chunks = empty
+	stats.data_ms = (Time.get_ticks_usec() - t0) / 1000.0
+
+
+## True when every strain cell in chunk c is empty (needs chunks made of whole cells).
+func _chunk_empty(c: Vector3i) -> bool:
+	var cs: int = strain.cs
+	if CHUNK % cs != 0:
+		return false
+	var per: int = CHUNK / cs
+	var c0: Vector3i = c * per
+	for z: int in range(c0.z, mini(c0.z + per, strain.cdim.z)):
+		for y: int in range(c0.y, mini(c0.y + per, strain.cdim.y)):
+			for x: int in range(c0.x, mini(c0.x + per, strain.cdim.x)):
+				if strain.solid[x + y * strain.cdim.x + z * strain.cdim.x * strain.cdim.y] > 0:
+					return false
+	return true
+
+
+func _add_chunks(set: Dictionary, lo: Vector3i, hi: Vector3i) -> void:
+	var clo := (lo.clamp(Vector3i.ZERO, grid.size - Vector3i.ONE)) / CHUNK
+	var chi := (hi.clamp(Vector3i.ZERO, grid.size - Vector3i.ONE)) / CHUNK
+	for cz: int in range(clo.z, chi.z + 1):
+		for cy: int in range(clo.y, chi.y + 1):
+			for cx: int in range(clo.x, chi.x + 1):
+				set[Vector3i(cx, cy, cz)] = true
+
+
+## Removes an island from the grid; returns what the main thread will spawn for it.
+func _take_island(isl: Dictionary, push: Vector3, count: int) -> Dictionary:
+	var sub: VoxelGrid
+	var n: int = 0
+	if isl.has("cells"):
+		for ci: int in isl.cells:
+			n += strain.solid[ci]
+		sub = grid.take_boxes(isl.boxes, isl.lo, isl.hi)
+	else:
+		var idx: PackedInt32Array = isl.idx
+		n = idx.size()
+		sub = grid.extract(idx, grid.take(idx))
+	var chips: bool = n < tuning.min_body_voxels or count >= tuning.max_bodies
+	return {"grid": sub, "xf": Transform3D(Basis(), sub.origin), "pattern": sub.origin,
+		"hinge": isl.hinge, "lin": push * 0.6, "ang": Vector3.ZERO, "chips": chips,
+		"chip_seed": n}
+
+
+## Layer 3: a falling piece breaks into a few pieces (Voronoi cells around seeded
+## points); slivers turn into chips. Same seed -> same split on every peer. Main thread
+## (it reads the piece's body), the meshing still runs on workers.
+func _crumble_work(job: Dictionary) -> void:
+	var cmd: Array = job.cmd
+	var g: VoxelGrid = job.piece_grid
+	var solid := PackedInt32Array()
+	for i: int in g.data.size():
+		if g.data[i] != 0:
+			solid.push_back(i)
+	if solid.is_empty():
+		return
+	var n_parts: int = clampi(solid.size() / maxi(tuning.crumble_voxels_per_piece, 1), 2, 8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(cmd[2])
+	var seeds: Array[Vector3] = []
+	for k: int in n_parts:
+		seeds.append(Vector3(g.coords(solid[rng.randi_range(0, solid.size() - 1)])))
+	var groups: Array = []
+	for k: int in n_parts:
+		groups.append(PackedInt32Array())
+	for i: int in solid:
+		var v := Vector3(g.coords(i))
+		var best: int = 0
+		var bd: float = INF
+		for k: int in n_parts:
+			var d: float = v.distance_squared_to(seeds[k])
+			if d < bd:
+				bd = d
+				best = k
+		(groups[best] as PackedInt32Array).push_back(i)
+	var xf: Transform3D = job.xf
+	var lin: Vector3 = job.lin
+	var ang: Vector3 = job.ang
+	job.dust = xf.origin
+	job.remove_piece = int(cmd[1])
+	var count: int = job.piece_count
+	for grp: PackedInt32Array in groups:
+		# Each Voronoi part can itself be in several bits; split by connectivity.
+		for part: PackedInt32Array in _components(g, grp):
+			var bytes := PackedByteArray()
+			for i: int in part:
+				bytes.push_back(g.data[i])
+			var sub: VoxelGrid = g.extract(part, bytes)
+			# extract() keeps the pattern origin; the part's offset inside the body is
+			# the difference, which places it in the world.
+			var off: Vector3 = sub.origin - g.origin
+			var chips: bool = part.size() < tuning.min_body_voxels or count >= tuning.max_bodies
+			var chip_seed: int = rng.randi()
+			var lv: Vector3 = lin * 0.6 + Vector3(rng.randf_range(-0.6, 0.6), 0.4, rng.randf_range(-0.6, 0.6))
+			var av: Vector3 = ang * 0.5 + Vector3(rng.randf_range(-2, 2), rng.randf_range(-2, 2), rng.randf_range(-2, 2))
+			if not chips:
+				count += 1
+			job.new_pieces.append({"grid": sub, "xf": Transform3D(xf.basis, xf * off), "pattern": sub.origin,
+				"hinge": {}, "lin": lv, "ang": av, "chips": chips, "chip_seed": chip_seed})
+
+
+# ------------------------------------------------------------------ commands: meshes
+
+func _start_meshing() -> void:
+	_stage = 2
+	var n: int = _job.chunks.size() + _job.new_pieces.size()
+	var out: Array = []
+	out.resize(n)
+	_job.mesh_out = out
+	_job.t_mesh = Time.get_ticks_usec()
+	if n == 0:
+		return
+	if threaded:
+		_group = WorkerThreadPool.add_group_task(_mesh_item.bind(_job), n, maxi(1, OS.get_processor_count() - 1), true, "voxel mesh")
+	else:
+		for i: int in n:
+			_mesh_item(i, _job)
+
+
+## Worker: one chunk's or one new piece's mesh (and collision data).
+func _mesh_item(i: int, job: Dictionary) -> void:
+	var chunks: Array = job.chunks
+	if i < chunks.size():
+		var c: Vector3i = chunks[i]
+		var v0: Vector3i = c * CHUNK
+		var n: Vector3i = (v0 + Vector3i.ONE * CHUNK).min(grid.size) - v0
+		var pad: PackedByteArray = VoxelGreedyMesher.padded(grid, v0, n)
+		var surfaces: Dictionary = VoxelGreedyMesher.mesh(pad, n, grid.voxel_size, grid.origin + Vector3(v0) * grid.voxel_size)
+		var mesh: ArrayMesh = null if surfaces.is_empty() else VoxelGreedyMesher.to_array_mesh(surfaces, grid, materials)
+		job.mesh_out[i] = [mesh, VoxelGreedyMesher.to_faces(surfaces)]
+		return
+	var np: Dictionary = job.new_pieces[i - chunks.size()]
+	if np.chips:
+		return
+	var g: VoxelGrid = np.grid
+	var local := VoxelGrid.new(g.size, g.voxel_size, Vector3.ZERO)
+	local.data = g.data
+	local.materials = g.materials
+	var surfaces: Dictionary = VoxelGreedyMesher.mesh(VoxelGreedyMesher.padded(local, Vector3i.ZERO, g.size), g.size, g.voxel_size, Vector3.ZERO)
+	job.mesh_out[i] = [VoxelGreedyMesher.to_array_mesh(surfaces, g, materials), VoxelPiece.shape_data(g, tuning)]
+
+
+# ------------------------------------------------------------------ commands: commit
+
+## Main thread: swaps in the new chunk meshes, spawns pieces, chips and dust.
+func _commit() -> void:
+	var job: Dictionary = _job
+	_job = {}
+	_stage = 0
+	var stats: Dictionary = job.stats
+	var t0: int = Time.get_ticks_usec()
+	var quiet: bool = job.quiet
+	var cmd: Array = job.cmd
+	var chunks: Array = job.chunks
+	var out: Array = job.get("mesh_out", [])
+	for k: int in chunks.size():
+		_set_chunk(chunks[k], out[k][0], out[k][1])
+	for c: Vector3i in job.get("empty_chunks", []):
+		_set_chunk(c, null, PackedVector3Array())
+	stats.commit_chunks_ms = (Time.get_ticks_usec() - t0) / 1000.0
+	var push: Vector3 = cmd[3] if int(cmd[0]) == CMD_CARVE else Vector3.ZERO
+	if int(cmd[0]) == CMD_CARVE and not quiet and job.has("removed") and not (job.removed as PackedInt32Array).is_empty():
+		_spawn_chips(job.removed, job.old, push, int(cmd[4]))
+	var nps: Array = job.new_pieces
+	var moved := Transform3D()
+	if job.has("remove_piece"):
+		var old: VoxelPiece = pieces.get(int(job.remove_piece))
+		if old:
+			moved = old.global_transform * (job.xf as Transform3D).affine_inverse()
+			pieces.erase(int(job.remove_piece))
+			old.queue_free()
+		job.dust = moved * (job.dust as Vector3)
+	for k: int in nps.size():
+		var np: Dictionary = nps[k]
+		var g: VoxelGrid = np.grid
+		if np.chips:
+			if not quiet:
+				_chips_from_grid(g, moved * (np.xf as Transform3D), np.lin, int(np.chip_seed))
+			continue
+		var pre: Array = out[chunks.size() + k]
+		var p: VoxelPiece = _spawn_piece(g, moved * (np.xf as Transform3D), np.pattern, pre)
+		var h: Dictionary = np.hinge
+		if not h.is_empty():
+			p.attach_hinge(h.point, h.axis)
+		elif simulate:
+			p.linear_velocity = np.lin
+			p.angular_velocity = np.ang
+	if job.has("dust") and not quiet:
+		_spawn_dust(job.dust, 1.2)
+	var now: int = Time.get_ticks_usec()
+	stats.mesh_ms = (t0 - int(job.get("t_mesh", t0))) / 1000.0
+	stats.commit_ms = (now - t0) / 1000.0
+	stats.chunks = chunks.size()
+	stats.chunks_cleared = job.get("empty_chunks", []).size()
+	## ms: from the command starting to its result on screen (the hit's latency).
+	stats.ms = (now - int(job.t0)) / 1000.0
+	applied.emit(stats)
 
 
 ## Does a sphere at `center` touch any solid voxel? (cheap pre-check for hits)
@@ -121,119 +516,6 @@ func touches(center: Vector3, radius: float) -> bool:
 ## Carve radius for an attack of `damage` (host side, before sending the command).
 func radius_for_damage(damage: float) -> float:
 	return minf(tuning.carve_base + damage * tuning.carve_per_damage, tuning.carve_max)
-
-
-## Layer 0 + 1 + 2: carve a hole, re-trace the strain, cut loose what no longer holds.
-func carve(center: Vector3, radius: float, push: Vector3, seed: int, quiet: bool = false) -> Dictionary:
-	var t0: int = Time.get_ticks_usec()
-	_log.append([CMD_CARVE, center, radius, push, seed])
-	var res: Dictionary = grid.carve(center, radius, tuning.carve_jag, tuning.crack_band, seed, tuning.toughness)
-	var removed: PackedInt32Array = res.indices
-	var stats := {"cmd": "carve", "removed": removed.size(), "pieces": 0, "snapped": 0}
-	if removed.is_empty():
-		stats.ms = (Time.get_ticks_usec() - t0) / 1000.0
-		applied.emit(stats)
-		return stats
-	if not quiet:
-		_spawn_chips(removed, res.old, push, seed)
-	var lo: Vector3i = res.lo
-	var hi: Vector3i = res.hi
-	strain.refresh(lo, hi)
-	var dirty_lo: Vector3i = lo
-	var dirty_hi: Vector3i = hi
-	stats.strain_ms = 0.0
-	stats.islands_ms = 0.0
-	# Snap, cut loose, and look again: removing a piece can leave what is left
-	# overloaded (a beam that was resting on it), up to a few passes per hit.
-	for pass_i: int in 4:
-		var t1: int = Time.get_ticks_usec()
-		var snapped: Array = strain.solve()
-		stats.strain_ms += (Time.get_ticks_usec() - t1) / 1000.0
-		stats.snapped += snapped.size()
-		if pass_i > 0 and snapped.is_empty():
-			break
-		var t2: int = Time.get_ticks_usec()
-		var loose: Array = _strain_islands(snapped)
-		if pass_i == 0:
-			loose.append_array(_local_islands(lo - Vector3i.ONE, hi + Vector3i.ONE))
-		stats.islands_ms += (Time.get_ticks_usec() - t2) / 1000.0
-		if loose.is_empty():
-			break
-		var cut_lo: Vector3i = grid.size
-		var cut_hi := Vector3i(-1, -1, -1)
-		for isl: Dictionary in loose:
-			cut_lo = cut_lo.min(isl.lo)
-			cut_hi = cut_hi.max(isl.hi)
-		stats.pieces += _cut_loose(loose, push, quiet)
-		strain.refresh(cut_lo, cut_hi)
-		dirty_lo = dirty_lo.min(cut_lo)
-		dirty_hi = dirty_hi.max(cut_hi)
-	var t3: int = Time.get_ticks_usec()
-	_remesh(dirty_lo - Vector3i.ONE, dirty_hi + Vector3i.ONE)
-	stats.mesh_ms = (Time.get_ticks_usec() - t3) / 1000.0
-	stats.ms = (Time.get_ticks_usec() - t0) / 1000.0
-	applied.emit(stats)
-	return stats
-
-
-## Layer 3: a falling piece breaks into a few pieces (Voronoi cells around seeded
-## points); slivers turn into chips. Same seed -> same split on every peer.
-func crumble(piece_id: int, seed: int, quiet: bool = false) -> void:
-	var p: VoxelPiece = pieces.get(piece_id)
-	if p == null:
-		return
-	_log.append([CMD_CRUMBLE, piece_id, seed])
-	var g: VoxelGrid = p.grid
-	var solid := PackedInt32Array()
-	for i: int in g.data.size():
-		if g.data[i] != 0:
-			solid.push_back(i)
-	var n_parts: int = clampi(solid.size() / maxi(tuning.crumble_voxels_per_piece, 1), 2, 8)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = seed
-	var seeds: Array[Vector3] = []
-	for k: int in n_parts:
-		seeds.append(Vector3(g.coords(solid[rng.randi_range(0, solid.size() - 1)])))
-	var groups: Array = []
-	for k: int in n_parts:
-		groups.append(PackedInt32Array())
-	for i: int in solid:
-		var v := Vector3(g.coords(i))
-		var best: int = 0
-		var bd: float = INF
-		for k: int in n_parts:
-			var d: float = v.distance_squared_to(seeds[k])
-			if d < bd:
-				bd = d
-				best = k
-		(groups[best] as PackedInt32Array).push_back(i)
-	var xf: Transform3D = p.global_transform
-	var lin: Vector3 = p.linear_velocity
-	var ang: Vector3 = p.angular_velocity
-	pieces.erase(piece_id)
-	p.queue_free()
-	for grp: PackedInt32Array in groups:
-		# Each Voronoi part can itself be in several bits; split by connectivity.
-		for part: PackedInt32Array in _components(g, grp):
-			var bytes := PackedByteArray()
-			for i: int in part:
-				bytes.push_back(g.data[i])
-			var sub: VoxelGrid = g.extract(part, bytes)
-			# extract() keeps the pattern origin; the part's offset inside the body is
-			# the difference, which places it in the world.
-			var off: Vector3 = sub.origin - g.origin
-			var world_xf := Transform3D(xf.basis, xf * off)
-			if part.size() < tuning.min_body_voxels or pieces.size() >= tuning.max_bodies:
-				if not quiet:
-					_chips_from_grid(sub, world_xf, lin, rng.randi())
-				continue
-			var np: VoxelPiece = _spawn_piece(sub, world_xf, sub.origin)
-			if simulate:
-				np.linear_velocity = lin * 0.6 + Vector3(rng.randf_range(-0.6, 0.6), 0.4, rng.randf_range(-0.6, 0.6))
-				np.angular_velocity = ang * 0.5 + Vector3(rng.randf_range(-2, 2), rng.randf_range(-2, 2), rng.randf_range(-2, 2))
-	if not quiet:
-		_spawn_dust(xf.origin, 1.2)
-	applied.emit({"cmd": "crumble", "piece": piece_id})
 
 
 ## Host: transforms of all moving pieces, for clients ([id, Transform3D] pairs).
@@ -274,59 +556,198 @@ func checksum() -> int:
 # ------------------------------------------------------------------ islands
 
 ## Strain islands: cells the load trace can no longer reach. Each connected bit becomes
-## an island; if it snapped off through a link that was only a little overloaded it
-## keeps a hinge there (layer 2).
-func _strain_islands(snapped: Array) -> Array:
+## an island (big ones broken into sections); a section that snapped off through links
+## only a little overloaded keeps a hinge there (layer 2). Works on cells, never on
+## single voxels, so a whole floor coming loose costs about as much as a column.
+func _strain_islands(snapped: Array, cells: PackedInt32Array) -> Array:
 	var out: Array = []
-	if snapped.is_empty():
-		return out
-	var cells := PackedInt32Array()
-	for ci: int in strain.ccount:
-		if strain.solid[ci] > 0 and strain.cost[ci] == INF:
-			cells.push_back(ci)
 	if cells.is_empty():
 		return out
-	var idx := PackedInt32Array()
-	var cs: int = strain.cs
+	var inset: Dictionary = {}
 	for ci: int in cells:
-		var c0: Vector3i = strain.cell_coords(ci) * cs
-		var c1: Vector3i = (c0 + Vector3i.ONE * cs).min(grid.size)
-		for z: int in range(c0.z, c1.z):
-			for y: int in range(c0.y, c1.y):
-				for x: int in range(c0.x, c1.x):
-					var i: int = grid.index(x, y, z)
-					if grid.data[i] != 0:
-						idx.push_back(i)
-	for part: PackedInt32Array in _components(grid, idx):
-		var isl: Dictionary = _island_info(part)
-		isl.hinge = _find_hinge(part, snapped)
-		out.append(isl)
+		inset[ci] = true
+	# Snapped links between a loose cell and a standing one: where it may hang (hinge).
+	var edges: Dictionary = {}   # loose cell -> [[bond, ratio], ...]
+	for e: Array in snapped:
+		var bond: int = e[0]
+		var a: int = bond / 3
+		var axis: int = bond % 3
+		var b: int = a + (1 if axis == 0 else (strain.cdim.x if axis == 1 else strain.cdim.x * strain.cdim.y))
+		if b >= strain.ccount:
+			continue
+		var a_in: bool = inset.has(a)
+		var b_in: bool = inset.has(b)
+		if a_in == b_in:
+			continue
+		var loose: int = a if a_in else b
+		if not strain.reaches_world(b if a_in else a):
+			continue
+		if not edges.has(loose):
+			edges[loose] = []
+		(edges[loose] as Array).append([bond, float(e[1])])
+	for ci: int in cells:
+		if not inset.get(ci, false):
+			continue
+		# A loose part falls as one piece across its own cracks (links that snapped
+		# inside it); it breaks up when it lands (crumble), not in mid-air.
+		var comp := PackedInt32Array([ci])
+		inset[ci] = false
+		var q: int = 0
+		while q < comp.size():
+			var c: int = comp[q]
+			q += 1
+			for k: int in 6:
+				var n: int = strain._nbr[c * 6 + k]
+				if n < 0 or not inset.get(n, false):
+					continue
+				if strain.contact[strain._bnd[c * 6 + k]] > 0:
+					inset[n] = false
+					comp.push_back(n)
+		comp.sort()
+		for part: PackedInt32Array in _split_cells(comp):
+			var isl: Dictionary = _cell_island(part)
+			isl.hinge = _find_hinge(part, isl.com, edges)
+			out.append(isl)
 	return out
 
 
-## Bits cut off by the hole itself (a chip, a post sliced through): flood fill from
-## voxels around the hole; whatever can't reach an anchored voxel is loose.
-func _local_islands(lo: Vector3i, hi: Vector3i) -> Array:
+## Breaks a loose group of cells into sections of at most max_piece_voxels, in strips
+## across its longest side (a fallen floor breaks into planks, not cubes).
+func _split_cells(comp: PackedInt32Array) -> Array:
+	var total: int = 0
+	var lo := Vector3i(1 << 30, 1 << 30, 1 << 30)
+	var hi := -lo
+	for ci: int in comp:
+		total += strain.solid[ci]
+		var c: Vector3i = strain.cell_coords(ci)
+		lo = lo.min(c)
+		hi = hi.max(c)
+	var k: int = ceili(total / float(maxi(tuning.max_piece_voxels, 1)))
+	if k <= 1:
+		return [comp]
+	var ext: Vector3i = hi - lo
+	var axis: int = 0 if ext.x >= ext.y and ext.x >= ext.z else (1 if ext.y >= ext.z else 2)
+	var keys := PackedInt64Array()
+	for ci: int in comp:
+		keys.push_back((strain.cell_coords(ci)[axis] << 32) | ci)
+	keys.sort()
+	var parts: Array = []
+	var cur := PackedInt32Array()
+	var acc: int = 0
+	var per: float = total / float(k)
+	var last_line: int = -1
+	for key: int in keys:
+		var ci: int = key & 0xFFFFFFFF
+		var line: int = key >> 32
+		# Cut between whole lines of cells only, so every section's edge is straight.
+		if acc >= per and line != last_line and parts.size() < k - 1:
+			parts.append(cur)
+			cur = PackedInt32Array()
+			acc = 0
+		cur.push_back(ci)
+		acc += strain.solid[ci]
+		last_line = line
+	parts.append(cur)
+	# A strip of an L- or U-shaped group can be in more than one bit.
 	var out: Array = []
-	lo = lo.clamp(Vector3i.ZERO, grid.size - Vector3i.ONE)
-	hi = hi.clamp(Vector3i.ZERO, grid.size - Vector3i.ONE)
+	for part: PackedInt32Array in parts:
+		out.append_array(_cell_components(part))
+	return out
+
+
+func _cell_components(cells: PackedInt32Array) -> Array:
+	var inset: Dictionary = {}
+	for ci: int in cells:
+		inset[ci] = true
+	var out: Array = []
+	var sorted := cells.duplicate()
+	sorted.sort()
+	for ci: int in sorted:
+		if not inset.get(ci, false):
+			continue
+		var comp := PackedInt32Array([ci])
+		inset[ci] = false
+		var q: int = 0
+		while q < comp.size():
+			var c: int = comp[q]
+			q += 1
+			for k: int in 6:
+				var n: int = strain._nbr[c * 6 + k]
+				if n >= 0 and inset.get(n, false) and strain.contact[strain._bnd[c * 6 + k]] > 0:
+					inset[n] = false
+					comp.push_back(n)
+		comp.sort()
+		out.append(comp)
+	return out
+
+
+## Voxel bounds, cell boxes and centre of mass of a group of cells.
+func _cell_island(cells: PackedInt32Array) -> Dictionary:
+	var cs: int = strain.cs
+	var lo := grid.size
+	var hi := Vector3i(-1, -1, -1)
+	var boxes: Array = []
+	var com := Vector3.ZERO
+	var m: float = 0.0
+	for ci: int in cells:
+		var c0: Vector3i = strain.cell_coords(ci) * cs
+		var c1: Vector3i = (c0 + Vector3i.ONE * cs).min(grid.size)
+		boxes.append([c0, c1])
+		lo = lo.min(c0)
+		hi = hi.max(c1 - Vector3i.ONE)
+		var w: float = strain.mass[ci]
+		com += (grid.origin + Vector3(c0 + c1) * 0.5 * grid.voxel_size) * w
+		m += w
+	return {"cells": cells, "boxes": boxes, "lo": lo, "hi": hi, "com": com / maxf(m, 0.001), "hinge": {}}
+
+
+## Bits cut off by the hole itself (a chip, a post sliced through): flood fill from the
+## voxels around the hole (only they can have lost their way to the world); whatever
+## can't reach an anchored voxel is loose.
+func _local_islands(removed: PackedInt32Array) -> Array:
+	var out: Array = []
 	if _mark.size() != grid.data.size():
 		_mark.resize(grid.data.size())
 	_mark.fill(0)
-	var cap: int = 6000
-	for z: int in range(lo.z, hi.z + 1):
-		for y: int in range(lo.y, hi.y + 1):
-			for x: int in range(lo.x, hi.x + 1):
-				var s: int = grid.index(x, y, z)
-				if grid.data[s] == 0 or _mark[s] != 0:
-					continue
-				var found: Array = _flood(s, cap)
-				var visited: PackedInt32Array = found[0]
-				var supported: bool = found[1]
-				for j: int in visited:
-					_mark[j] = 2 if supported else 3
-				if not supported:
-					out.append(_island_info(visited))
+	# Anything bigger than a couple of strain cells that is cut off is cut at cell level
+	# too, and the strain layer finds it; the flood only has to catch small bits.
+	var cap: int = 2 * strain.cs * strain.cs * strain.cs
+	var sx: int = grid.size.x
+	var sy: int = grid.size.y
+	var sz: int = grid.size.z
+	var sxy: int = sx * sy
+	var steps: Array[int] = [1, -1, sx, -sx, sxy, -sxy]
+	for r: int in removed:
+		var rx: int = r % sx
+		var ry: int = (r / sx) % sy
+		var rz: int = r / sxy
+		for k: int in 6:
+			match k:
+				0:
+					if rx + 1 >= sx: continue
+				1:
+					if rx == 0: continue
+				2:
+					if ry + 1 >= sy: continue
+				3:
+					if ry == 0: continue
+				4:
+					if rz + 1 >= sz: continue
+				_:
+					if rz == 0: continue
+			var s: int = r + steps[k]
+			if grid.data[s] == 0 or _mark[s] != 0:
+				continue
+			if not strain.reaches_world(strain.cell_of_voxel(grid.coords(s))):
+				continue   # a strain island takes it
+			var found: Array = _flood(s, cap)
+			var visited: PackedInt32Array = found[0]
+			var supported: bool = found[1]
+			for j2: int in visited:
+				_mark[j2] = 2 if supported else 3
+			if not supported:
+				visited.sort()
+				out.append(_island_info(visited))
 	return out
 
 
@@ -371,33 +792,51 @@ func _flood(s: int, cap: int) -> Array:
 
 ## Splits a set of voxel indices into face-connected parts (in index order).
 func _components(g: VoxelGrid, idx: PackedInt32Array) -> Array:
-	var inset: Dictionary = {}
+	# 1 = in the set and not yet taken; stamps on a grid-sized array, no Dictionary.
+	var inset := PackedByteArray()
+	inset.resize(g.data.size())
 	for i: int in idx:
-		inset[i] = true
+		inset[i] = 1
 	var parts: Array = []
 	var sorted := idx.duplicate()
 	sorted.sort()
+	var sx: int = g.size.x
+	var sy: int = g.size.y
+	var sz: int = g.size.z
+	var sxy: int = sx * sy
+	var stack := PackedInt32Array()
 	for s: int in sorted:
-		if not inset.has(s) or inset[s] == false:
+		if inset[s] != 1:
 			continue
 		var part := PackedInt32Array()
-		var stack := PackedInt32Array([s])
-		inset[s] = false
+		stack.resize(0)
+		stack.push_back(s)
+		inset[s] = 2
 		while not stack.is_empty():
 			var i: int = stack[stack.size() - 1]
 			stack.resize(stack.size() - 1)
 			part.push_back(i)
-			var v: Vector3i = g.coords(i)
-			for k: int in 6:
-				var axis: int = k >> 1
-				var w: Vector3i = v
-				w[axis] += 1 if (k & 1) == 0 else -1
-				if not g.inside(w):
-					continue
-				var j: int = g.index(w.x, w.y, w.z)
-				if inset.get(j, false):
-					inset[j] = false
-					stack.push_back(j)
+			var x: int = i % sx
+			var y: int = (i / sx) % sy
+			var z: int = i / sxy
+			if x + 1 < sx and inset[i + 1] == 1:
+				inset[i + 1] = 2
+				stack.push_back(i + 1)
+			if x > 0 and inset[i - 1] == 1:
+				inset[i - 1] = 2
+				stack.push_back(i - 1)
+			if y + 1 < sy and inset[i + sx] == 1:
+				inset[i + sx] = 2
+				stack.push_back(i + sx)
+			if y > 0 and inset[i - sx] == 1:
+				inset[i - sx] = 2
+				stack.push_back(i - sx)
+			if z + 1 < sz and inset[i + sxy] == 1:
+				inset[i + sxy] = 2
+				stack.push_back(i + sxy)
+			if z > 0 and inset[i - sxy] == 1:
+				inset[i - sxy] = 2
+				stack.push_back(i - sxy)
 		part.sort()
 		parts.append(part)
 	return parts
@@ -416,33 +855,15 @@ func _island_info(part: PackedInt32Array) -> Dictionary:
 ## A hinge where the island snapped off through links loaded less than hinge_ratio
 ## times their strength: point = middle of those links, axis = along them (or across
 ## the drop if there is just one).
-func _find_hinge(part: PackedInt32Array, snapped: Array) -> Dictionary:
-	var cells: Dictionary = {}
-	for i: int in part:
-		cells[strain.cell_of_voxel(grid.coords(i))] = true
+func _find_hinge(cells_list: PackedInt32Array, com: Vector3, edges: Dictionary) -> Dictionary:
 	var pts: Array[Vector3] = []
 	var worst: float = 0.0
-	for e: Array in snapped:
-		var bond: int = e[0]
-		var a: int = bond / 3
-		var axis: int = bond % 3
-		var bc: Vector3i = strain.cell_coords(a)
-		bc[axis] += 1
-		if bc[axis] >= strain.cdim[axis]:
-			continue
-		var b: int = strain.cell_index(bc)
-		var a_in: bool = cells.has(a)
-		var b_in: bool = cells.has(b)
-		if a_in == b_in:
-			continue
-		# The other side must still be standing.
-		var other: int = b if a_in else a
-		if strain.cost[other] == INF:
-			continue
-		if float(e[1]) > tuning.hinge_ratio:
-			return {}   # one hard snap anywhere on the edge: it just drops
-		worst = maxf(worst, float(e[1]))
-		pts.append(strain.bond_point(bond))
+	for ci: int in cells_list:
+		for e: Array in edges.get(ci, []):
+			if float(e[1]) > tuning.hinge_ratio:
+				return {}   # one hard snap anywhere on the edge: it just drops
+			worst = maxf(worst, float(e[1]))
+			pts.append(strain.bond_point(int(e[0])))
 	if pts.is_empty():
 		return {}
 	var mid := Vector3.ZERO
@@ -458,38 +879,13 @@ func _find_hinge(part: PackedInt32Array, snapped: Array) -> Dictionary:
 				axis_v = (q - p)
 	if far < grid.voxel_size * strain.cs * 1.5:
 		# One spot: swing across the drop, away from where it hangs.
-		var com := Vector3.ZERO
-		for i: int in part:
-			com += grid.voxel_center(grid.coords(i))
-		com /= part.size()
 		var out := com - mid
 		out.y = 0.0
 		axis_v = Vector3.UP.cross(out) if out.length() > 0.01 else Vector3.RIGHT
 	return {"point": mid, "axis": axis_v.normalized(), "ratio": worst}
 
 
-## Removes loose islands from the grid and turns them into pieces or chips.
-func _cut_loose(loose: Array, push: Vector3, quiet: bool) -> int:
-	var made: int = 0
-	for isl: Dictionary in loose:
-		var idx: PackedInt32Array = isl.idx
-		var bytes: PackedByteArray = grid.take(idx)
-		var sub: VoxelGrid = grid.extract(idx, bytes)
-		if idx.size() < tuning.min_body_voxels or pieces.size() >= tuning.max_bodies:
-			if not quiet:
-				_chips_from_grid(sub, Transform3D(Basis(), sub.origin), push, idx.size())
-			continue
-		var p: VoxelPiece = _spawn_piece(sub, Transform3D(Basis(), sub.origin), sub.origin)
-		made += 1
-		var h: Dictionary = isl.hinge
-		if not h.is_empty():
-			p.attach_hinge(h.point, h.axis)
-		elif simulate:
-			p.linear_velocity = push * 0.6
-	return made
-
-
-func _spawn_piece(sub: VoxelGrid, xf: Transform3D, pattern_origin: Vector3) -> VoxelPiece:
+func _spawn_piece(sub: VoxelGrid, xf: Transform3D, pattern_origin: Vector3, pre: Array = []) -> VoxelPiece:
 	var p := VoxelPiece.new()
 	var id: int = _next_piece
 	_next_piece += 1
@@ -497,7 +893,7 @@ func _spawn_piece(sub: VoxelGrid, xf: Transform3D, pattern_origin: Vector3) -> V
 	var g := VoxelGrid.new(sub.size, sub.voxel_size, pattern_origin)
 	g.data = sub.data
 	g.materials = sub.materials
-	p.setup(id, g, tuning, materials, simulate)
+	p.setup(id, g, tuning, materials, simulate, pre)
 	_pieces_root.add_child(p)
 	p.global_transform = xf
 	pieces[id] = p
@@ -527,25 +923,32 @@ func _rebuild_all() -> void:
 	strain = VoxelStrain.new(grid, tuning)
 	strain.calibrate(tuning.design_margin)
 	_chunk_dims = Vector3i(ceili(grid.size.x / float(CHUNK)), ceili(grid.size.y / float(CHUNK)), ceili(grid.size.z / float(CHUNK)))
-	_remesh(Vector3i.ZERO, grid.size - Vector3i.ONE)
+	# Every chunk, meshed in parallel like a hit's changed chunks.
+	var all: Array = []
+	for cz: int in _chunk_dims.z:
+		for cy: int in _chunk_dims.y:
+			for cx: int in _chunk_dims.x:
+				all.append(Vector3i(cx, cy, cz))
+	var job := {"chunks": all, "new_pieces": [], "mesh_out": []}
+	var out: Array = []
+	out.resize(all.size())
+	job.mesh_out = out
+	if threaded:
+		var gid: int = WorkerThreadPool.add_group_task(_mesh_item.bind(job), all.size(), -1, true, "voxel build")
+		WorkerThreadPool.wait_for_group_task_completion(gid)
+	else:
+		for i: int in all.size():
+			_mesh_item(i, job)
+	for k: int in all.size():
+		_set_chunk(all[k], out[k][0], out[k][1])
+	_apply_shapes(-1)
 
 
-func _remesh(lo: Vector3i, hi: Vector3i) -> void:
-	var clo := (lo.clamp(Vector3i.ZERO, grid.size - Vector3i.ONE)) / CHUNK
-	var chi := (hi.clamp(Vector3i.ZERO, grid.size - Vector3i.ONE)) / CHUNK
-	for cz: int in range(clo.z, chi.z + 1):
-		for cy: int in range(clo.y, chi.y + 1):
-			for cx: int in range(clo.x, chi.x + 1):
-				_mesh_chunk(Vector3i(cx, cy, cz))
-
-
-func _mesh_chunk(c: Vector3i) -> void:
-	var v0: Vector3i = c * CHUNK
-	var n: Vector3i = (v0 + Vector3i.ONE * CHUNK).min(grid.size) - v0
-	var pad: PackedByteArray = VoxelGreedyMesher.padded(grid, v0, n)
-	var surfaces: Dictionary = VoxelGreedyMesher.mesh(pad, n, grid.voxel_size, grid.origin + Vector3(v0) * grid.voxel_size)
+func _set_chunk(c: Vector3i, mesh: ArrayMesh, faces: PackedVector3Array) -> void:
 	var e: Dictionary = _chunks.get(c, {})
 	if e.is_empty():
+		if mesh == null:
+			return
 		var mi := MeshInstance3D.new()
 		mi.name = "Chunk_%d_%d_%d" % [c.x, c.y, c.z]
 		mi.set_instance_shader_parameter("tint_amount", 1.0)
@@ -557,14 +960,8 @@ func _mesh_chunk(c: Vector3i) -> void:
 		mi.add_child(body)
 		e = {"mesh": mi, "body": body, "shape": shape}
 		_chunks[c] = e
-	(e.mesh as MeshInstance3D).mesh = VoxelGreedyMesher.to_array_mesh(surfaces, grid, materials) if not surfaces.is_empty() else null
-	var faces: PackedVector3Array = VoxelGreedyMesher.to_faces(surfaces)
-	if faces.is_empty():
-		(e.shape as CollisionShape3D).shape = null
-	else:
-		var sh := ConcavePolygonShape3D.new()
-		sh.set_faces(faces)
-		(e.shape as CollisionShape3D).shape = sh
+	(e.mesh as MeshInstance3D).mesh = mesh
+	_pending_shapes[c] = faces
 
 
 # ------------------------------------------------------------------ effects

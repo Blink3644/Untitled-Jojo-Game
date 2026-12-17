@@ -55,6 +55,13 @@ func _initialize() -> void:
 	_seconds = float(_args.get("seconds", "12"))
 	DirAccess.make_dir_recursive_absolute(_out.path_join("frames"))
 	_tuning = load("res://data/destruction/voxel_destruction.tres") if ResourceLoader.exists("res://data/destruction/voxel_destruction.tres") else VoxelDestructionTuning.new()
+	_tuning = _tuning.duplicate()
+	if _args.has("cell"):
+		_tuning.cell_size = float(_args.cell)
+	if _args.has("margin"):
+		_tuning.design_margin = float(_args.margin)
+	if _args.has("rounds"):
+		_tuning.max_strain_rounds = int(_args.rounds)
 	var hall_script: GDScript = load("res://scripts/map/mansion_hall.gd")
 	_map = hall_script.new()
 	var region: AABB = hall_script.get_script_constant_map()["EAST_GALLERY"]
@@ -130,7 +137,6 @@ func _build_schedule(kind: String) -> void:
 ## The most loaded links right now: where the structure would give next.
 func _strain_top(n: int) -> Array:
 	var s: VoxelStrain = _host.strain
-	s._trace()
 	var all: Array = []
 	for b: int in s.ccount * 3:
 		if s.ratio[b] > 0.05:
@@ -196,6 +202,8 @@ func _process(delta: float) -> bool:
 	_frame += 1
 	if _frame > 2:
 		_frame_ms.append(delta * 1000.0)
+		if delta > 0.03:
+			print("[lab] slow frame t=%.2f %.1f ms pieces %d" % [_t, delta * 1000.0, _host.pieces.size()])
 	while not _schedule.is_empty() and float(_schedule[0][0]) <= _t:
 		var h: Array = _schedule.pop_front()
 		var r: float = _host.radius_for_damage(h[2])
@@ -227,6 +235,8 @@ func _save_frame() -> void:
 func _finish() -> void:
 	while not _queue.is_empty():
 		_client.apply_command(_queue.pop_front()[1], true)
+	_host.flush()
+	_client.flush()
 	var sorted := _frame_ms.duplicate()
 	sorted.sort()
 	var n: int = sorted.size()
@@ -235,21 +245,26 @@ func _finish() -> void:
 		sum += v
 	var worst: Dictionary = {}
 	var carve_ms := PackedFloat32Array()
+	var commit_ms := PackedFloat32Array()
 	for c: Dictionary in _cmds:
 		if c.get("cmd") == "carve" and c.has("ms"):
 			carve_ms.append(c.ms)
+			commit_ms.append(float(c.get("commit_ms", 0.0)))
 			if c.ms > float(worst.get("ms", 0.0)):
 				worst = c
 	carve_ms.sort()
+	commit_ms.sort()
 	var report := {
 		"frames": n,
 		"frame_ms_avg": snappedf(sum / maxf(n, 1), 0.01),
 		"frame_ms_p95": snappedf(sorted[int(n * 0.95)] if n > 0 else 0.0, 0.01),
 		"frame_ms_max": snappedf(sorted[n - 1] if n > 0 else 0.0, 0.01),
 		"commands": _cmds.size(),
-		"carve_ms_median": snappedf(carve_ms[carve_ms.size() / 2] if carve_ms.size() > 0 else 0.0, 0.01),
-		"carve_ms_max": snappedf(carve_ms[carve_ms.size() - 1] if carve_ms.size() > 0 else 0.0, 0.01),
+		"hit_latency_ms_median": snappedf(carve_ms[carve_ms.size() / 2] if carve_ms.size() > 0 else 0.0, 0.01),
+		"hit_latency_ms_max": snappedf(carve_ms[carve_ms.size() - 1] if carve_ms.size() > 0 else 0.0, 0.01),
 		"slowest_carve": worst,
+		"commit_ms_max": snappedf(commit_ms[commit_ms.size() - 1] if commit_ms.size() > 0 else 0.0, 0.01),
+		"threads": OS.get_processor_count(),
 		"peak_pieces": _peak_pieces,
 		"voxels_left": _host.grid.count_solid(),
 		"gallery_voxels_left": _count_above(4.0),

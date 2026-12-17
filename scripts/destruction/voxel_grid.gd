@@ -199,6 +199,31 @@ func extract(indices: PackedInt32Array, bytes: PackedByteArray) -> VoxelGrid:
 	return g
 
 
+## Moves every solid voxel inside the given boxes ([lo, hi) voxel ranges) into a new
+## grid spanning [lo, hi] (inclusive voxel bounds of all boxes), and clears them here.
+## Same world origin rules as extract(). Writes the member array in place (no copy).
+func take_boxes(boxes: Array, lo: Vector3i, hi: Vector3i) -> VoxelGrid:
+	var g := VoxelGrid.new(hi - lo + Vector3i.ONE, voxel_size, origin + Vector3(lo) * voxel_size)
+	g.materials = materials.duplicate()
+	var sx: int = size.x
+	var sxy: int = sx * size.y
+	var gx: int = g.size.x
+	var gxy: int = gx * g.size.y
+	for box: Array in boxes:
+		var b0: Vector3i = box[0]
+		var b1: Vector3i = box[1]
+		for z: int in range(b0.z, b1.z):
+			for y: int in range(b0.y, b1.y):
+				var row: int = y * sx + z * sxy
+				var grow: int = (y - lo.y) * gx + (z - lo.z) * gxy - lo.x
+				for x: int in range(b0.x, b1.x):
+					var b: int = data[row + x]
+					if b != 0:
+						g.data[grow + x] = b
+						data[row + x] = 0
+	return g
+
+
 func count_solid() -> int:
 	var n: int = 0
 	for b: int in data:
