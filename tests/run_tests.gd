@@ -783,6 +783,26 @@ func _test_barrage_finisher() -> void:
 	_run(d, guard, 30)
 	var res: Dictionary = FighterSim.apply_hit(d, fin, true, Combat)
 	_check(res["result"] == FighterSim.HitResult.BLOCKED and d.action == FighterState.Action.BLOCKSTUN, "a guard blocks the finisher")
+	# Unblocked it knocks down: hits pass over the fallen, no grab, then back up.
+	d = FighterState.new()
+	res = FighterSim.apply_hit(d, fin, true, Combat)
+	_check(fin.knockdown and res["result"] == FighterSim.HitResult.HIT and d.action == FighterState.Action.KNOCKDOWN, "an unblocked finisher knocks down")
+	_check(FighterSim.apply_hit(d, Combat.jabs[0], true, Combat)["result"] == FighterSim.HitResult.IGNORED, "hits pass over a knocked-down fighter")
+	_check(not FighterSim.can_be_grabbed(d, Combat), "a knocked-down fighter can't be grabbed")
+	var press := _buttons()
+	press.light = true
+	_run(d, press, Combat.knockdown_frames - 2)
+	_check(d.action == FighterState.Action.KNOCKDOWN, "and can't act while down")
+	_run(d, _buttons(), 3)
+	_check(d.action == FighterState.Action.NONE, "then gets back up")
+	_check(Combat.knockdown_rise_frames < Combat.knockdown_frames, "getting up fits in the knockdown")
+	var kd: FighterState = FighterState.unpack(FighterState.new().pack())
+	kd.action = FighterState.Action.KNOCKDOWN
+	_check(FighterState.unpack(kd.pack()) != null, "a knockdown survives packing for the network")
+	# The knockout blow still knocks out.
+	d = FighterState.new()
+	d.hp = 1
+	_check(FighterSim.apply_hit(d, fin, true, Combat)["result"] == FighterSim.HitResult.KO and d.action == FighterState.Action.KO, "a finisher that empties health is a knockout")
 	# Packed state carries the new action.
 	s = FighterState.new()
 	_run(s, hold, 20)

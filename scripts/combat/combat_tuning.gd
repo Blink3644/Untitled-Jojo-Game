@@ -20,6 +20,11 @@ extends Resource
 ## The last, harder punch that ends a barrage released (or held to its maximum length).
 ## A barrage that runs out of stamina, or is cut short by a dash or a hit, has none.
 @export var barrage_finisher: MoveData
+## Knocked down (a move with knockdown): frames on the ground, getting up included. Hits
+## pass over a fighter who is down, and it can't be grabbed.
+@export var knockdown_frames: int = 60
+## The last frames of the knockdown, spent getting back up (drawing only).
+@export var knockdown_rise_frames: int = 20
 
 ## Attack and dash presses are remembered this long (seconds), so a press during the
 ## previous move's recovery comes out the moment it can. Longer flows better.

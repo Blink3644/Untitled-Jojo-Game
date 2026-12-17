@@ -99,7 +99,7 @@ static func step(s: FighterState, b: FighterSim.Buttons, t: CombatTuning) -> Ste
 			s.frame += 1
 			_body(s, b, t, r)
 			return r
-		A.HITSTUN, A.BLOCKSTUN, A.GUARD_BROKEN, A.STAGGERED:
+		A.HITSTUN, A.BLOCKSTUN, A.GUARD_BROKEN, A.STAGGERED, A.KNOCKDOWN:
 			s.frame += 1
 			if s.frame < s.stun:
 				if s.action == A.BLOCKSTUN and s.rush_answer > 0 and b.barrage and s.barrage_cd == 0 and s.stamina > 0 and t.barrage != null:
@@ -260,7 +260,7 @@ static func step(s: FighterState, b: FighterSim.Buttons, t: CombatTuning) -> Ste
 ## can call it on the ticks that don't advance the fight).
 static func _body(s: FighterState, b: FighterSim.Buttons, t: CombatTuning, r: StepResult) -> void:
 	match s.action:
-		A.KO, A.HITSTUN, A.BLOCKSTUN, A.GUARD_BROKEN, A.STAGGERED, A.CLASH, A.THROWING, A.GRABBED:
+		A.KO, A.HITSTUN, A.BLOCKSTUN, A.GUARD_BROKEN, A.STAGGERED, A.CLASH, A.THROWING, A.GRABBED, A.KNOCKDOWN:
 			_freeze(r)
 		A.NONE:
 			r.can_sprint = s.stamina > 0
@@ -359,7 +359,7 @@ enum HitResult { IGNORED, HIT, BLOCKED, GUARD_BROKEN, KO, DODGED, PERFECT_BLOCK,
 ## it ends the attacker's move (apply_dodged), and on PERFECT_BLOCK
 ## and PERFECT_DODGE, starts slow time for everyone (start_slow).
 static func apply_hit(target: FighterState, m: MoveData, from_front: bool, t: CombatTuning) -> Dictionary:
-	if target.action == A.KO:
+	if target.action == A.KO or target.action == A.KNOCKDOWN:
 		return {"result": HitResult.IGNORED, "damage": 0, "blocked": false}
 	if is_invulnerable(target, t):
 		var perfect: bool = target.frame < t.perfect_dash_frames
@@ -389,6 +389,9 @@ static func apply_hit(target: FighterState, m: MoveData, from_front: bool, t: Co
 			damage = roundi(m.damage * m.chip)
 			_set_action(target, A.BLOCKSTUN, true)
 			target.stun = m.blockstun
+	elif m.knockdown:
+		_set_action(target, A.KNOCKDOWN, true)
+		target.stun = t.knockdown_frames
 	else:
 		_set_action(target, A.HITSTUN, true)
 		target.stun = m.hitstun
@@ -516,7 +519,7 @@ static func can_be_grabbed(s: FighterState, t: CombatTuning) -> bool:
 			return true
 		A.DASH:
 			return not is_invulnerable(s, t)
-		A.KO, A.HITSTUN, A.BLOCKSTUN, A.GUARD_BROKEN, A.STAGGERED, A.CLASH, A.THROWING, A.GRABBED, A.BARRAGE, A.DASH_BARRAGE:
+		A.KO, A.HITSTUN, A.BLOCKSTUN, A.GUARD_BROKEN, A.STAGGERED, A.CLASH, A.THROWING, A.GRABBED, A.BARRAGE, A.DASH_BARRAGE, A.KNOCKDOWN:
 			return false
 	var m: MoveData = move_of(s, t)
 	return m != null and s.frame >= m.startup + m.active

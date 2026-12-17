@@ -8,8 +8,8 @@ extends RefCounted
 
 enum Action { NONE, JAB, HEAVY, BARRAGE, DASH, GUARD, HITSTUN, BLOCKSTUN, GUARD_BROKEN, KO, BREATHE, HAMON_STRIKE, HAMON_SPECIAL,
 	STAGGERED, DASH_JAB, DASH_HEAVY, DASH_BARRAGE, CLASH, GRAB, THROWING, GRABBED,
-	BARRAGE_FINISHER }
-const LAST_ACTION: Action = Action.BARRAGE_FINISHER
+	BARRAGE_FINISHER, KNOCKDOWN }
+const LAST_ACTION: Action = Action.KNOCKDOWN
 
 ## Fields in network order. Host and client must match: NetFingerprint checks that on join.
 const PACKED_SIZE: int = 24
@@ -29,7 +29,7 @@ var stamina: int = 1000
 var stamina_delay: int = 0
 ## Frames until another barrage is allowed.
 var barrage_cd: int = 0
-## Length of the current stun (HITSTUN, BLOCKSTUN, GUARD_BROKEN), in frames.
+## Length of the current stun (HITSTUN, BLOCKSTUN, GUARD_BROKEN, KNOCKDOWN), in frames.
 var stun: int = 0
 ## Counts up every time an action starts, so effects and animations can tell a new jab
 ## from the same jab seen twice.
@@ -162,7 +162,7 @@ func same_as(other: FighterState) -> bool:
 
 func is_stunned() -> bool:
 	return action == Action.HITSTUN or action == Action.BLOCKSTUN or action == Action.GUARD_BROKEN \
-		or action == Action.STAGGERED or action == Action.GRABBED
+		or action == Action.STAGGERED or action == Action.GRABBED or action == Action.KNOCKDOWN
 
 
 func is_attacking() -> bool:

@@ -859,13 +859,20 @@ func _animate(delta: float) -> void:
 	_animator.set_stunned(s.action == A.KO or s.action == A.GUARD_BROKEN or s.is_stunned())
 	# The animator gets the real direction of travel (strafe, backpedal) and plants the
 	# feet itself, except lying knocked out (the body is turned on its back).
-	_animator.plant_feet = s.action != A.KO
-	_animator.set_world_velocity(Vector3.ZERO if s.action == A.KO else _draw_vel)
+	var down: bool = s.action == A.KO or _lying_down(s)
+	_animator.plant_feet = not down
+	_animator.set_world_velocity(Vector3.ZERO if down else _draw_vel)
 	_animator.set_airborne(_draw_air, _draw_vy)
 	_update_look(s)
-	# A knockout lays the body down on its back.
-	var lie: float = PI * 0.5 if s.action == A.KO else 0.0
+	# A knockout or a knockdown lays the body down on its back; a knockdown stands back up
+	# over its last knockdown_rise_frames.
+	var lie: float = PI * 0.5 if down else 0.0
 	_visual.rotation.x = lerpf(_visual.rotation.x, lie, 1.0 - exp(-8.0 * delta))
+
+
+## Knocked down and not yet getting up.
+func _lying_down(s: FighterState) -> bool:
+	return s.action == A.KNOCKDOWN and s.frame < s.stun - combat.knockdown_rise_frames
 
 
 ## Caught in a grab, the drawn body hangs from the thrower's grabbing hand: it is moved
@@ -924,8 +931,9 @@ func _update_look(s: FighterState) -> void:
 		other = _find_opponent()
 		if other != null and other.global_position.distance_to(global_position) > LOOK_RANGE:
 			other = null
-	_animator.fight_stance = other != null and s.action != A.KO
-	if other == null or s.action == A.KO:
+	var down: bool = s.action == A.KO or _lying_down(s)
+	_animator.fight_stance = other != null and not down
+	if other == null or down:
 		_animator.stop_looking()
 		return
 	var eye: Vector3 = other.global_position + Vector3(0, 1.55, 0)
@@ -946,9 +954,10 @@ func _start_animation(s: FighterState) -> void:
 			var h: MoveData = combat.heavy
 			_animator.play_move("r", true, h.startup, h.active, h.recovery)
 		A.BARRAGE_FINISHER:
-			# The barrage's last punch: a wide rear-hand swing on the finisher's timing.
+			# The barrage's last punch: a long rear-hand straight on the finisher's timing.
 			var bf: MoveData = combat.barrage_finisher
-			_animator.play_move("r", true, bf.startup, bf.active, bf.recovery)
+			if not _anim_call(&"play_move_kind", ["r", &"dash_jab", bf.startup, bf.active, bf.recovery]):
+				_animator.play_move("r", true, bf.startup, bf.active, bf.recovery)
 		A.HAMON_STRIKE, A.HAMON_SPECIAL:
 			var hm: MoveData = FighterSim.move_of(s, combat)
 			var hand: String = "r" if s.action == A.HAMON_SPECIAL else "l"
@@ -1032,7 +1041,8 @@ func show_landed(hitstop: float) -> void:
 ## host. Damage, the target's recoil and blocks still wait for the host's ruling.
 func _predict_impact(m: MoveData) -> void:
 	var target: Player = lock_target if lock_target != null and is_instance_valid(lock_target) else _find_opponent()
-	if target == null or target.display_fight.action == A.KO or FighterSim.is_invulnerable(target.display_fight, combat):
+	if target == null or target.display_fight.action == A.KO or target.display_fight.action == A.KNOCKDOWN \
+			or FighterSim.is_invulnerable(target.display_fight, combat):
 		return
 	if not FighterSim.in_reach(global_position, _facing_yaw, m, target.global_position, combat):
 		return
@@ -1137,7 +1147,7 @@ func _apply_hold(delta: float) -> void:
 ## Knocked out: the body is thrown up and lands with a small bounce (drawn only; the
 ## simulation's knockback still carries it back). Returns the height for this frame.
 func _ko_hop(delta: float) -> float:
-	var knocked: bool = display_fight.action == A.KO
+	var knocked: bool = display_fight.action == A.KO or display_fight.action == A.KNOCKDOWN
 	if knocked and not _ko_seen:
 		_ko_t = 0.0
 	_ko_seen = knocked

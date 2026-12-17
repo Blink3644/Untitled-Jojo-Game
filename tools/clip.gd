@@ -64,6 +64,8 @@ var caption_left: int = 0
 var keys: Array = []
 var phases: Array = []
 var pending_keys: Array = []   # [render frame, label]
+## Fight frames the defender stays knocked down (a move with knockdown landed), or -1.
+var b_down: int = -1
 
 
 func _initialize() -> void:
@@ -324,8 +326,10 @@ func _animate_start(k: String, m: MoveData) -> void:
 		var side: String = "l" if combo % 2 == 0 else "r"
 		a_anim.play_move(side, combo >= 2, m.startup, m.active, m.recovery)
 		combo += 1
-	elif k == "heavy" or _is_finisher(k):
+	elif k == "heavy":
 		a_anim.play_move("r", true, m.startup, m.active, m.recovery)
+	elif _is_finisher(k):
+		a_anim.play_move_kind("r", &"dash_jab", m.startup, m.active, m.recovery)
 	elif k == "hamon_strike" or k == "hamon_special":
 		a_anim.play_move("r" if k == "hamon_special" else "l", true, m.startup, m.active, m.recovery)
 	elif k == "dash_jab" or k == "knee" or k == "dash_heavy":
@@ -423,6 +427,10 @@ func _land(m: MoveData, zone: StringName, label: String) -> void:
 			label = "GUARD BREAK" if label == "" else label
 		b_anim.hit_by(true, heavy, zone)
 		b_vel = m.knockback
+		if m.knockdown:
+			b_down = combat.knockdown_frames
+			label = "KNOCKDOWN" if label == "" else label
+			pending_keys.append([frame + int(m.hitstop * 60.0) + combat.knockdown_frames - combat.knockdown_rise_frames, "gets up"])
 		_fx(point, HitFx.Kind.HEAVY if heavy else HitFx.Kind.LIGHT)
 		_caption(label if label != "" else ("HIT  (hitstop %.2f s)" % m.hitstop), 30)
 	_freeze(m.hitstop)
@@ -526,6 +534,9 @@ func _process(delta: float) -> bool:
 	for i: int in ticks:
 		_tick()
 	_track_velocity(delta)
+	# Knocked down: on its back like Player._animate draws it, up again over the rise frames.
+	var lie: float = PI * 0.5 if b_down > combat.knockdown_rise_frames else 0.0
+	b_model.rotation.x = lerpf(b_model.rotation.x, lie, 1.0 - exp(-8.0 * delta))
 	_place_camera(0.12)
 	_labels()
 	for p: Array in pending_keys.duplicate():
@@ -589,6 +600,8 @@ func _move_fighters(dt: float) -> void:
 			a_pivot.position.x += step
 		else:
 			b_pivot.position.x += step
+	if b_down > 0:
+		b_down -= 1
 	if b_vel > 0.0:
 		b_pivot.position.x += b_vel * dt
 		b_vel = maxf(b_vel - combat.knockback_friction * dt, 0.0)
