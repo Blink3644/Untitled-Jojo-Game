@@ -80,6 +80,10 @@ var _hole_backup: Dictionary = {}
 ## Colour of the wound's rim, and how many voxels wide it is.
 const HOLE_RIM_COLOR: Color = Color(0.62, 0.04, 0.05)
 const HOLE_RIM: float = 1.6
+## Extra wound colours (gore): old blood, fresh blood, raw flesh.
+const GORE_COLORS: Array[Color] = [Color(0.3, 0.01, 0.02), Color(0.82, 0.07, 0.06), Color(0.8, 0.38, 0.34)]
+## How far (voxels) blood is spattered on the clothes past the rim.
+const GORE_SPATTER: float = 3.5
 
 
 ## Punches a hole front to back through the body, `height` (fraction of the model's
@@ -99,7 +103,7 @@ func punch_hole(height: float, radius: float) -> void:
 		var model: Dictionary = VoxLoader.read_vox(path)
 		if model.is_empty():
 			continue
-		var carved: Dictionary = carve_hole(model, src["line"], r, HOLE_RIM, HOLE_RIM_COLOR)
+		var carved: Dictionary = carve_hole(model, src["line"], r, HOLE_RIM, HOLE_RIM_COLOR, true)
 		_hole_backup[m] = m.mesh
 		m.mesh = VoxLoader.build_mesh(carved, size)
 
@@ -115,6 +119,16 @@ func hole_world_position(height: float) -> Vector3:
 	if not is_instance_valid(m) or not m.is_inside_tree():
 		return Vector3.INF
 	return m.global_transform * (src["local"] as Vector3)
+
+
+## The mesh that carries the hole (the chest part, or the whole model) and the hole's
+## middle in its own space: [mesh, local], or [] without a voxel body. For effects
+## that follow the wound as the body moves.
+func hole_anchor(height: float) -> Array:
+	var src: Dictionary = _hole_source(height)
+	if src.is_empty() or not is_instance_valid(src["targets"][0]):
+		return []
+	return [src["targets"][0], src["local"]]
 
 
 ## The meshes a hole goes through (chest and hips of a split model, or the whole model),
@@ -223,30 +237,65 @@ static func _top_of(model: Dictionary) -> int:
 
 ## A copy of a VoxLoader model with a front-to-back (MagicaVoxel x) hole through it:
 ## voxels within `r` voxels of `line` (y, z) are dropped, those within `r + rim` turn to
-## `rim_color` (written into a palette slot no voxel uses).
-static func carve_hole(model: Dictionary, line: Vector2, r: float, rim: float, rim_color: Color) -> Dictionary:
+## `rim_color` (written into a palette slot no voxel uses). With `gore` the edge is
+## ragged (the radius wobbles round the hole), the wall mixes dark blood, fresh blood
+## and raw flesh, and blood is spattered on the clothes for a few voxels round it.
+## The pattern comes from a hash of each voxel, so every peer carves the same wound.
+static func carve_hole(model: Dictionary, line: Vector2, r: float, rim: float, rim_color: Color, gore: bool = false) -> Dictionary:
 	var voxels: PackedByteArray = model["voxels"]
 	var palette: PackedColorArray = (model["palette"] as PackedColorArray).duplicate()
 	var used: Dictionary = {}
 	for i: int in voxels.size() / 4:
 		used[voxels[i * 4 + 3]] = true
-	var rim_index: int = 0
+	var colors: Array[Color] = [rim_color]
+	if gore:
+		colors.append_array(GORE_COLORS)
+	var slots: Array[int] = []
 	for c: int in range(255, 0, -1):
-		if not used.has(c):
-			rim_index = c
+		if slots.size() == colors.size():
 			break
-	if rim_index > 0:
-		palette[rim_index - 1] = rim_color
+		if not used.has(c):
+			slots.append(c)
+	for k: int in slots.size():
+		palette[slots[k] - 1] = colors[k]
 	var out := PackedByteArray()
 	for i: int in voxels.size() / 4:
-		var d: float = Vector2(voxels[i * 4 + 1] + 0.5, voxels[i * 4 + 2] + 0.5).distance_to(line)
-		if d < r:
+		var x: int = voxels[i * 4]
+		var y: int = voxels[i * 4 + 1]
+		var z: int = voxels[i * 4 + 2]
+		var off := Vector2(y + 0.5, z + 0.5) - line
+		var d: float = off.length()
+		var edge: float = r
+		if gore:
+			# Ragged edge: the radius wobbles with the angle round the hole, a little per voxel.
+			var a: float = atan2(off.y, off.x)
+			edge = r * (1.0 + 0.16 * sin(a * 5.0 + 1.3) + 0.1 * sin(a * 9.0 + 0.4)) + (_hash01(x, y, z) - 0.5) * 0.9
+		if d < edge:
 			continue
 		var at: int = out.size()
 		out.append_array(voxels.slice(i * 4, i * 4 + 4))
-		if d < r + rim and rim_index > 0:
-			out[at + 3] = rim_index
+		if slots.is_empty():
+			continue
+		if not gore:
+			if d < r + rim:
+				out[at + 3] = slots[0]
+			continue
+		var h: float = _hash01(x * 7 + 3, y * 13 + 5, z * 17 + 11)
+		if d < edge + rim:
+			# The wall of the wound: mostly blood, raw flesh showing through.
+			var pick: int = 0 if h < 0.4 else (1 if h < 0.65 else (2 if h < 0.85 else 3))
+			out[at + 3] = slots[mini(pick, slots.size() - 1)]
+		elif d < edge + rim + GORE_SPATTER and h < 0.55 * (1.0 - (d - edge - rim) / GORE_SPATTER):
+			# Spatter on the clothes, thinning out away from the hole.
+			out[at + 3] = slots[mini(0 if h < 0.3 else 1, slots.size() - 1)]
 	return {"size": model["size"], "voxels": out, "palette": palette}
+
+
+## A steady 0..1 value per voxel (a cheap integer hash), the same on every machine.
+static func _hash01(x: int, y: int, z: int) -> float:
+	var h: int = (x * 73856093) ^ (y * 19349663) ^ (z * 83492791)
+	h = (h ^ (h >> 13)) * 1274126177
+	return float((h ^ (h >> 16)) & 0xFFFF) / 65535.0
 
 
 ## The node of an animation part ("torso", "head", "arm_l" ...), or null.

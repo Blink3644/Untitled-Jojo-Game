@@ -345,7 +345,10 @@ extends Resource
 @export var impaled_track: Array = []
 ## Impaled, the attacker's wrist sits this far past the middle of the hole (metres), so
 ## the forearm fills the hole and the fist is out of the back.
-@export var impale_fist_out: float = 0.38
+@export var impale_fist_out: float = 0.2
+## Donut: how far (degrees) the impaled body may tilt to lie along a raised or lowered
+## punching arm. It always turns fully round the vertical to face along the arm.
+@export var impale_max_tilt: float = 12.0
 ## Body height (metres) the Donut hole's height fraction is taken of.
 @export var impale_body_height: float = 1.9
 

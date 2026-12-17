@@ -923,6 +923,7 @@ func _pin_to_thrower(delta: float) -> void:
 				thrower = p
 	_pin_w = move_toward(_pin_w, 1.0 if thrower != null else 0.0, delta * (_animator.tuning.pin_in_rate if thrower != null else _animator.tuning.pin_out_rate))
 	if thrower != null and impaled:
+		_align_to_arm(thrower)
 		_pin_offset = _impale_offset(thrower)
 	elif thrower != null:
 		var hand: Node3D = thrower._animator.rig.get("hand_l", null) as Node3D
@@ -938,6 +939,101 @@ func _pin_to_thrower(delta: float) -> void:
 	if _pin_w <= 0.0:
 		_pin_offset = Vector3.ZERO
 	_visual.position += _pin_offset * _pin_w
+	if Lobby.film_donut and thrower != null and impaled:
+		_report_impale(thrower)
+
+
+## Impaled on Donut: turns the drawn body so the hole runs along the attacker's punching
+## forearm, so the fist comes out of the middle of the back instead of off to one side
+## or up by the shoulder. Turned fully round the vertical, tilted back or forward only
+## up to impale_max_tilt (more would lay the body down). Eased in and out with the pin.
+func _align_to_arm(attacker: Player) -> void:
+	var hand: Node3D = attacker._animator.rig.get("hand_r", null) as Node3D
+	var forearm: Node3D = attacker._animator.rig.get("forearm_r", null) as Node3D
+	var anchor: Array = _model.hole_anchor(combat.donut_hole_height)
+	if hand == null or forearm == null or not is_instance_valid(hand) or not is_instance_valid(forearm) or anchor.is_empty():
+		return
+	var along: Vector3 = (hand.global_position - forearm.global_position).normalized()
+	# The hole's front-to-back line on the posed chest, and the turn that lays it on the arm.
+	var hole_back: Vector3 = ((anchor[0] as Node3D).global_basis.z).normalized()
+	if along.length_squared() < 0.5 or hole_back.length_squared() < 0.5:
+		return
+	var turn := Quaternion(hole_back, along)
+	var goal: Basis = Basis(turn) * _visual.global_basis.orthonormalized()
+	var parent_basis: Basis = (_visual.get_parent() as Node3D).global_basis.orthonormalized()
+	var euler: Vector3 = (parent_basis.inverse() * goal).get_euler()
+	var tilt: float = deg_to_rad(_animator.tuning.impale_max_tilt)
+	_visual.rotation.y = lerp_angle(_visual.rotation.y, euler.y, _pin_w)
+	_visual.rotation.x = lerpf(_visual.rotation.x, clampf(euler.x, -tilt, tilt), _pin_w)
+
+
+## Dev (--film-donut): how far the fist is from the hole's line (cm, should be ~0), the
+## angle between arm and hole, and the two heads' and chests' gaps, every 4 frames.
+func _report_impale(attacker: Player) -> void:
+	if Engine.get_process_frames() % 4 != 0:
+		return
+	var hand: Node3D = attacker._animator.rig.get("hand_r", null) as Node3D
+	var forearm: Node3D = attacker._animator.rig.get("forearm_r", null) as Node3D
+	var anchor: Array = _model.hole_anchor(combat.donut_hole_height)
+	if hand == null or forearm == null or anchor.is_empty():
+		return
+	var _hole: Vector3 = (anchor[0] as Node3D).global_transform * (anchor[1] as Vector3)
+	var axis: Vector3 = (anchor[0] as Node3D).global_basis.z.normalized()
+	var off: Vector3 = hand.global_position - _hole
+	var miss: float = (off - axis * off.dot(axis)).length()
+	var along: Vector3 = (hand.global_position - forearm.global_position).normalized()
+	var gap := func(part: String) -> float:
+		var a: Node3D = attacker._animator.rig.get(part, null) as Node3D
+		var b: Node3D = _animator.rig.get(part, null) as Node3D
+		if a == null or b == null:
+			return -1.0
+		var ma := a.get_node_or_null(^"Mesh") as MeshInstance3D
+		var mb := b.get_node_or_null(^"Mesh") as MeshInstance3D
+		if ma == null or mb == null or ma.mesh == null or mb.mesh == null:
+			return a.global_position.distance_to(b.global_position)
+		return (ma.global_transform * ma.mesh.get_aabb().get_center()).distance_to(mb.global_transform * mb.mesh.get_aabb().get_center())
+	var touch: Dictionary = _overlap_with(attacker)
+	print("[donut-check] f=%d fist off hole line %.1f cm, out the back %.1f cm, arm vs hole %.0f deg, heads %.2f m, chests %.2f m, body turn %.0f/%.0f/%.0f deg, overlap %s" % [
+		Engine.get_process_frames(), miss * 100.0, off.dot(axis) * 100.0, rad_to_deg(along.angle_to(axis)), gap.call("head"), gap.call("torso"), rad_to_deg(_visual.rotation.x), rad_to_deg(angle_difference(_facing_yaw, _visual.rotation.y)), rad_to_deg(_visual.rotation.z), touch])
+
+
+## Dev: surface points of the attacker (not its punching arm) that sit within 3 cm of
+## this body's surface, counted per pair of parts. A rough clipping measure.
+func _overlap_with(attacker: Player) -> Dictionary:
+	var cell: float = 0.03
+	var grid: Dictionary = {}
+	for m: MeshInstance3D in _part_meshes(self):
+		var xf: Transform3D = m.global_transform
+		var faces: PackedVector3Array = m.mesh.get_faces()
+		for i: int in range(0, faces.size(), 3):
+			var p: Vector3 = xf * faces[i]
+			grid[Vector3i((p / cell).floor())] = String(m.get_parent().name)
+	var out: Dictionary = {}
+	for m: MeshInstance3D in _part_meshes(attacker):
+		var part: String = String(m.get_parent().name)
+		if part in ["ArmR", "ForearmR", "HandR"]:
+			continue
+		var xf: Transform3D = m.global_transform
+		var faces: PackedVector3Array = m.mesh.get_faces()
+		for i: int in range(0, faces.size(), 3):
+			var k := Vector3i(((xf * faces[i]) / cell).floor())
+			if grid.has(k):
+				var key: String = "%s>%s" % [part, grid[k]]
+				out[key] = int(out.get(key, 0)) + 1
+	return out
+
+
+static func _part_meshes(p: Player) -> Array[MeshInstance3D]:
+	var list: Array[MeshInstance3D] = []
+	for n: Node in p._model.find_children("Mesh", "MeshInstance3D", true, false):
+		var m := n as MeshInstance3D
+		if m.mesh != null and m.is_visible_in_tree():
+			list.append(m)
+	return list
+
+
+## The blood dripping from a Donut hole (until the round ends).
+var _drip: CPUParticles3D = null
 
 
 ## Impaled on Donut: the drawn body is moved so the hole's height sits on the attacker's
@@ -967,20 +1063,47 @@ func donut_hole_height_m() -> float:
 	return combat.donut_hole_height * _animator.tuning.impale_body_height
 
 
-## Every peer: Donut went through this player. Carves the hole (it stays for the round)
-## and sprays out of the back.
+## Every peer: Donut went through this player. Carves the hole (it stays for the round),
+## throws blood out of the back (and a little out of the front), and leaves the wound
+## dripping until the next round.
 func show_donut_hole() -> void:
 	_model.punch_hole(combat.donut_hole_height, combat.donut_hole_radius)
 	print("[fx] Donut hole in %s: %s" % [display_name, "carved" if _model.has_hole() else "no model to carve"])
-	var back: Vector3 = Basis(Vector3.UP, _visual.global_rotation.y) * Vector3.BACK
-	var at: Vector3 = _visual.global_position + Vector3.UP * donut_hole_height_m() + back * 0.18
+	var back: Vector3 = _visual.global_transform.basis.z.normalized()
+	var at: Vector3 = _hole_world()
+	var fx: HitFxTuning = HitFx.tuning()
 	if _arena() != null:
-		HitFx.impact(_arena(), at, HitFx.Kind.HEAVY, back)
+		HitFx.blood(_arena(), at + back * 0.2, back, fx.blood_drops)
+		HitFx.blood(_arena(), at - back * 0.15, -back + Vector3.DOWN * 0.5, fx.blood_drops / 4)
+	if _drip != null and is_instance_valid(_drip):
+		return
+	var anchor: Array = _model.hole_anchor(combat.donut_hole_height)
+	if not anchor.is_empty():
+		_drip = HitFx.drip(anchor[0], anchor[1])
+
+
+## Every peer: the Donut fist was torn back out. Blood follows it out of the front.
+func show_donut_rip() -> void:
+	if _arena() == null:
+		return
+	var front: Vector3 = -_visual.global_transform.basis.z.normalized()
+	HitFx.blood(_arena(), _hole_world() + front * 0.15, front + Vector3.UP * 0.2, HitFx.tuning().blood_drops_rip)
+
+
+## Where the hole is in the world now (the posed body), or a guess from the feet.
+func _hole_world() -> Vector3:
+	var at: Vector3 = _model.hole_world_position(combat.donut_hole_height)
+	if at == Vector3.INF:
+		at = _visual.global_position + Vector3.UP * donut_hole_height_m()
+	return at
 
 
 ## Every peer, when a new round starts: the body is whole again.
 func clear_donut_hole() -> void:
 	_model.clear_hole()
+	if _drip != null and is_instance_valid(_drip):
+		_drip.queue_free()
+	_drip = null
 
 
 ## Locked on, the fighters look at each other (head, and the chest a little). Our own

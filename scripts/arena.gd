@@ -409,12 +409,14 @@ func _resolve_throw(thrower: Player, m: MoveData) -> void:
 		_holds.erase(thrower.peer_id)
 		return
 	var final: bool = m == COMBAT.throw_finish or m == COMBAT.donut_rip
-	if m == COMBAT.donut_impale:
-		# The hole stays in their body for the rest of the round (every peer).
-		_donut_hole(target.peer_id)
+	if m == COMBAT.donut_impale or m == COMBAT.donut_rip:
+		# Impale: the hole stays in their body for the rest of the round. Rip: blood
+		# out of the front as the fist comes back. Every peer.
+		var rip: bool = m == COMBAT.donut_rip
+		_donut_hole(target.peer_id, rip)
 		for peer: int in ready_peers:
 			if peer != 1:
-				Lobby.send(self, peer, &"_donut_hole", [target.peer_id])
+				Lobby.send(self, peer, &"_donut_hole", [target.peer_id, rip])
 	var hp_before: int = target.fight.hp
 	var before: FighterState = target.fight.copy()
 	var outcome: Dictionary = FighterSim.apply_throw_hit(target.fight, m, final)
@@ -450,12 +452,26 @@ func _hold_verb(m: MoveData) -> String:
 	return "threw" if m == COMBAT.throw_finish else "kneed"
 
 
-## Every peer: Donut punched a hole through this player. It stays until the next round.
+## Every peer: Donut punched a hole through this player (it stays until the next round),
+## or, with `rip`, the fist was torn back out of it.
 @rpc("authority", "call_remote", "reliable")
-func _donut_hole(peer_id: int) -> void:
+func _donut_hole(peer_id: int, rip: bool = false) -> void:
 	var p: Player = get_player(peer_id)
-	if p != null:
+	if p == null:
+		return
+	if rip:
+		p.show_donut_rip()
+	else:
 		p.show_donut_hole()
+
+
+## A Donut hit (impale or rip): its blood comes from _donut_hole, so the usual punch
+## sparks and Hamon ring are left out.
+static func _is_donut_hit(attacker: Player, target: Player) -> bool:
+	const A := FighterState.Action
+	if target != null and (target.fight.action == A.IMPALED or target.display_fight.action == A.IMPALED):
+		return true
+	return attacker != null and (attacker.fight.action == A.DONUT_HOLD or attacker.display_fight.action == A.DONUT_HOLD)
 
 
 ## Host: a caught fighter broke free (its own step already put it in blockstun).
@@ -591,9 +607,11 @@ func _show_hit(args: Array) -> void:
 	# A local attacker already showed its own impact the moment it swung (Player._predict_impact).
 	if not predicted:
 		var dir: Vector3 = target.global_position - attacker.global_position if attacker != null else Vector3.ZERO
-		HitFx.impact(self, contact_point(attacker, target), kind, dir)
+		var donut: bool = _is_donut_hit(attacker, target)
+		if not donut:
+			HitFx.impact(self, contact_point(attacker, target), kind, dir)
 		if attacker != null:
-			if result != FighterSim.HitResult.BLOCKED:
+			if result != FighterSim.HitResult.BLOCKED and not donut:
 				attacker.show_hamon_impact(contact_point(attacker, target))
 			attacker.show_landed(hitstop)
 	if ko and attacker != null:

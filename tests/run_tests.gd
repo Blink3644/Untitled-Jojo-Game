@@ -1090,6 +1090,12 @@ func _test_donut() -> void:
 		if (carved["voxels"] as PackedByteArray)[i * 4 + 3] != 1:
 			rim += 1
 	_check(rim > 0 and (carved["palette"] as PackedColorArray)[254] == Color.RED, "the hole has a rim")
+	var gore: Dictionary = CharacterModel.carve_hole(model, line, 2.0, 1.0, Color.RED, true)
+	var shades: Dictionary = {}
+	for i: int in (gore["voxels"] as PackedByteArray).size() / 4:
+		shades[(gore["voxels"] as PackedByteArray)[i * 4 + 3]] = true
+	_check(shades.size() >= 4, "the gory hole mixes blood and flesh shades (%d colours)" % shades.size())
+	_check(CharacterModel.carve_hole(model, line, 2.0, 1.0, Color.RED, true)["voxels"] == gore["voxels"], "the gory hole is the same every time (every peer sees one wound)")
 
 
 func _test_changelog() -> void:

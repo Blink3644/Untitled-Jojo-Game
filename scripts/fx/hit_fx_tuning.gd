@@ -57,3 +57,15 @@ extends Resource
 @export var ko_bounce: float = 0.15
 ## The K.O. banner waits this long so you see the body land first (s).
 @export var ko_banner_delay: float = 0.7
+
+@export_group("Blood (Donut)")
+## Drops thrown on the impale and the rip, how fast (m/s) and how big (m).
+@export var blood_drops: int = 70
+@export var blood_drops_rip: int = 45
+@export var blood_speed: float = 4.5
+@export var blood_drop_size: float = 0.035
+@export var blood_life: float = 0.9
+## Wide spread (degrees) so it bursts rather than streaks.
+@export var blood_spread: float = 38.0
+## Drips from the hole for the rest of the round: drops per second.
+@export var drip_rate: float = 7.0
