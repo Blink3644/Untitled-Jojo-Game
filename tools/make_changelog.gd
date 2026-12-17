@@ -92,12 +92,13 @@ func build(version: String, test_title: String = "") -> Dictionary:
 			continue
 		if target.is_empty():
 			target = current_key
-			var commit: String = str(added_in.get("changes/" + file, ""))
-			if not commit.is_empty():
+			var best: int = tags.size()
+			for commit: String in added_in.get("changes/" + file, []):
 				if not contained_cache.has(commit):
 					contained_cache[commit] = _first_tag_containing(commit, tags)
 				var first: String = contained_cache[commit]
-				if not first.is_empty():
+				if not first.is_empty() and tags.find(first) < best:
+					best = tags.find(first)
 					target = first
 		(buckets[target] as Array).append_array(note["items"])
 
@@ -124,17 +125,22 @@ func build(version: String, test_title: String = "") -> Dictionary:
 	return {"entries": entries, "current": current, "errors": errors, "base": base}
 
 
-## path -> hash of the commit that first added it, for every file ever added under changes/.
+## path -> hashes of the commits that added it (merge commits included), for every file under changes/.
 func _note_add_commits() -> Dictionary:
 	var out: Dictionary = {}
 	var commit: String = ""
-	# Newest first, so the last hash seen for a path is the oldest add.
-	for line: String in _git(["log", "--diff-filter=A", "--format=@%H", "--name-only", "--", "changes/"]).split("\n", false):
+	# -m also diffs merge commits against each parent: a note written inside a merge commit
+	# ("merge main; add notes") is otherwise invisible, and lands in whatever build is made next.
+	# Every candidate is kept; build() takes the one in the earliest release.
+	for line: String in _git(["log", "-m", "--diff-filter=A", "--format=@%H", "--name-only", "--", "changes/"]).split("\n", false):
 		line = line.strip_edges()
 		if line.begins_with("@"):
 			commit = line.substr(1)
 		elif not line.is_empty():
-			out[line] = commit
+			# Array, not PackedStringArray: packed arrays are copied on read, so appends would be lost.
+			var list: Array = out.get_or_add(line, [])
+			if not list.has(commit):
+				list.append(commit)
 	return out
 
 

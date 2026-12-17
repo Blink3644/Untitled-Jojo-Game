@@ -236,7 +236,11 @@ func _open_versions() -> void:
 	_versions.dismissed.connect(func() -> void: _versions = null)
 	_versions.card.switch_requested.connect(_switch_from_card)
 	add_child(_versions)
-	if Updater.releases.is_empty() and not await Updater.fetch_releases():
+	# Show what we have at once, then always ask GitHub again: a game left open on the menu
+	# would otherwise never see a test build published after it started.
+	if not Updater.releases.is_empty():
+		_fill_versions("")
+	if not await Updater.fetch_releases() and Updater.releases.is_empty():
 		if _versions != null:
 			_versions.card.show_versions([], "Couldn't reach GitHub. Check your internet and try again.", "")
 		return
