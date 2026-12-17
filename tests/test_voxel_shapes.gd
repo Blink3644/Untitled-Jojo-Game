@@ -73,6 +73,16 @@ func _hits(a: VoxelStructure, b: VoxelStructure, spots: Array, radius: float = 0
 		n += 1
 		if OS.has_environment("SHAPES_DEBUG"):
 			print("    hit %s: stage %d yielded %d pieces %d" % [at, a.sag_stage, a.strain.yielded_bonds().size(), a.pieces.size()])
+	# Then 20 s with no hits: whatever sags keeps cracking under its load (creep).
+	var steps: int = 0
+	for k: int in 200:
+		var c: Array = a.host_creep(0.1)
+		if not c.is_empty():
+			a.apply_command(c, true)
+			b.apply_command(c, true)
+			steps += 1
+	if OS.has_environment("SHAPES_DEBUG") and steps > 0:
+		print("    creep %d steps: stage %d pieces %d" % [steps, a.sag_stage, a.pieces.size()])
 	return n
 
 

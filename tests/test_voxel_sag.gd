@@ -24,6 +24,8 @@ func _initialize() -> void:
 func _run() -> void:
 	_test_stages()
 	_test_wear()
+	_test_creep()
+	_test_creep_holds()
 	_test_off()
 	print("voxel sag: %d failure(s)" % failures)
 	quit(1 if failures > 0 else 0)
@@ -85,7 +87,8 @@ func _hit(s: VoxelStructure, at: Vector3) -> Array:
 
 func _test_stages() -> void:
 	var tuning := VoxelDestructionTuning.new()
-	tuning.sag_hits_to_fall = 2
+	tuning.sag_hit_cap = 2
+	tuning.creep_rate = 0.0
 	tuning.sag_min_links = 4
 	var a: VoxelStructure = _make(tuning)
 	var b: VoxelStructure = _make(tuning)
@@ -136,7 +139,8 @@ func _test_stages() -> void:
 func _test_wear() -> void:
 	var tuning := VoxelDestructionTuning.new()
 	tuning.sag_min_links = 4
-	tuning.sag_hits_to_fall = 12
+	tuning.sag_hit_cap = 12
+	tuning.creep_rate = 0.0
 	var a: VoxelStructure = _make(tuning)
 	var b: VoxelStructure = _make(tuning)
 	for cmd: Array in _cut_column(a):
@@ -164,11 +168,63 @@ func _test_wear() -> void:
 	b.queue_free()
 
 
-## sag_hits_to_fall = 0: no sagging, the old behaviour.
-func _test_off() -> void:
+## The load alone brings a bad sag down: no more hits, just time (creep steps from the
+## host, replayed on the client).
+func _test_creep() -> void:
 	var tuning := VoxelDestructionTuning.new()
-	tuning.sag_hits_to_fall = 0
+	tuning.sag_min_links = 4
+	var a: VoxelStructure = _make(tuning)
+	var b: VoxelStructure = _make(tuning)
+	var slab0: int = _slab(a)
+	for cmd: Array in _cut_column(a):
+		b.apply_command(cmd, true)
+	check(a.sag_stage == 1, "creep: losing a column starts a sag")
+	var steps: int = 0
+	var t: float = 0.0
+	while a.sag_stage > 0 and _slab(a) >= slab0 - 1000 and t < 60.0:
+		t += 0.1
+		var cmd: Array = a.host_creep(0.1)
+		if cmd.is_empty():
+			continue
+		a.apply_command(cmd, true)
+		b.apply_command(cmd, true)
+		steps += 1
+		if OS.has_environment("CREEP_DEBUG"): print("   t=%.1f stage %d slab %d pieces %d wear %.2f bonds %d" % [t, a.sag_stage, _slab(a), a.pieces.size(), a._sag_wear, a._sag_bonds.size()])
+	print("  creep: down after %.1f s (%d steps), slab %d of %d, pieces %d" % [t, steps, _slab(a), slab0, a.pieces.size()])
+	check(steps >= 3, "creep: it holds a while before it goes (%d steps)" % steps)
+	check(_slab(a) < slab0 - 1000, "creep: the load brings it down with no more hits (%.1f s)" % t)
+	var hinged: int = 0
+	for p: VoxelPiece in a.pieces.values():
+		if p.hinge != null:
+			hinged += 1
+	check(hinged >= 2, "creep: it cracks in half, each half hinged at a support (%d hinged)" % hinged)
+	check(a.checksum() == b.checksum(), "creep: both copies agree")
+	a.queue_free()
+	b.queue_free()
+
+
+## Below creep_floor the load never cracks it further: it holds for good.
+func _test_creep_holds() -> void:
+	var tuning := VoxelDestructionTuning.new()
+	tuning.sag_min_links = 4
+	tuning.creep_floor = 50.0
 	var a: VoxelStructure = _make(tuning)
 	_cut_column(a)
-	check(a.sag_stage == 0 and a.strain.yielded_bonds().is_empty(), "sag_hits_to_fall 0 never sags")
+	var sent: int = 0
+	for k: int in 200:
+		var cmd: Array = a.host_creep(0.1)
+		if not cmd.is_empty():
+			a.apply_command(cmd, true)
+			sent += 1
+	check(a.sag_stage == 1 and sent == 0, "creep: a light load holds for good (stage %d, %d steps)" % [a.sag_stage, sent])
+	a.queue_free()
+
+
+## sag_enabled off: no sagging, the old behaviour.
+func _test_off() -> void:
+	var tuning := VoxelDestructionTuning.new()
+	tuning.sag_enabled = false
+	var a: VoxelStructure = _make(tuning)
+	_cut_column(a)
+	check(a.sag_stage == 0 and a.strain.yielded_bonds().is_empty(), "sag off never sags")
 	a.queue_free()

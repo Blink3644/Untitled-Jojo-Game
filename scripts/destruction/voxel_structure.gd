@@ -35,6 +35,7 @@ signal applied(stats: Dictionary)
 const CHUNK: int = 16
 const CMD_CARVE: int = 0
 const CMD_CRUMBLE: int = 1
+const CMD_CREEP: int = 2
 
 @export var tuning: VoxelDestructionTuning
 ## Host (true) simulates pieces; clients (false) follow snapshots.
@@ -78,6 +79,8 @@ var _sag_share: float = 1.0        # how overloaded it was when it started (0..1
 var _sag_wear: float = 0.0         # mean wear of its overloaded bent links (0..1)
 var _sag_broke: bool = false       # set by _strain_islands when the sagging part came loose
 var _sag_cells: Dictionary = {}    # cells the bending links run through (last settle)
+var _creep_t: float = 0.0
+var _creep_seed: int = 0
 var _sag_bonds := PackedInt32Array() # the bending links (last settle)
 ## The dip as drawn (local, cosmetic): a spring toward the stage's depth.
 var _sag_draw := Vector3.ZERO      # centre of the dip being drawn
@@ -123,6 +126,7 @@ func repair() -> void:
 		if c is VoxelDebris or c is VoxelDust:
 			c.queue_free()
 	_next_piece = 1
+	_creep_t = 0.0
 	_log.clear()
 	_rebuild_all()
 
@@ -153,6 +157,32 @@ func make_carve(center: Vector3, radius: float, push: Vector3, seed: int) -> Arr
 ## Host: a crumble command for a piece that landed hard.
 func make_crumble(piece_id: int, seed: int) -> Array:
 	return [CMD_CRUMBLE, piece_id, seed, host_budget() + 1]
+
+
+## Host, every frame: while something sags and its bending links are loaded past
+## creep_floor of their strength, returns a creep command every creep_interval seconds
+## (empty otherwise). The load keeps cracking them, faster the worse it is, so a bad sag
+## comes down by itself and a light one holds. The time rides in the command, so every
+## peer cracks the same amount.
+func host_creep(delta: float) -> Array:
+	if sag_stage == 0 or not tuning.sag_enabled or tuning.creep_rate <= 0.0:
+		_creep_t = 0.0
+		return []
+	_creep_t += delta
+	if _creep_t < tuning.creep_interval or busy():
+		return []
+	var loaded: bool = false
+	for b: int in _sag_bonds:
+		if strain.broken[b] == 0 and strain.ratio[b] > tuning.creep_floor:
+			loaded = true
+			break
+	if not loaded:
+		_creep_t = 0.0
+		return []
+	var dt: float = minf(_creep_t, tuning.creep_interval * 4.0)
+	_creep_t = 0.0
+	_creep_seed += 1
+	return [CMD_CREEP, _sag_center, 0.0, Vector3.ZERO, 900000 + _creep_seed, host_budget(), dt]
 
 
 ## How many more moving bodies the host can afford (resting rubble is free).
@@ -246,10 +276,10 @@ func _pump(block: bool) -> void:
 func _start(cmd: Array, quiet: bool) -> void:
 	_job = {"cmd": cmd, "quiet": quiet, "t0": Time.get_ticks_usec(), "chunks": [], "new_pieces": [],
 		"seam_removed": PackedInt32Array(), "seam_old": PackedByteArray(),
-		"stats": {"cmd": "carve" if int(cmd[0]) == CMD_CARVE else "crumble"}}
+		"stats": {"cmd": ["carve", "crumble", "creep"][int(cmd[0])]}}
 	_stage = 1
 	match int(cmd[0]):
-		CMD_CARVE:
+		CMD_CARVE, CMD_CREEP:
 			_job.budget = _cmd_budget(cmd, 5)
 			if threaded:
 				_task = WorkerThreadPool.add_task(_carve_work.bind(_job), true, "voxel carve")
@@ -282,26 +312,35 @@ func _carve_work(job: Dictionary) -> void:
 	var center: Vector3 = cmd[1]
 	var push: Vector3 = cmd[3]
 	var t0: int = Time.get_ticks_usec()
-	var res: Dictionary = grid.carve(center, float(cmd[2]), tuning.carve_jag, tuning.crack_band, int(cmd[4]), tuning.toughness)
-	var removed: PackedInt32Array = res.indices
+	var creep: bool = int(cmd[0]) == CMD_CREEP
 	var stats: Dictionary = job.stats
-	stats.removed = removed.size()
 	stats.pieces = 0
 	stats.snapped = 0
-	job.removed = removed
-	job.old = res.old
-	if removed.is_empty():
-		return
-	var lo: Vector3i = res.lo
-	var hi: Vector3i = res.hi
-	strain.refresh(lo, hi)
+	var removed := PackedInt32Array()
 	var chunk_set: Dictionary = {}
-	_add_chunks(chunk_set, lo - Vector3i.ONE, hi + Vector3i.ONE)
+	if creep:
+		job.removed = removed
+		job.old = PackedByteArray()
+		stats.removed = 0
+		if sag_stage == 0:
+			return
+	else:
+		var res: Dictionary = grid.carve(center, float(cmd[2]), tuning.carve_jag, tuning.crack_band, int(cmd[4]), tuning.toughness)
+		removed = res.indices
+		stats.removed = removed.size()
+		job.removed = removed
+		job.old = res.old
+		if removed.is_empty():
+			return
+		var lo: Vector3i = res.lo
+		var hi: Vector3i = res.hi
+		strain.refresh(lo, hi)
+		_add_chunks(chunk_set, lo - Vector3i.ONE, hi + Vector3i.ONE)
 	stats.strain_ms = 0.0
 	stats.islands_ms = 0.0
 	var count: int = 0
 	strain.begin_hit(ceili(tuning.sag_tear_radius / (strain.cs * grid.voxel_size)))
-	var policy: Dictionary = _sag_policy(center)
+	var policy: Dictionary = _creep_policy(float(cmd[6])) if creep else _sag_policy(center)
 	# Snap, cut loose, and look again: removing a piece can leave what is left
 	# overloaded (a beam that was resting on it), up to a few passes per hit.
 	for pass_i: int in 4:
@@ -328,7 +367,7 @@ func _carve_work(job: Dictionary) -> void:
 			strain.yield_enabled = false
 			strain.release_yield()
 		stats.strain_islands_ms = stats.get("strain_islands_ms", 0.0) + (Time.get_ticks_usec() - t2) / 1000.0
-		if pass_i == 0:
+		if pass_i == 0 and not creep:
 			loose.append_array(_local_islands(removed))
 		stats.islands_ms += (Time.get_ticks_usec() - t2) / 1000.0
 		var t3: int = Time.get_ticks_usec()
@@ -1199,11 +1238,12 @@ func _set_chunk(c: Vector3i, mesh: ArrayMesh, faces: PackedVector3Array) -> void
 ## held bow instead of falling: those links yield (VoxelStrain.yield_enabled). Every later
 ## hit wears the bent links (more for hits on the sagging part); worn-through links snap
 ## in the solve, and it comes down when what is left lets go (_strain_islands sees it come
-## loose). sag_hits_to_fall hits on it bring it down anyway.
+## loose). Between hits the load keeps cracking them (host_creep). sag_hit_cap, if set,
+## brings it down after that many hits anyway.
 func _sag_policy(center: Vector3) -> Dictionary:
 	var out := {"collapse": false, "deeper": false, "wore": false, "worn": 0}
-	var hits: int = tuning.sag_hits_to_fall
-	if hits <= 0:
+	var hits: int = tuning.sag_hit_cap
+	if not tuning.sag_enabled:
 		strain.yield_enabled = false
 		return out
 	strain.yield_enabled = true
@@ -1215,18 +1255,66 @@ func _sag_policy(center: Vector3) -> Dictionary:
 	if near:
 		sag_stage += 1
 		out.deeper = true
-		if sag_stage > hits:
-			# It has taken all it can: it cracks right through along the line where it
-			# bent most, and every bending link cracks through. What happens next is the
-			# load's business: halves that still rest on something hang on, the rest falls.
-			out.collapse = true
-			strain.break_bonds(_crack_line_bonds())
-			strain.wear_through(_sag_bonds)
-			strain.yield_enabled = false
-			strain.release_yield()
+		if hits > 0 and sag_stage > hits:
+			_crack_through(out)
+	if not out.collapse:
+		_crack_if_worn(out)
 	# A hit elsewhere that moves more weight onto it (another support going) just makes
 	# more links bend: the wear and the load decide when it goes, not a rule.
 	return out
+
+
+## Creep (worker thread): the load alone keeps cracking the bending links, by how far
+## past creep_floor of their strength each one is, for dt seconds. Cracked links are
+## weaker, so the load climbs on them and it speeds up until one goes through and snaps.
+func _creep_policy(dt: float) -> Dictionary:
+	var out := {"collapse": false, "deeper": false, "wore": true, "worn": 0, "creep": true}
+	strain.yield_enabled = true
+	out.worn = strain.wear_bent(_sag_bonds, tuning.creep_rate * dt, tuning.creep_floor)
+	_crack_if_worn(out)
+	return out
+
+
+## Once the crack along the line where it bends most has worn through somewhere, it
+## tears along that line through the part that bends and wherever else the line is
+## cracked (tear_wear); where the line is sound (over a support), it stops. The solve
+## then says what still holds.
+func _crack_if_worn(out: Dictionary) -> void:
+	var line: PackedInt32Array = _crack_line_bonds()
+	var through: bool = false
+	for b: int in line:
+		if strain.broken[b] == 0 and strain.wear[b] >= 1.0:
+			through = true
+			break
+	if not through:
+		return
+	var tear := PackedInt32Array()
+	for b: int in line:
+		if strain.wear[b] >= tuning.tear_wear or _sag_cells.has(b / 3):
+			tear.push_back(b)
+	strain.break_bonds(tear)
+	out.worn += tear.size()
+	# The part that bends lets go: its yielded links crack through and snap if they are
+	# still overloaded, and what comes loose falls as halves. Links yielding below it
+	# (a wall arching over a gap under a ceiling) keep holding.
+	var let_go := PackedInt32Array()
+	for b: int in strain.yielded_bonds():
+		if strain.bond_point(b).y >= _sag_center.y:
+			let_go.push_back(b)
+	strain.release_yield_list(let_go)
+	# The sag goes on: the load now hangs on what is left either side of the crack, and
+	# keeps working on it until it holds or lets go.
+
+
+## The hit cap: it cracks right through along the line where it bent most, and every
+## bending link cracks through. What happens next is the load's business:
+## halves that still rest on something hang on, the rest falls.
+func _crack_through(out: Dictionary) -> void:
+	out.collapse = true
+	strain.break_bonds(_crack_line_bonds())
+	strain.wear_through(_sag_bonds)
+	strain.yield_enabled = false
+	strain.release_yield()
 
 
 ## Is this point on the part that sags? Within the dip (sag_span around the lost
@@ -1247,12 +1335,17 @@ func _sag_settle(policy: Dictionary, center: Vector3, radius: float, job: Dictio
 		_sag_zone = AABB()
 		job.sag = {"stage": 0}
 		return
-	if tuning.sag_hits_to_fall <= 0:
+	if not tuning.sag_enabled:
 		return
 	# What bends: links that yielded, and sideways links that weight moved onto, loaded
 	# near their strength (they deflect before they give).
 	var bonds: PackedInt32Array = strain.stressed_bonds(tuning.bow_rise, tuning.bow_floor, sag_stage == 0)
 	if sag_stage == 0 and bonds.size() < tuning.bow_min_links:
+		return
+	if bonds.is_empty() and policy.get("creep", false):
+		# Nothing bends any more: what fell fell, what is left holds.
+		policy.collapse = true
+		_sag_settle(policy, center, radius, job, chunk_set)
 		return
 	if bonds.is_empty():
 		if sag_stage > 0 and policy.deeper:

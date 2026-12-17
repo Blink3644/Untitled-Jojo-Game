@@ -220,6 +220,9 @@ func _process(delta: float) -> bool:
 		var r: float = _host.radius_for_damage(h[2])
 		if _host.touches(h[1], r):
 			_send(_host.make_carve(h[1], r, h[3], _next_seed()))
+	var creep: Array = _host.host_creep(delta)
+	if not creep.is_empty():
+		_send(creep)
 	while not _queue.is_empty() and float(_queue[0][0]) <= _t:
 		_client.apply_command(_queue.pop_front()[1], true)
 	_snap_t += delta

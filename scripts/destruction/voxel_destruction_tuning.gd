@@ -87,13 +87,24 @@ extends Resource
 ## Hinge friction (0 swings freely).
 @export var hinge_damp: float = 0.35
 
-## Losing a support makes what it held bow instead of falling. Each later hit wears the
-## bent links by how far past their strength they are; worn-through links snap, the load
-## moves on, and it comes down when what is left can't hold it. This is the most hits on
-## the sagging part before it comes down anyway. 0 = no sagging: a part falls the moment
-## it loses its support.
-@export var sag_hits_to_fall: int = 4
-## Wear per hit on the sagging part, per unit of load past bow_floor of a bending link's
+## Losing a support makes what it held bow instead of falling. Off: a part falls the
+## moment it loses its support.
+@export var sag_enabled: bool = true
+## The load decides when a sag comes down: while its bending links are loaded past
+## creep_floor of their strength they keep cracking, creep_rate per second per unit of
+## load past creep_floor. Cracked links are weaker, so it speeds up until links go
+## through, snap, and what is left can't hold it. Below creep_floor it holds for good.
+@export var creep_floor: float = 0.6
+@export var creep_rate: float = 0.25
+## How often the host sends a creep step while something sags (seconds).
+@export var creep_interval: float = 0.5
+## When the bend line cracks through somewhere, it tears along the line wherever the
+## line is cracked at least this much (0..1 wear); sound parts of the line hold.
+@export var tear_wear: float = 0.5
+## Safety limit: the most hits on the sagging part before it comes down anyway.
+## 0 = no limit, only the load decides.
+@export var sag_hit_cap: int = 0
+## Hits crack it too: wear per hit on the sagging part, per unit of load past bow_floor of a bending link's
 ## strength. A link loaded to its strength wears through in about three hits at 0.9.
 @export var sag_wear_rate: float = 0.5
 ## Hits elsewhere on the structure shake it too, at this share of sag_wear_rate.

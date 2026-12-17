@@ -657,6 +657,15 @@ func release_yield() -> void:
 			_mark_dirty(a + (1 if axis == 0 else (_sx if axis == 1 else _sxy)))
 
 
+## These yielded links stop holding on and crack through (so they can't bend again):
+## the next solve() snaps the ones still overloaded. Other yielded links keep holding.
+func release_yield_list(bonds: PackedInt32Array) -> void:
+	for b: int in bonds:
+		if yielded[b] != 0:
+			yielded[b] = 0
+	wear_through(bonds)
+
+
 ## Cells cut off since the last call, in a fixed order (and forgets them).
 func take_disconnected() -> PackedInt32Array:
 	var out: PackedInt32Array = disconnected
