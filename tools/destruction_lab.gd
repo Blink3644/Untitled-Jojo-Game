@@ -133,7 +133,7 @@ func _build_schedule(kind: String) -> void:
 	for k: int in 5:
 		t += 0.55
 		_schedule.append([t, col + Vector3(-0.3 + k * 0.12, 1.25, (k % 2) * 0.2 - 0.1), 35.0, push])
-	if kind == "sag":
+	if kind == "sag" or kind == "sag_more":
 		# Finish the column off higher up, so nothing of it carries the bay.
 		for k: int in 4:
 			t += 0.55
@@ -143,6 +143,14 @@ func _build_schedule(kind: String) -> void:
 		for k: int in 6:
 			t += 2.2
 			_schedule.append([t, col + Vector3(-0.32 + (k / 3) * 0.2, 3.4 + (k % 3) * 0.4, (k % 2) * 0.3 - 0.15), 35.0, push])
+	if kind == "sag_more":
+		# Then break the beam through on both sides of the lost column: the bay hangs on
+		# the slab alone, and the load decides whether that holds.
+		t += 2.0
+		for side: float in [-1.1, 1.1]:
+			for k: int in 6:
+				t += 0.6
+				_schedule.append([t, col + Vector3(-0.3 + (k % 3) * 0.35, 4.2 + (k / 3) * 0.25, side), 35.0, push])
 
 
 ## The most loaded links right now: where the structure would give next.
