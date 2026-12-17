@@ -16,6 +16,8 @@ const HOST_MODEL_ID: String = "duelist_a"
 const CLIENT_MODEL_ID: String = "duelist_b"
 ## The training dummy's player id. Real peer ids are random, so this one is just reserved.
 const DUMMY_ID: int = 999_999_999
+## The CPU opponent's id (host-driven by CpuBrain, like the dummy, but it fights for real).
+const CPU_ID: int = 999_999_998
 const MAX_SNAPSHOTS: int = 30
 const STATS_INTERVAL_S: float = 5.0
 ## Host: positions kept for lag compensation, one per physics tick (0.5 s).
@@ -30,7 +32,7 @@ const A := FighterState.Action
 
 var peer_id: int = 1
 ## Host only: drives the training dummy (see DummyBrain). Null for real players.
-var brain: DummyBrain = null
+var brain: FighterBrain = null
 ## Host: physics ticks this player has simulated, and the tick of its latest fresh guard
 ## or dash press (for the dummy's timing readout).
 var sim_ticks: int = 0
@@ -167,6 +169,15 @@ func is_local() -> bool:
 
 func is_dummy() -> bool:
 	return peer_id == DUMMY_ID
+
+
+func is_cpu() -> bool:
+	return peer_id == CPU_ID
+
+
+## Driven by the host's computer (dummy or CPU): no client, no ping, no lag compensation.
+func is_bot() -> bool:
+	return peer_id == DUMMY_ID or peer_id == CPU_ID
 
 
 func facing_yaw() -> float:
@@ -521,12 +532,12 @@ func _update_lock_on() -> void:
 
 
 ## The nearest other player, or null.
-func _find_opponent() -> Player:
+func _find_opponent(skip_dummy: bool = false) -> Player:
 	var best: Player = null
 	var best_d: float = INF
 	for sibling: Node in get_parent().get_children():
 		var p := sibling as Player
-		if p == null or p == self or p.is_queued_for_deletion():
+		if p == null or p == self or p.is_queued_for_deletion() or (skip_dummy and p.is_dummy()):
 			continue
 		var d: float = p.global_position.distance_squared_to(global_position)
 		if d < best_d:
@@ -540,7 +551,7 @@ func _find_opponent() -> Player:
 func _server_tick(delta: float) -> void:
 	var used: int = 0
 	if brain != null:
-		var target: Player = _find_opponent()
+		var target: Player = _find_opponent(brain.ignores_dummy())
 		var df: NetCodec.InputFrame = brain.think(self, target, combat)
 		_seq += 1
 		df.seq = _seq

@@ -5,6 +5,8 @@ extends Control
 @onready var _name_edit: LineEdit = %NameEdit
 @onready var _address_edit: LineEdit = %AddressEdit
 @onready var _host_button: Button = %HostButton
+@onready var _cpu_button: Button = %CpuButton
+@onready var _cpu_difficulty: OptionButton = %CpuDifficulty
 @onready var _join_button: Button = %JoinButton
 @onready var _status_label: Label = %StatusLabel
 @onready var _host_ip_label: Label = %HostIpLabel
@@ -45,6 +47,10 @@ func _ready() -> void:
 		_offer_switch_and_join.call_deferred(Lobby.pending_mismatch)
 		Lobby.pending_mismatch = {}
 	_host_button.pressed.connect(_on_host_pressed)
+	for level_name: String in CpuBrain.DIFFICULTY_NAMES:
+		_cpu_difficulty.add_item(level_name)
+	_cpu_difficulty.select(clampi(_settings.cpu_difficulty, 0, CpuBrain.DIFFICULTY_NAMES.size() - 1))
+	_cpu_button.pressed.connect(_on_cpu_pressed)
 	_join_button.pressed.connect(_on_join_pressed)
 	Lobby.join_failed.connect(_on_join_failed)
 	CrashReporter.report_sent.connect(_on_crash_report_sent)
@@ -100,6 +106,15 @@ func _on_host_pressed() -> void:
 		_status_label.text = "Couldn't host on port %d (%s). Is another copy already hosting?" % [Lobby.DEFAULT_PORT, error_string(err)]
 
 
+## Vs CPU: hosts as usual, and the arena starts with a CPU opponent in it.
+func _on_cpu_pressed() -> void:
+	_settings.cpu_difficulty = _cpu_difficulty.selected
+	Lobby.start_cpu = _cpu_difficulty.selected
+	_on_host_pressed()
+	if not Lobby.is_online():
+		Lobby.start_cpu = -1
+
+
 func _on_join_pressed() -> void:
 	var address: String = _address_edit.text.strip_edges()
 	if address.is_empty():
@@ -121,6 +136,7 @@ func _on_join_failed(reason: String) -> void:
 
 func _set_buttons_enabled(enabled: bool) -> void:
 	_host_button.disabled = not enabled
+	_cpu_button.disabled = not enabled
 	_join_button.disabled = not enabled
 
 
