@@ -500,6 +500,11 @@ low_kick_pose = {
 "torso": Vector3(10, -35, 0)
 }
 kick_body_shift = Vector2(0.06, 0)
+low_kick_recoil_pose = {
+"leg_r": Vector3(50, 0, 30),
+"shin_r": Vector3(-95, 0, 0),
+"foot_r": Vector3(-20, 0, 0)
+}
 clash_pose = {
 "foot_r": Vector3(15, 0, 0),
 "head": Vector3(10, 0, 0),

@@ -344,6 +344,18 @@ extends Resource
 @export var low_kick_pose: Dictionary = {}
 ## How far the hips travel forward (x) and down (y) into a kick, metres (like heavy_body_shift).
 @export var kick_body_shift: Vector2 = Vector2(0.06, 0.0)
+## After contact the kicking leg snaps back to a re-chambered knee (the recoil pose) over
+## kick_recoil_frames, then sets down, done by kick_recoil_end of the recovery. Empty: the
+## leg drops straight back to the stance.
+@export var front_kick_recoil_pose: Dictionary = {}
+@export var low_kick_recoil_pose: Dictionary = {}
+@export var kick_recoil_frames: float = 5.0
+@export var kick_recoil_end: float = 0.75
+## Frames a kick holds at full extension after its active frames (punches: follow_frames).
+@export var kick_follow_frames: int = 4
+## Share of a kick's wind-up spent rising into the chamber (the rest is a slow creep).
+## High, so the knee keeps travelling up instead of parking in the chamber.
+@export var kick_wind_share: float = 0.85
 ## Barrage clash: braced legs and a lean into the other barrage, laid over the barrage.
 @export var clash_pose: Dictionary = {}
 @export var clash_drop: float = 0.08

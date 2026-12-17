@@ -80,6 +80,8 @@ func _start_move() -> void:
 		"front_kick", "low_kick":
 			# The game's frame data for the kick (data/combat/).
 			var km: MoveData = load("res://data/combat/%s.tres" % move) as MoveData
+			if OS.get_environment("KICK") != "":
+				preload("res://tools/clip_moves/kick_options.gd").apply(anim, OS.get_environment("KICK"))
 			anim.play_move_kind(side, StringName(move), km.startup, km.active, km.recovery)
 			phases = {"startup": km.startup, "active": km.active, "recovery": km.recovery}
 		"deflect":

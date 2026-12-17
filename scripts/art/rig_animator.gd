@@ -1012,10 +1012,15 @@ func _apply_punch(pose: Dictionary) -> bool:
 		out_src = aimed
 	var out: Dictionary = _side(out_src, _punch_side)
 	var chamber: Dictionary = _side(chamber_src, _punch_side)
+	# A kick pulls back to a re-chambered knee before the foot comes down (the recoil).
+	var recoil_src: Dictionary = t.front_kick_recoil_pose if _move_kind == "front_kick" else (t.low_kick_recoil_pose if _move_kind == "low_kick" else {})
+	var recoil: Dictionary = _side(recoil_src, _punch_side)
 	var keys: Dictionary = {}
 	for key: String in chamber:
 		keys[key] = true
 	for key: String in out:
+		keys[key] = true
+	for key: String in recoil:
 		keys[key] = true
 	var snap: bool = false
 	var base: Dictionary = pose.duplicate()
@@ -1047,6 +1052,8 @@ func _apply_punch(pose: Dictionary) -> bool:
 			elif key == "arm_" + _punch_side:
 				wy = pow(wy, lag_arm)
 			v = v.lerp(out[key], wy)
+		if recoil.has(key):
+			v = v.lerp(recoil[key], _kick_recoil_weight(_punch_t + lead))
 		pose[key] = v
 	# The arm's own clock decides snapping and the stretch frame.
 	var f: float = _punch_t
@@ -1136,11 +1143,29 @@ func _drop_streak() -> void:
 		_streak_done += 1
 
 
+## How far a kick's recoil pose is laid on at punch frame f: rises over kick_recoil_frames
+## after the hold at contact, then fades out by kick_recoil_end of the way to the end.
+func _kick_recoil_weight(f: float) -> float:
+	var hold_end: float = float(_p_startup + _p_active + _follow_frames())
+	var g: float = f - hold_end
+	if g < 0.0:
+		return 0.0
+	var rise: float = maxf(tuning.kick_recoil_frames, 1.0)
+	var fade_end: float = maxf((float(_frames_total()) - hold_end) * tuning.kick_recoil_end, rise + 1.0)
+	if g < rise:
+		var k: float = g / rise
+		return 1.0 - (1.0 - k) * (1.0 - k)
+	var k2: float = clampf((g - rise) / (fade_end - rise), 0.0, 1.0)
+	return 1.0 - k2 * k2 * (3.0 - 2.0 * k2)
+
+
 func _is_kick() -> bool:
 	return _move_kind == "front_kick" or _move_kind == "low_kick"
 
 
 func _follow_frames() -> int:
+	if _is_kick():
+		return tuning.kick_follow_frames
 	return tuning.heavy_follow_frames if _punch_heavy else tuning.follow_frames
 
 
@@ -1249,6 +1274,8 @@ func _punch_weights(f: float) -> Vector2:
 	if f < snap_start:
 		# Anticipation: ease out into the wind-up, then hold it until the snap.
 		var share: float = t.heavy_wind_share if _punch_heavy else t.jab_wind_share
+		if _is_kick():
+			share = t.kick_wind_share
 		var wind: float = maxf(snap_start * share, 1.0)
 		var k: float = clampf(f / wind, 0.0, 1.0)
 		# Moving hold: once wound up, keep coiling a little deeper until the snap, so the

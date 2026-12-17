@@ -11,6 +11,7 @@ extends SceneTree
 ##   gap=    start distance between the fighters' feet in metres (default: from the move)
 ##   fx=     1 | 0, hit sparks (default 1)            title= text for the top label
 ##   finisher= a punch option for the barrage finisher (tools/clip_moves/finisher_options.gd)
+##   kick=     a front kick option (tools/clip_moves/kick_options.gd)
 ##   out=    folder for the frames' log (clip.json)
 ## Frame data comes from data/combat/ and data/animation/, and each move is started the way
 ## Player._start_animation and Player.show_hit start it, so the clip shows what the game
@@ -74,6 +75,7 @@ var b_vy: float = 0.0
 var b_down_move: MoveData = null
 var finisher_option: Dictionary = {}
 const FinisherOptions := preload("res://tools/clip_moves/finisher_options.gd")
+const KickOptions := preload("res://tools/clip_moves/kick_options.gd")
 
 
 func _initialize() -> void:
@@ -97,6 +99,12 @@ func _initialize() -> void:
 			if c.move != null and _is_finisher(str(c.kind)):
 				c.move = (c.move as MoveData).duplicate()
 				(c.move as MoveData).lunge = float(finisher_option["lunge"])
+	if opts.has("kick"):
+		finisher_option = KickOptions.apply(a_anim, str(opts.kick))
+		if finisher_option.is_empty():
+			push_error("clip: unknown kick option '%s'" % opts.kick)
+			quit(1)
+			return
 	var gap: float = float(opts.gap) if opts.has("gap") else _default_gap()
 	a_pivot.position = Vector3(-gap * 0.5, 0, 0)
 	b_pivot.position = Vector3(gap * 0.5, 0, 0)
