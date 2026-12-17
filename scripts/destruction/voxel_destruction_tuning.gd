@@ -63,7 +63,8 @@ extends Resource
 ## A part that comes loose bigger than this (voxels) breaks into slab-sized pieces
 ## along its length as it goes, like a floor giving way in sections.
 @export var max_piece_voxels: int = 12000
-## At most this many falling bodies; extra pieces turn to debris.
+## At most this many moving bodies. Past it, parts of a landed piece stay as resting
+## rubble (kept, no physics cost) and parts breaking off in mid-air turn to debris.
 @export var max_bodies: int = 24
 ## kg per voxel weight (5 cm stone ~ 0.3 kg).
 @export var mass_per_voxel: float = 0.3
@@ -86,6 +87,20 @@ extends Resource
 @export var debris_life: float = 4.5
 @export var debris_speed: float = 3.6
 @export var dust_per_carve: float = 1.0
+## Dust cloud size per voxel that comes loose or lands (billowing puffs, GPU particles):
+## puffs = clamp(voxels * dust_per_voxel, 6, dust_max_puffs).
+@export var dust_per_voxel: float = 0.02
+@export var dust_max_puffs: int = 90
+## How long a dust cloud hangs in the air (s).
+@export var dust_life: float = 4.0
+## Dust colour (lit by the scene).
+@export var dust_color: Color = Color(0.62, 0.55, 0.47, 0.55)
+
+@export_group("Look")
+## Loose pieces get a soft rim glow this strong so they read against a dark room.
+@export var piece_rim: float = 0.35
+## Fresh break faces (where a part snapped off) are lighter, dusty stone.
+@export var fresh_break_light: float = 0.45
 
 
 ## Strain cells per side for a grid of this voxel size.

@@ -97,7 +97,7 @@ func repair() -> void:
 		p.queue_free()
 	pieces.clear()
 	for c: Node in get_children():
-		if c is VoxelDebris or c is FogVolume:
+		if c is VoxelDebris or c is VoxelDust:
 			c.queue_free()
 	_next_piece = 1
 	_log.clear()
@@ -119,6 +119,30 @@ func apply_command(cmd: Array, quiet: bool = false) -> void:
 	_log.append(cmd.duplicate(true))
 	_queue.append([cmd, quiet])
 	_pump(not threaded)
+
+
+## Host: a carve command for a hit. The host's body budget rides along, so every peer
+## makes the same pieces from it whatever its own bodies are doing.
+func make_carve(center: Vector3, radius: float, push: Vector3, seed: int) -> Array:
+	return [CMD_CARVE, center, radius, push, seed, host_budget()]
+
+
+## Host: a crumble command for a piece that landed hard.
+func make_crumble(piece_id: int, seed: int) -> Array:
+	return [CMD_CRUMBLE, piece_id, seed, host_budget() + 1]
+
+
+## How many more moving bodies the host can afford (resting rubble is free).
+func host_budget() -> int:
+	var active: int = 0
+	for p: VoxelPiece in pieces.values():
+		if not p.freeze:
+			active += 1
+	return maxi(0, tuning.max_bodies - active)
+
+
+func _cmd_budget(cmd: Array, at: int) -> int:
+	return int(cmd[at]) if cmd.size() > at else tuning.max_bodies
 
 
 ## True while commands are queued or in flight.
@@ -202,7 +226,7 @@ func _start(cmd: Array, quiet: bool) -> void:
 	_stage = 1
 	match int(cmd[0]):
 		CMD_CARVE:
-			_job.piece_count = pieces.size()
+			_job.budget = _cmd_budget(cmd, 5)
 			if threaded:
 				_task = WorkerThreadPool.add_task(_carve_work.bind(_job), true, "voxel carve")
 			else:
@@ -218,7 +242,7 @@ func _start(cmd: Array, quiet: bool) -> void:
 			_job.xf = p.global_transform
 			_job.lin = p.linear_velocity
 			_job.ang = p.angular_velocity
-			_job.piece_count = pieces.size() - 1
+			_job.budget = _cmd_budget(cmd, 3)
 			if threaded:
 				_task = WorkerThreadPool.add_task(_crumble_work.bind(_job), true, "voxel crumble")
 			else:
@@ -251,7 +275,7 @@ func _carve_work(job: Dictionary) -> void:
 	_add_chunks(chunk_set, lo - Vector3i.ONE, hi + Vector3i.ONE)
 	stats.strain_ms = 0.0
 	stats.islands_ms = 0.0
-	var count: int = job.piece_count
+	var count: int = 0
 	# Snap, cut loose, and look again: removing a piece can leave what is left
 	# overloaded (a beam that was resting on it), up to a few passes per hit.
 	for pass_i: int in 4:
@@ -278,7 +302,7 @@ func _carve_work(job: Dictionary) -> void:
 					_add_chunks(chunk_set, box[0] - Vector3i.ONE - Vector3i.ONE * strain.cs, box[1] + Vector3i.ONE * strain.cs)
 			else:
 				_add_chunks(chunk_set, isl.lo - Vector3i.ONE, isl.hi + Vector3i.ONE)
-			var np: Dictionary = _take_island(isl, push, count)
+			var np: Dictionary = _take_island(isl, push, count, int(job.budget))
 			job.new_pieces.append(np)
 			if not np.chips:
 				count += 1
@@ -354,7 +378,7 @@ func _add_chunks(set: Dictionary, lo: Vector3i, hi: Vector3i) -> void:
 
 
 ## Removes an island from the grid; returns what the main thread will spawn for it.
-func _take_island(isl: Dictionary, push: Vector3, count: int) -> Dictionary:
+func _take_island(isl: Dictionary, push: Vector3, count: int, job_budget: int) -> Dictionary:
 	var sub: VoxelGrid
 	var n: int = 0
 	if isl.has("cells"):
@@ -365,7 +389,7 @@ func _take_island(isl: Dictionary, push: Vector3, count: int) -> Dictionary:
 		var idx: PackedInt32Array = isl.idx
 		n = idx.size()
 		sub = grid.extract(idx, grid.take(idx))
-	var chips: bool = n < tuning.min_body_voxels or count >= tuning.max_bodies
+	var chips: bool = n < tuning.min_body_voxels or count >= int(job_budget)
 	return {"grid": sub, "xf": Transform3D(Basis(), sub.origin), "pattern": sub.origin,
 		"hinge": isl.hinge, "lin": push * 0.6, "ang": Vector3.ZERO, "chips": chips,
 		"chip_seed": n}
@@ -405,9 +429,10 @@ func _crumble_work(job: Dictionary) -> void:
 	var xf: Transform3D = job.xf
 	var lin: Vector3 = job.lin
 	var ang: Vector3 = job.ang
-	job.dust = xf.origin
+	job.dust = xf * (Vector3(g.size) * g.voxel_size * 0.5)
+	job.dust_voxels = solid.size()
 	job.remove_piece = int(cmd[1])
-	var count: int = job.piece_count
+	var count: int = 0
 	for grp: PackedInt32Array in groups:
 		# Each Voronoi part can itself be in several bits; split by connectivity.
 		for part: PackedInt32Array in _components(g, grp):
@@ -418,14 +443,17 @@ func _crumble_work(job: Dictionary) -> void:
 			# extract() keeps the pattern origin; the part's offset inside the body is
 			# the difference, which places it in the world.
 			var off: Vector3 = sub.origin - g.origin
-			var chips: bool = part.size() < tuning.min_body_voxels or count >= tuning.max_bodies
+			# Past the command's body budget a part still stays, as resting rubble: it has
+			# just landed, so it is where it would come to rest anyway.
+			var chips: bool = part.size() < tuning.min_body_voxels
+			var rubble: bool = not chips and count >= int(job.budget)
 			var chip_seed: int = rng.randi()
 			var lv: Vector3 = lin * 0.6 + Vector3(rng.randf_range(-0.6, 0.6), 0.4, rng.randf_range(-0.6, 0.6))
 			var av: Vector3 = ang * 0.5 + Vector3(rng.randf_range(-2, 2), rng.randf_range(-2, 2), rng.randf_range(-2, 2))
-			if not chips:
+			if not chips and not rubble:
 				count += 1
 			job.new_pieces.append({"grid": sub, "xf": Transform3D(xf.basis, xf * off), "pattern": sub.origin,
-				"hinge": {}, "lin": lv, "ang": av, "chips": chips, "chip_seed": chip_seed})
+				"hinge": {}, "lin": lv, "ang": av, "chips": chips, "chip_seed": chip_seed, "rubble": rubble})
 
 
 # ------------------------------------------------------------------ commands: meshes
@@ -490,8 +518,17 @@ func _commit() -> void:
 	var push: Vector3 = cmd[3] if int(cmd[0]) == CMD_CARVE else Vector3.ZERO
 	if int(cmd[0]) == CMD_CARVE and not quiet and job.has("removed") and not (job.removed as PackedInt32Array).is_empty():
 		_spawn_chips(job.removed, job.old, push, int(cmd[4]))
-	if not quiet and not (job.seam_removed as PackedInt32Array).is_empty():
-		_spawn_chips(job.seam_removed, job.seam_old, Vector3.DOWN, int(cmd[4]) + 1)
+		var nrem: int = (job.removed as PackedInt32Array).size()
+		if nrem > 40:
+			_spawn_dust(cmd[1], float(cmd[2]), nrem)
+	var seams: PackedInt32Array = job.seam_removed
+	if not quiet and not seams.is_empty():
+		_spawn_chips(seams, job.seam_old, Vector3.DOWN, int(cmd[4]) + 1)
+		# Dust bursts out along the break, a few clouds spread over it.
+		var clouds: int = clampi(seams.size() / 400, 1, 5)
+		for k: int in clouds:
+			var at: Vector3 = grid.voxel_center(grid.coords(seams[int((k + 0.5) * seams.size() / clouds)]))
+			_spawn_dust(at, 0.6, seams.size() / clouds)
 	var nps: Array = job.new_pieces
 	var moved := Transform3D()
 	if job.has("remove_piece"):
@@ -511,13 +548,16 @@ func _commit() -> void:
 		var pre: Array = out[chunks.size() + k]
 		var p: VoxelPiece = _spawn_piece(g, moved * (np.xf as Transform3D), np.pattern, pre)
 		var h: Dictionary = np.hinge
-		if not h.is_empty():
+		if np.get("rubble", false):
+			p.make_rubble()
+		elif not h.is_empty():
 			p.attach_hinge(h.point, h.axis)
 		elif simulate:
 			p.linear_velocity = np.lin
 			p.angular_velocity = np.ang
 	if job.has("dust") and not quiet:
-		_spawn_dust(job.dust, 1.2)
+		var gsz: Vector3 = Vector3((job.piece_grid as VoxelGrid).size) * grid.voxel_size
+		_spawn_dust(job.dust, gsz.length() * 0.35, int(job.get("dust_voxels", 400)))
 	var now: int = Time.get_ticks_usec()
 	stats.mesh_ms = (t0 - int(job.get("t_mesh", t0))) / 1000.0
 	stats.commit_ms = (now - t0) / 1000.0
@@ -982,6 +1022,7 @@ func _set_chunk(c: Vector3i, mesh: ArrayMesh, faces: PackedVector3Array) -> void
 		var mi := MeshInstance3D.new()
 		mi.name = "Chunk_%d_%d_%d" % [c.x, c.y, c.z]
 		mi.set_instance_shader_parameter("tint_amount", 1.0)
+		mi.set_instance_shader_parameter("fresh_amount", tuning.fresh_break_light)
 		add_child(mi)
 		var body := StaticBody3D.new()
 		body.set_meta(&"voxel_structure", self)
@@ -1010,8 +1051,6 @@ func _spawn_chips(removed: PackedInt32Array, old: PackedByteArray, push: Vector3
 	var d := VoxelDebris.new()
 	add_child(d)
 	d.setup(pts, cols, push, floor_y, tuning, seed)
-	if removed.size() > 40:
-		_spawn_dust(pts[0], clampf(removed.size() / 400.0, 0.4, 1.0))
 
 
 func _chips_from_grid(g: VoxelGrid, xf: Transform3D, push: Vector3, seed: int) -> void:
@@ -1040,23 +1079,12 @@ func _chips_from_grid(g: VoxelGrid, xf: Transform3D, push: Vector3, seed: int) -
 	d.setup(pts, cols, push, floor_y, tuning, seed)
 
 
-func _spawn_dust(at: Vector3, amount: float) -> void:
-	if tuning.dust_per_carve <= 0.0:
+## A dust cloud of a size (m) for this many voxels breaking or landing.
+func _spawn_dust(at: Vector3, size: float, voxels: int) -> void:
+	if tuning.dust_per_carve <= 0.0 or voxels <= 0:
 		return
-	var dust := FogVolume.new()
-	dust.size = Vector3(1.6, 1.4, 1.6) * (0.6 + amount)
-	dust.position = at
-	var fm := FogMaterial.new()
-	fm.density = 0.5 * amount * tuning.dust_per_carve
-	fm.albedo = Color(0.55, 0.48, 0.4)
-	fm.edge_fade = 0.7
-	dust.material = fm
-	add_child(dust)
-	var tw := dust.create_tween()
-	tw.set_parallel(true)
-	tw.tween_property(fm, "density", 0.0, 2.5).set_ease(Tween.EASE_IN)
-	tw.tween_property(dust, "size", dust.size * 1.8, 2.5)
-	tw.chain().tween_callback(dust.queue_free)
+	var puffs: int = clampi(roundi(voxels * tuning.dust_per_voxel * tuning.dust_per_carve), 6, tuning.dust_max_puffs)
+	VoxelDust.spawn(self, at, size, puffs, tuning)
 
 
 func _base_color(key: StringName) -> Color:

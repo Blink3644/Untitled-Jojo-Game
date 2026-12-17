@@ -149,7 +149,8 @@ static func _split(qv: PackedVector3Array, qn: PackedVector3Array, qb: PackedInt
 			var byte: int = absi(c)
 			if (byte & VoxelGrid.MAT_MASK) != mat:
 				continue
-			var col: Color = CRACK_TINT if byte & VoxelGrid.CRACKED else Color.WHITE
+			# Alpha 0 flags a fresh break face (the shader lightens it).
+			var col: Color = Color(1, 1, 1, 0) if byte & VoxelGrid.FRESH else (CRACK_TINT if byte & VoxelGrid.CRACKED else Color.WHITE)
 			var f: int = q * 4
 			for j: int in 4:
 				verts[f + j] = qv[k * 4 + j]

@@ -51,6 +51,8 @@ func setup(p_id: int, p_grid: VoxelGrid, p_tuning: VoxelDestructionTuning, mater
 	_mesh.set_instance_shader_parameter("local_space", 1.0)
 	_mesh.set_instance_shader_parameter("space_origin", grid.origin)
 	_mesh.set_instance_shader_parameter("tint_amount", 1.0)
+	_mesh.set_instance_shader_parameter("fresh_amount", tuning.fresh_break_light)
+	_mesh.set_instance_shader_parameter("rim_amount", tuning.piece_rim)
 	add_child(_mesh)
 	var sd: Dictionary = pre[1]
 	_count = sd.count
@@ -108,6 +110,12 @@ func attach_hinge(point: Vector3, axis: Vector3) -> void:
 	angular_damp = tuning.hinge_damp * 4.0
 	_hinge_rest = global_basis
 	_hinge_age = 0.0
+
+
+## Resting rubble: stays where it is as static scenery (no simulation cost).
+func make_rubble() -> void:
+	freeze = true
+	freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
 
 
 func release_hinge() -> void:

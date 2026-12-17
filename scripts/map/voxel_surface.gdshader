@@ -31,6 +31,10 @@ uniform float emission_energy = 0.0;
 instance uniform float local_space = 0.0;
 instance uniform vec3 space_origin = vec3(0.0);
 instance uniform float tint_amount = 0.0;
+// Fresh break faces (vertex alpha 0) lighten toward dusty stone by this much; loose
+// pieces get a soft view-angle rim glow so they read against a dark room.
+instance uniform float fresh_amount = 0.0;
+instance uniform float rim_amount = 0.0;
 
 varying vec3 world_pos;
 varying vec3 world_nrm;
@@ -126,9 +130,17 @@ void fragment() {
 	shade -= g_line * groove * fade;
 
 	vec3 tint = mix(vec3(1.0), COLOR.rgb, tint_amount);
-	ALBEDO = clamp(base * shade * tint, 0.0, 1.0);
+	vec3 albedo = clamp(base * shade * tint, 0.0, 1.0);
+	if (COLOR.a < 0.5) {
+		albedo = mix(albedo, vec3(0.78, 0.72, 0.63) * shade, fresh_amount);
+	}
+	ALBEDO = albedo;
 	ROUGHNESS = roughness_value;
 	METALLIC = metallic_value;
 	SPECULAR = specular_value;
 	EMISSION = emission_color.rgb * emission_energy;
+	if (rim_amount > 0.0) {
+		float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.5);
+		EMISSION += albedo * rim * rim_amount + albedo * 0.06 * rim_amount;
+	}
 }

@@ -9,6 +9,8 @@ extends RefCounted
 
 const MAT_MASK: int = 15
 const CRACKED: int = 16
+## Fresh break face (where a part snapped off): drawn as lighter, dusty stone.
+const FRESH: int = 32
 
 var size: Vector3i
 var voxel_size: float = 0.05
@@ -179,7 +181,7 @@ func roughen(axis: int, plane: int, lo: Vector3i, hi: Vector3i, depth: float, se
 						old.push_back(by)
 						data[i] = 0
 					else:
-						data[i] = by | CRACKED
+						data[i] = by | FRESH
 						break
 
 

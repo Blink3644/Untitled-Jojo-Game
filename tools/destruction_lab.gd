@@ -177,11 +177,11 @@ func _count_above(y: float) -> int:
 
 
 func _host_carve(center: Vector3, radius: float, push: Vector3) -> void:
-	_send([VoxelStructure.CMD_CARVE, center, radius, push, _next_seed()])
+	_send(_host.make_carve(center, radius, push, _next_seed()))
 
 
 func _host_crumble(piece_id: int) -> void:
-	_send([VoxelStructure.CMD_CRUMBLE, piece_id, _next_seed()])
+	_send(_host.make_crumble(piece_id, _next_seed()))
 
 
 func _next_seed() -> int:
@@ -208,7 +208,7 @@ func _process(delta: float) -> bool:
 		var h: Array = _schedule.pop_front()
 		var r: float = _host.radius_for_damage(h[2])
 		if _host.touches(h[1], r):
-			_send([VoxelStructure.CMD_CARVE, h[1], r, h[3], _next_seed()])
+			_send(_host.make_carve(h[1], r, h[3], _next_seed()))
 	while not _queue.is_empty() and float(_queue[0][0]) <= _t:
 		_client.apply_command(_queue.pop_front()[1], true)
 	_snap_t += delta
