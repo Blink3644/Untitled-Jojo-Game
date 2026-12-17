@@ -44,7 +44,7 @@ extends Resource
 ## hit). Longer, for a move that keeps driving forward while it hits (dash barrage).
 @export var lunge_frames: int = 0
 ## Where the hit lands on the victim, which picks its flinch: &"head" (snaps back),
-## &"chest" (rocks back) or &"gut" (folds over). A move that hits more than once (a
+## &"chest" (rocks back), &"gut" (folds over) or &"legs" (the lead knee buckles). A move that hits more than once (a
 ## barrage) goes through the list hit by hit and starts over.
 @export var hit_zones: Array[StringName] = [&"head"]
 ## Movement speed while doing the move, as a fraction of walk speed.
@@ -72,7 +72,8 @@ func hits_on_frame(frame: int) -> bool:
 
 
 ## Zones a hit can be tagged with, in the order hit messages send them (index).
-const ZONES: Array[StringName] = [&"head", &"chest", &"gut"]
+## New zones go on the end, so older indices keep their meaning.
+const ZONES: Array[StringName] = [&"head", &"chest", &"gut", &"legs"]
 
 
 ## Which hit of the move lands on this frame (0 = the first; see hits_on_frame).

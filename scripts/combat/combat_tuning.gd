@@ -34,6 +34,14 @@ extends Resource
 ## previous move's recovery comes out the moment it can. Longer flows better.
 @export var attack_buffer_time: float = 0.2
 
+@export_group("Kicks")
+## The kick button: a front kick to the gut, or with the stick held back a low kick to the legs.
+@export var front_kick: MoveData
+@export var low_kick: MoveData
+## How far back (toward the camera) the stick must be pulled for the low kick, 0..1
+## (0.5: S alone, or the stick past halfway down).
+@export var kick_back_threshold: float = 0.5
+
 @export_group("Dash attacks")
 ## An attack pressed late in a dash, or just after one, comes out as its dash version.
 @export var dash_jab: MoveData

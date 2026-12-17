@@ -264,6 +264,12 @@ extends Resource
 ## A hit that lands on the chest (HitSpot): the chest rocks back from the blow, the head
 ## follows less (degrees added, back = +x, like hit_pose).
 @export var hit_chest_pose: Dictionary = {}
+## A hit that lands on the legs (a low kick): the lead knee buckles and the body dips
+## toward it (degrees added, like hit_pose). The hips sink hit_legs_sink metres and are
+## pushed back hit_legs_push_scale times as far as a head hit.
+@export var hit_legs_pose: Dictionary = {}
+@export var hit_legs_sink: float = 0.06
+@export var hit_legs_push_scale: float = 0.4
 ## Added to a jab's or heavy's strike pose (right hand; mirrored for the left) when the
 ## move lands on the head or the gut (MoveData.hit_zones): the fist rises to the face or
 ## sinks into the body. The authored poses land on the chest.
@@ -329,6 +335,15 @@ extends Resource
 @export var knee_hop: float = 0.1
 ## The crouch before the knee leaves the ground (metres the hips sink in the chamber).
 @export var knee_dip: float = 0.05
+## Kicks (the right leg; mirrored for the left): the knee chambers up, then the leg snaps
+## out. Front kick: a push kick, heel into the gut. Low kick: a round kick, the hips turn
+## over and the shin swings into the thigh. The kicking leg runs on the arm's clock.
+@export var front_kick_chamber_pose: Dictionary = {}
+@export var front_kick_pose: Dictionary = {}
+@export var low_kick_chamber_pose: Dictionary = {}
+@export var low_kick_pose: Dictionary = {}
+## How far the hips travel forward (x) and down (y) into a kick, metres (like heavy_body_shift).
+@export var kick_body_shift: Vector2 = Vector2(0.06, 0.0)
 ## Barrage clash: braced legs and a lean into the other barrage, laid over the barrage.
 @export var clash_pose: Dictionary = {}
 @export var clash_drop: float = 0.08

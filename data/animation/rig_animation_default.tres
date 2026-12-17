@@ -268,6 +268,15 @@ hit_chest_pose = {
 "shin_r": Vector3(-10, 0, 0),
 "torso": Vector3(16, 0, 0)
 }
+hit_legs_pose = {
+"arm_l": Vector3(-8, 0, -10),
+"arm_r": Vector3(-8, 0, 10),
+"head": Vector3(-4, 0, 6),
+"hips": Vector3(0, 0, 8),
+"leg_l": Vector3(14, 0, 0),
+"shin_l": Vector3(-38, 0, 0),
+"torso": Vector3(-8, 0, 6)
+}
 hit_frames = 15
 hit_heavy_scale = 1.35
 hit_heavy_frames = 30
@@ -440,6 +449,57 @@ knee_pose = {
 }
 knee_hop = 0.1
 knee_dip = 0.05
+front_kick_chamber_pose = {
+"arm_l": Vector3(60, 0, -15),
+"arm_r": Vector3(40, 0, 15),
+"foot_r": Vector3(10, 0, 0),
+"forearm_l": Vector3(100, 0, 0),
+"forearm_r": Vector3(100, 0, 0),
+"hips": Vector3(0, -10, 0),
+"leg_l": Vector3(6, 0, 0),
+"leg_r": Vector3(80, 0, 0),
+"shin_l": Vector3(-25, 0, 0),
+"shin_r": Vector3(-110, 0, 0),
+"torso": Vector3(6, 5, 0)
+}
+front_kick_pose = {
+"arm_l": Vector3(60, 0, -15),
+"arm_r": Vector3(-20, 0, 15),
+"foot_r": Vector3(25, 0, 0),
+"forearm_l": Vector3(100, 0, 0),
+"forearm_r": Vector3(60, 0, 0),
+"head": Vector3(-10, 0, 0),
+"hips": Vector3(0, -5, 0),
+"leg_l": Vector3(5, 0, 0),
+"leg_r": Vector3(85, 0, 0),
+"shin_l": Vector3(-15, 0, 0),
+"shin_r": Vector3(-8, 0, 0),
+"torso": Vector3(14, 0, 0)
+}
+low_kick_chamber_pose = {
+"arm_l": Vector3(60, 0, -15),
+"arm_r": Vector3(50, 0, 15),
+"forearm_l": Vector3(100, 0, 0),
+"forearm_r": Vector3(100, 0, 0),
+"hips": Vector3(0, 10, 0),
+"leg_r": Vector3(30, 0, 25),
+"shin_l": Vector3(-25, 0, 0),
+"shin_r": Vector3(-70, 0, 0),
+"torso": Vector3(0, -10, 0)
+}
+low_kick_pose = {
+"arm_l": Vector3(60, 0, -15),
+"arm_r": Vector3(-10, 0, 30),
+"foot_r": Vector3(-30, 0, 0),
+"forearm_l": Vector3(100, 0, 0),
+"forearm_r": Vector3(70, 0, 0),
+"hips": Vector3(0, 45, 0),
+"leg_r": Vector3(45, 0, 35),
+"shin_l": Vector3(-20, 0, 0),
+"shin_r": Vector3(-10, 0, 0),
+"torso": Vector3(8, -25, 0)
+}
+kick_body_shift = Vector2(0.06, 0)
 clash_pose = {
 "foot_r": Vector3(15, 0, 0),
 "head": Vector3(10, 0, 0),

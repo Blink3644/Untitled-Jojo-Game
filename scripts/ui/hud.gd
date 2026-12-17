@@ -45,8 +45,8 @@ func _ready() -> void:
 
 func _build() -> void:
 	_ping_label.position = Vector2(30, 100)
-	_controls_label.text = "LMB jab   R heavy   E barrage (hold)   F guard (hold)   Q dash   G grab   C breathe   Tab lock-on   Space jump   Shift sprint   Esc menu"
-	_controls_label.tooltip_text = "Hold breathe to charge Hamon. Once charged, your next jab is a Hamon strike and your next heavy (at a fuller charge) is the Hamon special.\nF8 saves the last 15 seconds as a clip for bug reports.\nController: X jab, Y heavy, RB barrage, LB guard, B dash, RT grab, LT breathe, R3 lock-on, A jump, L3 sprint, Share save clip"
+	_controls_label.text = "LMB jab   R heavy   E barrage (hold)   F guard (hold)   Q dash   G grab   V kick (S+V low kick)   C breathe   Tab lock-on   Space jump   Shift sprint   Esc menu"
+	_controls_label.tooltip_text = "Hold breathe to charge Hamon. Once charged, your next jab is a Hamon strike and your next heavy (at a fuller charge) is the Hamon special.\nF8 saves the last 15 seconds as a clip for bug reports.\nController: X jab, Y heavy, RB barrage, LB guard, B dash, RT grab, D-pad down kick (stick back for a low kick), LT breathe, R3 lock-on, A jump, L3 sprint, Share save clip"
 	for side: int in 2:
 		var bar := HealthBar.new()
 		bar.size = Vector2(BAR_WIDTH, BAR_HEIGHT)

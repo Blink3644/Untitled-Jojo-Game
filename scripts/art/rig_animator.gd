@@ -88,7 +88,8 @@ var _virtual_root: Transform3D = Transform3D.IDENTITY
 # Punch state: side "l"/"r" or "" when idle; clock in 60 fps frames.
 var _punch_side: String = ""
 var _punch_heavy: bool = false
-## Which attack the punch clock is playing: "jab", "heavy", "dash_jab" or "knee".
+## Which attack the punch clock is playing: "jab", "heavy", "dash_jab", "knee",
+## "finisher", "front_kick" or "low_kick".
 var _move_kind: String = ""
 ## Perfect block (deflect) and parried stagger clocks, in frames; -1 when not playing.
 var _deflect_t: float = -1.0
@@ -302,7 +303,9 @@ func play_move(side: String, heavy: bool, startup: int, active: int, recovery: i
 
 ## Plays an attack by kind: "jab", "heavy", "dash_jab" (a long lunging straight),
 ## "finisher" (the barrage finisher's straight, finisher_pose) or
-## "knee" (a flying knee with the rear leg). Unknown kinds play as a jab or heavy.
+## "knee" (a flying knee with the rear leg), "front_kick" (a push kick to the gut) or
+## "low_kick" (a round kick to the thigh); `side` is the striking leg for the knee and
+## kicks. Unknown kinds play as a jab or heavy.
 func play_move_kind(side: String, kind: StringName, startup: int, active: int, recovery: int) -> void:
 	var k: String = String(kind)
 	play_move(side, k != "jab", startup, active, recovery)
@@ -987,6 +990,12 @@ func _apply_punch(pose: Dictionary) -> bool:
 	elif _move_kind == "knee" and not t.knee_pose.is_empty():
 		out_src = t.knee_pose
 		chamber_src = t.knee_chamber_pose
+	elif _move_kind == "front_kick" and not t.front_kick_pose.is_empty():
+		out_src = t.front_kick_pose
+		chamber_src = t.front_kick_chamber_pose
+	elif _move_kind == "low_kick" and not t.low_kick_pose.is_empty():
+		out_src = t.low_kick_pose
+		chamber_src = t.low_kick_chamber_pose
 	elif _move_kind == "finisher" and not t.finisher_pose.is_empty():
 		out_src = t.finisher_pose
 		if not t.finisher_chamber_pose.is_empty():
@@ -1007,7 +1016,9 @@ func _apply_punch(pose: Dictionary) -> bool:
 	var snap: bool = false
 	var base: Dictionary = pose.duplicate()
 	for key: String in keys:
-		var lead: float = float(t.punch_lead.get(_lead_group(key), 0.0))
+		# A kicking leg is the strike, so it runs on the arm's clock, not ahead with the hips.
+		var group: String = "arm" if _is_kick() and key.ends_with("_" + _punch_side) and _lead_group(key) == "hips" and key != "hips" else _lead_group(key)
+		var lead: float = float(t.punch_lead.get(group, 0.0))
 		var w: Vector2 = _punch_weights(_punch_t + lead)
 		# Coming back from the strike, a part that has a strike pose returns straight to
 		# rest instead of swinging back through the wind-up (no loop on the way home).
@@ -1038,13 +1049,16 @@ func _apply_punch(pose: Dictionary) -> bool:
 	var snap_start: float = float(maxi(_p_startup - t.snap_frames, 0))
 	snap = f >= snap_start and f < _p_startup + _p_active + _follow_frames()
 	_punch_stiff = f < snap_start
-	if f >= _p_startup - t.smear_frames and f < _p_startup and _smear_left <= 0.0 and _smear_side == "":
+	if f >= _p_startup - t.smear_frames and f < _p_startup and _smear_left <= 0.0 and _smear_side == "" and not _is_kick():
 		_smear_side = _punch_side
 		_smear_left = float(t.smear_frames)
 	# Weight rocks back into the wind-up, then drives forward and down into the punch.
 	var wb: Vector2 = _punch_weights(_punch_t + float(t.punch_lead.get("hips", 0.0)))
 	var shift: Vector2 = t.heavy_body_shift if _punch_heavy else t.jab_body_shift
 	var wind: Vector2 = t.heavy_wind_shift if _punch_heavy else t.jab_wind_shift
+	if _is_kick():
+		shift = t.kick_body_shift
+		wind = Vector2.ZERO
 	_hips_offset += Vector3(0, -shift.y, -shift.x) * wb.y
 	if _move_kind == "knee":
 		_hips_offset.y += t.knee_hop * wb.y - t.knee_dip * wb.x * (1.0 - wb.y)
@@ -1110,12 +1124,16 @@ func _drop_streak() -> void:
 	if _punch_side == "" or _freeze_left > 0.0:
 		return
 	var streaks: int = tuning.heavy_streak if _punch_heavy else tuning.jab_streak
-	if _move_kind == "knee":
+	if _move_kind == "knee" or _is_kick():
 		streaks = 0
 	var snap_start: float = float(maxi(_p_startup - tuning.snap_frames, 0))
 	if _streak_done < streaks and _punch_t > snap_start and _punch_t < float(_p_startup):
 		_spawn_afterimage(_punch_side)
 		_streak_done += 1
+
+
+func _is_kick() -> bool:
+	return _move_kind == "front_kick" or _move_kind == "low_kick"
 
 
 func _follow_frames() -> int:
@@ -1433,9 +1451,12 @@ func _apply_hit(pose: Dictionary) -> void:
 	var roll: float = t.hit_variant_roll * turn
 	if take != 0:
 		size *= t.hit_variant_scale
-	var body: bool = _hit_zone == &"gut" or _hit_zone == &"legs"
+	var legs: bool = _hit_zone == &"legs" and not t.hit_legs_pose.is_empty()
+	var body: bool = (_hit_zone == &"gut" or _hit_zone == &"legs") and not legs
 	var over: Dictionary = t.hit_pose
-	if body and not t.hit_body_pose.is_empty():
+	if legs:
+		over = t.hit_legs_pose
+	elif body and not t.hit_body_pose.is_empty():
 		over = t.hit_body_pose
 	elif _hit_zone == &"chest" and not t.hit_chest_pose.is_empty():
 		over = t.hit_chest_pose
@@ -1450,6 +1471,9 @@ func _apply_hit(pose: Dictionary) -> void:
 	if body:
 		# Folding over the blow: the hips are driven back and the knees give more.
 		push = Vector2(push.x * t.hit_body_push_scale, push.y + t.hit_body_sink)
+	elif legs:
+		# The leg is knocked out from under: the hips drop, barely pushed back.
+		push = Vector2(push.x * t.hit_legs_push_scale, push.y + t.hit_legs_sink)
 	_hips_offset += Vector3(0, -push.y, push.x * _hit_sign) * k
 
 
@@ -1611,9 +1635,9 @@ func _plant_feet(dt: float, gait: float) -> void:
 		if stepping_side == drag_side:
 			(_feet[drag_side] as Dictionary)["step"] = -1.0
 			stepping_side = ""
-	# The flying knee's leg leaves the ground (the punch side's rear leg, mirrored).
+	# The flying knee's or a kick's leg leaves the ground (the punch side's rear leg, mirrored).
 	var knee_leg: String = ""
-	if _move_kind == "knee" and _punch_side != "":
+	if (_move_kind == "knee" or _is_kick()) and _punch_side != "":
 		knee_leg = _punch_side
 	for side: String in SIDES:
 		if not _has_leg(side):

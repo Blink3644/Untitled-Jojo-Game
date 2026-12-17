@@ -60,6 +60,7 @@ var _light_buffer: float = 0.0
 var _heavy_buffer: float = 0.0
 var _dash_buffer: float = 0.0
 var _grab_buffer: float = 0.0
+var _kick_buffer: float = 0.0
 ## Where the local player last chose to face (kept while the stick is idle).
 var _input_face: float = 0.0
 
@@ -212,6 +213,8 @@ func _simulate(f: NetCodec.InputFrame) -> FighterSim.StepResult:
 	b.heavy = f.heavy
 	b.dash = f.dash
 	b.grab = f.grab
+	b.kick = f.kick
+	b.stick = f.move
 	b.barrage = f.barrage
 	b.guard = f.guard
 	b.breathe = f.breathe
@@ -319,17 +322,21 @@ func _gather_input(delta: float) -> NetCodec.InputFrame:
 			_dash_buffer = combat.attack_buffer_time
 		if Input.is_action_just_pressed(&"grab"):
 			_grab_buffer = combat.attack_buffer_time
+		if Input.is_action_just_pressed(&"kick"):
+			_kick_buffer = combat.attack_buffer_time
 	f.yaw = _camera_rig.yaw if _camera_rig != null else 0.0
 	f.jump = _jump_buffer > 0.0
 	f.light = _light_buffer > 0.0
 	f.heavy = _heavy_buffer > 0.0
 	f.dash = _dash_buffer > 0.0
 	f.grab = _grab_buffer > 0.0
+	f.kick = _kick_buffer > 0.0
 	_jump_buffer = maxf(0.0, _jump_buffer - delta)
 	_light_buffer = maxf(0.0, _light_buffer - delta)
 	_heavy_buffer = maxf(0.0, _heavy_buffer - delta)
 	_dash_buffer = maxf(0.0, _dash_buffer - delta)
 	_grab_buffer = maxf(0.0, _grab_buffer - delta)
+	_kick_buffer = maxf(0.0, _kick_buffer - delta)
 	# Face the lock-on target, else the way we move, else keep the last facing.
 	if lock_target != null and not is_instance_valid(lock_target):
 		lock_target = null
@@ -506,6 +513,8 @@ func _use_buffers(r: FighterSim.StepResult) -> void:
 		_dash_buffer = 0.0
 	if r.used_grab:
 		_grab_buffer = 0.0
+	if r.used_kick:
+		_kick_buffer = 0.0
 
 
 # --- Lock-on ---------------------------------------------------------------------
@@ -985,6 +994,12 @@ func _start_animation(s: FighterState) -> void:
 			var kind: StringName = &"knee" if knee else &"dash_jab"
 			if not _anim_call(&"play_move_kind", ["r", kind, dm.startup, dm.active, dm.recovery]):
 				_animator.play_move("r", knee, dm.startup, dm.active, dm.recovery)
+		A.FRONT_KICK, A.LOW_KICK:
+			# Both kicks are thrown with the rear (right) leg.
+			var km: MoveData = FighterSim.move_of(s, combat)
+			var kick_kind: StringName = &"front_kick" if s.action == A.FRONT_KICK else &"low_kick"
+			if not _anim_call(&"play_move_kind", ["r", kick_kind, km.startup, km.active, km.recovery]):
+				_animator.play_move("r", true, km.startup, km.active, km.recovery)
 		A.BARRAGE, A.DASH_BARRAGE:
 			_animator.cancel_moves()
 			_animator.start_barrage()

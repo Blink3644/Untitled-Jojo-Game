@@ -27,6 +27,7 @@ func _initialize() -> void:
 	_test_perfect_block()
 	_test_slow_time()
 	_test_dash_attacks()
+	_test_kicks()
 	_test_barrage_clash()
 	_test_grab()
 	_test_hit_geometry()
@@ -60,7 +61,8 @@ func _test_hit_zones() -> void:
 	var t: CombatTuning = load("res://data/combat/combat_tuning.tres")
 	var moves: Array[MoveData] = t.jabs.duplicate()
 	moves.append_array([t.heavy, t.dash_jab, t.dash_heavy, t.barrage, t.dash_barrage,
-		t.barrage_finisher, t.hamon_strike, t.hamon_special, t.throw_knee, t.throw_finish, t.clash_finisher])
+		t.barrage_finisher, t.hamon_strike, t.hamon_special, t.throw_knee, t.throw_finish, t.clash_finisher,
+		t.front_kick, t.low_kick])
 	for m: MoveData in moves:
 		_check(m != null and not m.hit_zones.is_empty(), "every move says where it lands")
 		if m != null:
@@ -72,6 +74,10 @@ func _test_hit_zones() -> void:
 	_check(t.jabs[0].zone_for_hit(0) == &"head", "the first jab is thrown at the head")
 	_check(t.heavy.zone_for_hit(0) == &"gut", "the heavy is thrown low, into the gut")
 	_check(t.dash_heavy.zone_for_hit(0) == &"gut", "the knee goes to the gut")
+	# Kicks are the low attacks: the front kick's heel meets the gut, the low kick the thigh.
+	_check(t.front_kick.zone_for_hit(0) == &"gut", "the front kick lands in the gut")
+	_check(t.low_kick.zone_for_hit(0) == &"legs", "the low kick lands on the legs")
+	_check(not anim_t_kicks().hit_legs_pose.is_empty(), "a legs hit has its own flinch")
 	var anim_t: RigAnimationTuning = load("res://data/animation/rig_animation_default.tres")
 	_check(not anim_t.aim_head_pose.is_empty() and not anim_t.aim_gut_pose.is_empty(), "head and gut punches have aim poses")
 	var b: MoveData = t.barrage
@@ -87,8 +93,56 @@ func _test_hit_zones() -> void:
 	odd.hit_zones = []
 	_check(odd.zone_for_hit(5) == &"head", "an empty list falls back to the head")
 	_check(MoveData.zone_from_index(2) == &"gut", "a hit message's zone index reads back")
-	_check(MoveData.zone_from_index(99) == &"gut", "a zone past the end is clamped")
+	_check(MoveData.zone_from_index(99) == &"legs", "a zone past the end is clamped")
+	_check(MoveData.zone_from_index(3) == &"legs", "the legs zone has its own index")
 	_check(MoveData.zone_from_index("x") == &"head", "a malformed zone is the head")
+
+
+func anim_t_kicks() -> RigAnimationTuning:
+	return load("res://data/animation/rig_animation_default.tres")
+
+
+func _test_kicks() -> void:
+	var kick := _buttons()
+	kick.kick = true
+	var back_kick := _buttons()
+	back_kick.kick = true
+	back_kick.stick = Vector2(0.0, 1.0)
+	var side_kick := _buttons()
+	side_kick.kick = true
+	side_kick.stick = Vector2(1.0, 0.2)
+	var s := FighterState.new()
+	var r: FighterSim.StepResult = FighterSim.step(s, kick, Combat)
+	_check(s.action == FighterState.Action.FRONT_KICK and r.used_kick, "kick is the front kick")
+	_check(s.is_attacking() and s.is_kick(), "a kick is an attack")
+	s = FighterState.new()
+	FighterSim.step(s, back_kick, Combat)
+	_check(s.action == FighterState.Action.LOW_KICK, "kick with the stick back is the low kick")
+	s = FighterState.new()
+	FighterSim.step(s, side_kick, Combat)
+	_check(s.action == FighterState.Action.FRONT_KICK, "kick with the stick to the side stays the front kick")
+	# The front kick lands once on its startup frame, then ends after its recovery.
+	s = FighterState.new()
+	FighterSim.step(s, kick, Combat)
+	var idle := _buttons()
+	var hits: int = 0
+	for i: int in Combat.front_kick.total_frames() + 2:
+		if FighterSim.step(s, idle, Combat).hit_move == Combat.front_kick:
+			hits += 1
+	_check(hits == 1 and s.action == FighterState.Action.NONE, "the front kick hits once and ends")
+	# Readable startup, punishable on block (the attacker recovers after the blocker).
+	for m: MoveData in [Combat.front_kick, Combat.low_kick]:
+		_check(m.startup >= Combat.jabs[0].startup, "%s is no faster than a jab" % m.resource_path.get_file())
+		_check(m.active + m.recovery > m.blockstun, "%s is minus on block" % m.resource_path.get_file())
+	_check(Combat.low_kick.startup < Combat.front_kick.startup, "the low kick comes out faster than the front kick")
+	_check(not Combat.front_kick.guard_break and not Combat.low_kick.guard_break, "kicks don't break guard")
+	# A kick can't come out mid-jab.
+	s = FighterState.new()
+	var light := _buttons()
+	light.light = true
+	FighterSim.step(s, light, Combat)
+	FighterSim.step(s, kick, Combat)
+	_check(s.action == FighterState.Action.JAB, "a kick waits for the jab to end")
 
 
 func _test_input_roundtrip() -> void:
@@ -109,6 +163,9 @@ func _test_input_roundtrip() -> void:
 	_check(back.heavy and back.guard and not back.light and not back.dash and not back.barrage, "roundtrip keeps fight buttons")
 	_check(back.breathe, "roundtrip keeps breathe")
 	_check(not back.grab, "roundtrip keeps grab off")
+	_check(not back.kick, "roundtrip keeps kick off")
+	f.kick = true
+	_check(Codec.unpack_input(Codec.pack_input(f)).kick, "roundtrip keeps kick")
 	f.grab = true
 	_check(Codec.unpack_input(Codec.pack_input(f)).grab, "roundtrip keeps grab")
 	_check(is_equal_approx(back.face, -2.0), "roundtrip keeps facing")

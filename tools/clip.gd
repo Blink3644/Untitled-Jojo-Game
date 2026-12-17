@@ -260,6 +260,10 @@ func _move_data(n: String, index: int) -> MoveData:
 			return combat.dash_barrage
 		"barrage_finisher", "finisher":
 			return combat.barrage_finisher
+		"front_kick":
+			return combat.front_kick
+		"low_kick":
+			return combat.low_kick
 		"clash":
 			return combat.barrage
 	return null
@@ -353,6 +357,8 @@ func _animate_start(k: String, m: MoveData) -> void:
 		a_anim.play_move("r" if k == "hamon_special" else "l", true, m.startup, m.active, m.recovery)
 	elif k == "dash_jab" or k == "knee" or k == "dash_heavy":
 		a_anim.play_move_kind("r", &"knee" if k != "dash_jab" else &"dash_jab", m.startup, m.active, m.recovery)
+	elif k == "front_kick" or k == "low_kick":
+		a_anim.play_move_kind("r", StringName(k), m.startup, m.active, m.recovery)
 	elif k.contains("barrage") and not _is_finisher(k):
 		a_anim.cancel_moves()
 		a_anim.start_barrage()
@@ -477,7 +483,7 @@ func _fx(point: Vector3, kind: HitFx.Kind) -> void:
 func _print_contact_height(m: MoveData, zone: StringName) -> void:
 	var best_y: float = NAN
 	var best_d: float = INF
-	for part: String in ["hand_l", "hand_r", "shin_l", "shin_r"]:
+	for part: String in ["hand_l", "hand_r", "shin_l", "shin_r", "foot_l", "foot_r"]:
 		var n: Node3D = a_model.get_part(part)
 		if n == null:
 			continue
@@ -487,10 +493,12 @@ func _print_contact_height(m: MoveData, zone: StringName) -> void:
 			best_y = n.global_position.y - b_pivot.global_position.y
 	var head: Node3D = b_model.get_part("head")
 	var torso: Node3D = b_model.get_part("torso")
-	print("[contact] %s hit %d tagged %s: limb at %.2f m (victim neck %.2f, waist %.2f)" % [
+	var knee: Node3D = b_model.get_part("shin_l")
+	print("[contact] %s hit %d tagged %s: limb at %.2f m (victim neck %.2f, waist %.2f, knee %.2f)" % [
 		m.resource_path.get_file().get_basename(), hits + 1, zone, best_y,
 		head.global_position.y - b_pivot.global_position.y if head != null else NAN,
-		torso.global_position.y - b_pivot.global_position.y if torso != null else NAN])
+		torso.global_position.y - b_pivot.global_position.y if torso != null else NAN,
+		knee.global_position.y - b_pivot.global_position.y if knee != null else NAN])
 
 
 ## Between the attacker's leading fist and the defender's chest, like Arena.contact_point.
