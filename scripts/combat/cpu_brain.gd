@@ -401,7 +401,8 @@ func _pick_plan(my: FighterState, their: FighterState, dist: float, t: CombatTun
 
 
 ## You're knocked down (hits pass through you): it drops any attack, walks into reach and,
-## by chance, times a jab, or a grab if you like to block, to land as you get up.
+## by chance, times a jab, or a grab if you like to block, to land just after you get up
+## (wakeup_delay ticks late, so you have time to raise your guard).
 func _wake_up(my: FighterState, their: FighterState, dist: float, toward: Vector2, side: Vector2, t: CombatTuning, f: NetCodec.InputFrame) -> Vector2:
 	if _plan != Plan.NONE and _jabs_started == 0 and not my.is_attacking():
 		_plan = Plan.NONE
@@ -417,7 +418,7 @@ func _wake_up(my: FighterState, their: FighterState, dist: float, toward: Vector
 	var m: MoveData = t.grab if _wakeup_plan == Plan.GRAB else t.jabs[0]
 	var reach: float = TUNING.grab_range if _wakeup_plan == Plan.GRAB else TUNING.attack_range - 0.3
 	var left: int = their.stun - their.frame - _reaction()  # ticks until they're up
-	if left <= m.startup - 1 and dist < reach + 0.3:
+	if left <= m.startup - 1 - TUNING.wakeup_delay[difficulty] and dist < reach + 0.3:
 		_start(_wakeup_plan)
 		_wakeup_plan = Plan.NONE
 		return _run_plan(my, their, dist, toward, side, t, f)

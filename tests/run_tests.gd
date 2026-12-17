@@ -1149,8 +1149,17 @@ func _test_cpu_brain() -> void:
 		if my.action == FighterState.Action.HAMON_SPECIAL:
 			spent_special += 1
 	_check(spent_special >= 30, "hard cpu saves a full meter for the Hamon special (%d of 50)" % spent_special)
+	# A guard held while knocked down is up on the first frame back on your feet.
+	var downed := FighterState.new()
+	FighterSim.reset(downed, Combat)
+	downed.action = FighterState.Action.KNOCKDOWN
+	downed.stun = Combat.knockdown_frames
+	var hold_guard := _buttons()
+	hold_guard.guard = true
+	_run(downed, hold_guard, Combat.knockdown_frames)
+	_check(downed.action == FighterState.Action.GUARD, "a guard held through a knockdown is up as you rise")
 	# You're knocked down (no hits land): Hard never swings at you on the ground, and
-	# times its jab to land as you get up.
+	# times its jab to land just after you get up, leaving time to guard.
 	var early: int = 0
 	var on_rise: int = 0
 	var jab0: MoveData = Combat.jabs[0]
@@ -1165,15 +1174,16 @@ func _test_cpu_brain() -> void:
 			if k - r >= Combat.knockdown_frames:
 				s = _cpu_seen(FighterState.Action.NONE, -1)
 			return s
-		for k: int in Combat.knockdown_frames + 12:
+		for k: int in Combat.knockdown_frames + tuning.wakeup_delay[2] + 12:
 			my = _cpu_run(brain, my, func(_k: int) -> FighterState: return down.call(k), 1, 1.4)
 			if my.is_attacking() and my.frame == jab0.startup:
-				if k < Combat.knockdown_frames:
+				var delay: int = tuning.wakeup_delay[2]
+				if k < Combat.knockdown_frames + delay:
 					early += 1
-				elif k <= Combat.knockdown_frames + 4:
+				elif k <= Combat.knockdown_frames + delay + 4:
 					on_rise += 1
 				break
-	_check(early == 0, "hard cpu doesn't swing at a knocked-down fighter (%d early)" % early)
+	_check(early == 0, "hard cpu's wake-up jab leaves time to guard (%d too early)" % early)
 	_check(on_rise >= 25, "hard cpu times a jab to land as you get up (%d of 50)" % on_rise)
 	# In a clash it mashes barrage at its difficulty's pace.
 	var masher := CpuBrain.new(CpuBrain.Difficulty.NORMAL, 1)

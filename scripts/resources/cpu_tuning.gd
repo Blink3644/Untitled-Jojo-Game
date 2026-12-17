@@ -24,6 +24,9 @@ extends Resource
 @export var break_chance: Array[float] = [0.2, 0.5, 0.75]
 ## Chance it punishes an opening it sees (your whiff, recovery or stagger).
 @export var punish_chance: Array[float] = [0.3, 0.65, 0.9]
+## Knockdowns: its wake-up jab or grab lands this many ticks after you're back up, so a
+## guard pressed a little late still blocks (a guard held while down blocks it anyway).
+@export var wakeup_delay: Array[int] = [14, 8, 5]
 ## Barrage clash: it presses barrage this many ticks out of every period (60/period taps per s).
 @export var clash_mash_period: Array[int] = [11, 8, 6]
 
