@@ -921,6 +921,11 @@ func _pin_to_thrower(delta: float) -> void:
 			if d < best:
 				best = d
 				thrower = p
+	# Donut's rip pulls the fist back to the chest: from then on the body lets go of the
+	# arm (it would otherwise be dragged back through the attacker) and eases back to
+	# where it really stands, flung by the rip's knockback.
+	if thrower != null and impaled and thrower.display_fight.frame >= _animator.tuning.impale_release_frame:
+		thrower = null
 	_pin_w = move_toward(_pin_w, 1.0 if thrower != null else 0.0, delta * (_animator.tuning.pin_in_rate if thrower != null else _animator.tuning.pin_out_rate))
 	if thrower != null and impaled:
 		_align_to_arm(thrower)
@@ -970,7 +975,7 @@ func _align_to_arm(attacker: Player) -> void:
 ## Dev (--film-donut): how far the fist is from the hole's line (cm, should be ~0), the
 ## angle between arm and hole, and the two heads' and chests' gaps, every 4 frames.
 func _report_impale(attacker: Player) -> void:
-	if Engine.get_process_frames() % 4 != 0:
+	if Engine.get_process_frames() % 2 != 0:
 		return
 	var hand: Node3D = attacker._animator.rig.get("hand_r", null) as Node3D
 	var forearm: Node3D = attacker._animator.rig.get("forearm_r", null) as Node3D
@@ -992,7 +997,18 @@ func _report_impale(attacker: Player) -> void:
 		if ma == null or mb == null or ma.mesh == null or mb.mesh == null:
 			return a.global_position.distance_to(b.global_position)
 		return (ma.global_transform * ma.mesh.get_aabb().get_center()).distance_to(mb.global_transform * mb.mesh.get_aabb().get_center())
-	var touch: Dictionary = _overlap_with(attacker)
+	var touch: Dictionary = {}
+	var ahead: float = (_visual.global_position - attacker.global_position).dot(Basis(Vector3.UP, attacker.facing_yaw()) * Vector3.FORWARD)
+	var fwd: Vector3 = Basis(Vector3.UP, attacker.facing_yaw()) * Vector3.FORWARD
+	var hole_w: Vector3 = (anchor[0] as Node3D).global_transform * (anchor[1] as Vector3)
+	print("[donut-side] attacker frame %d, ahead of attacker: victim root %.2f, drawn feet %.2f, hole %.2f, hand %.2f, attacker drawn %.2f" % [attacker.display_fight.frame,
+		(global_position - attacker.global_position).dot(fwd), ahead, (hole_w - attacker.global_position).dot(fwd), (hand.global_position - attacker.global_position).dot(fwd),
+		(attacker._visual.global_position - attacker.global_position).dot(fwd)])
+	var right: Vector3 = fwd.cross(Vector3.UP)
+	var sh: Node3D = attacker._animator.rig.get("arm_r", null) as Node3D
+	print("[donut-side]   hand right %.2f up %.2f; shoulder ahead %.2f right %.2f up %.2f; arm dir %s" % [(hand.global_position - attacker.global_position).dot(right), hand.global_position.y - attacker.global_position.y,
+		(sh.global_position - attacker.global_position).dot(fwd), (sh.global_position - attacker.global_position).dot(right), sh.global_position.y - attacker.global_position.y,
+		Vector3((hand.global_position - sh.global_position).dot(right), hand.global_position.y - sh.global_position.y, (hand.global_position - sh.global_position).dot(fwd)).snappedf(0.01)])
 	print("[donut-check] f=%d fist off hole line %.1f cm, out the back %.1f cm, arm vs hole %.0f deg, heads %.2f m, chests %.2f m, body turn %.0f/%.0f/%.0f deg, overlap %s" % [
 		Engine.get_process_frames(), miss * 100.0, off.dot(axis) * 100.0, rad_to_deg(along.angle_to(axis)), gap.call("head"), gap.call("torso"), rad_to_deg(_visual.rotation.x), rad_to_deg(angle_difference(_facing_yaw, _visual.rotation.y)), rad_to_deg(_visual.rotation.z), touch])
 

@@ -349,6 +349,11 @@ extends Resource
 ## Donut: how far (degrees) the impaled body may tilt to lie along a raised or lowered
 ## punching arm. It always turns fully round the vertical to face along the arm.
 @export var impale_max_tilt: float = 12.0
+## Donut: the attacker's hold frame at which the impaled body lets go of the arm and
+## eases back to where it stands. Must be no later than the frame donut_hold_track
+## starts pulling the fist back for the rip (46), or the body is dragged back through
+## the attacker.
+@export var impale_release_frame: int = 46
 ## Body height (metres) the Donut hole's height fraction is taken of.
 @export var impale_body_height: float = 1.9
 
