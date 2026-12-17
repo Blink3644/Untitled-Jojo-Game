@@ -65,6 +65,24 @@ func _ready() -> void:
 	preview_state("intact")
 
 
+## Every solid box of the hall itself (not the city outside), for voxel destruction:
+## [key, Transform3D, size]. Includes the intact breakable bay.
+func hall_boxes() -> Array:
+	var out: Array = []
+	var bounds := AABB(Vector3(-HALF_X - 1.0, -1.0, -HALF_Z - 1.0), Vector3(HALF_X * 2.0 + 2.0, CEILING + 2.0, HALF_Z * 2.0 + 2.0))
+	for b: Array in _static.boxes + _intact_kit.boxes:
+		var key: StringName = b[0]
+		if key == &"flame" or key == &"glass" or key == &"sand" or key == &"city":
+			continue
+		if bounds.has_point((b[1] as Transform3D).origin):
+			out.append(b)
+	return out
+
+
+func kit_material(key: StringName) -> Material:
+	return _static.get_material(key)
+
+
 ## Where fighters spawn: two transforms facing each other across the middle of the hall.
 func spawn_points() -> Array[Transform3D]:
 	var a := Transform3D(Basis(Vector3.UP, 0.0), Vector3(0, 0, 5.5))

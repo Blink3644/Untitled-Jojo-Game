@@ -19,6 +19,8 @@ var body: StaticBody3D
 var _tools: Dictionary = {}       # StringName -> SurfaceTool
 var _materials: Dictionary = {}   # StringName -> Material
 var _counts: Dictionary = {}      # StringName -> boxes added
+## Every box added: [key, Transform3D, size]. Voxel destruction rebuilds map parts from it.
+var boxes: Array = []
 
 
 func _init(parent: Node3D, collision_layer: int = 1) -> void:
@@ -40,6 +42,10 @@ func material(key: StringName, params: Dictionary) -> ShaderMaterial:
 	return m
 
 
+func get_material(key: StringName) -> Material:
+	return _materials.get(key)
+
+
 ## Any other material (glass, flames) under a key.
 func custom_material(key: StringName, m: Material) -> void:
 	_materials[key] = m
@@ -54,6 +60,7 @@ func box(key: StringName, center: Vector3, size: Vector3, collide: bool = true, 
 		center = (lo + hi) * 0.5
 		size = hi - lo
 	var xf := Transform3D(basis, center)
+	boxes.append([key, xf, size])
 	_add_box_faces(key, xf, size)
 	if collide:
 		var cs := CollisionShape3D.new()

@@ -25,6 +25,13 @@ uniform float specular_value = 0.35;
 uniform vec4 emission_color : source_color = vec4(0.0, 0.0, 0.0, 1.0);
 uniform float emission_energy = 0.0;
 
+// Breakable voxels (scripts/destruction/) set these per instance: a loose piece draws in
+// its own space (pattern glued to it) from where it broke off, and cracked voxels near
+// holes carry a darker vertex colour.
+instance uniform float local_space = 0.0;
+instance uniform vec3 space_origin = vec3(0.0);
+instance uniform float tint_amount = 0.0;
+
 varying vec3 world_pos;
 varying vec3 world_nrm;
 
@@ -35,8 +42,13 @@ float hash13(vec3 p) {
 }
 
 void vertex() {
-	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	world_nrm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	if (local_space > 0.5) {
+		world_pos = VERTEX + space_origin;
+		world_nrm = NORMAL;
+	} else {
+		world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+		world_nrm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	}
 }
 
 void fragment() {
@@ -113,7 +125,8 @@ void fragment() {
 	float fade = 1.0 - smoothstep(0.15, 0.4, px);
 	shade -= g_line * groove * fade;
 
-	ALBEDO = clamp(base * shade, 0.0, 1.0);
+	vec3 tint = mix(vec3(1.0), COLOR.rgb, tint_amount);
+	ALBEDO = clamp(base * shade * tint, 0.0, 1.0);
 	ROUGHNESS = roughness_value;
 	METALLIC = metallic_value;
 	SPECULAR = specular_value;

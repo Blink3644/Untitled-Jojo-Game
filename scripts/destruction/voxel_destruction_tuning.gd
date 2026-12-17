@@ -1,0 +1,68 @@
+class_name VoxelDestructionTuning
+extends Resource
+## Numbers for voxel destruction (scripts/destruction/). Tune in the inspector; code
+## never hardcodes these. Three layers, after The Finals: strain (what gives way),
+## gradual (hinges that sag before letting go) and physics (falling, crumbling, chains).
+
+@export_group("Damage")
+## Move damage -> carve radius in metres: radius = base + damage * per_damage, capped.
+@export var carve_base: float = 0.06
+@export var carve_per_damage: float = 0.006
+@export var carve_max: float = 0.42
+## How ragged a hole's edge is (0 = perfect sphere, 0.5 = very jagged).
+@export var carve_jag: float = 0.35
+## Voxels within this many metres of a hole get the cracked (darker) look.
+@export var crack_band: float = 0.1
+## Material toughness: carve radius is divided by this (stone 1, wood softer).
+@export var toughness: Dictionary = {&"stone": 1.0, &"stone_plain": 1.0, &"wood": 0.75}
+## The same attacker carves at most once per this many physics frames.
+@export var hit_cooldown_frames: int = 5
+
+@export_group("Strain")
+## Strain cells are this many voxels on a side (4 x 5 cm = 20 cm).
+@export var cell_voxels: int = 4
+## What one voxel-to-voxel contact can carry, in voxel weights, per material.
+@export var bond_strength: Dictionary = {&"stone": 3.2, &"stone_plain": 3.2, &"wood": 2.4}
+## Load carried sideways costs more than load carried straight down (bending).
+@export var sideways_factor: float = 2.5
+## Weight per voxel by material (stone 1).
+@export var density: Dictionary = {&"stone": 1.0, &"stone_plain": 1.0, &"wood": 0.45}
+## Rounds of "snap the overloaded links, re-trace the load" per hit.
+@export var max_strain_rounds: int = 8
+
+@export_group("Gradual")
+## A link loaded up to this many times its strength bends instead of snapping at once:
+## the loose part hangs from it and swings.
+@export var hinge_ratio: float = 2.2
+## Hinged parts let go after swinging this far (degrees) or after this long (s).
+@export var hinge_release_deg: float = 38.0
+@export var hinge_release_time: float = 2.2
+## Hinge friction (0 swings freely).
+@export var hinge_damp: float = 0.35
+
+@export_group("Physics")
+## Loose parts smaller than this many voxels turn into debris instead of bodies.
+@export var min_body_voxels: int = 60
+## At most this many falling bodies; extra pieces turn to debris.
+@export var max_bodies: int = 24
+## kg per voxel weight (5 cm stone ~ 0.3 kg).
+@export var mass_per_voxel: float = 0.3
+## Landing harder than this (m/s change in one step) breaks a body apart.
+@export var crumble_speed: float = 4.0
+## A crumbling body splits into about one piece per this many voxels (2..8 pieces).
+@export var crumble_voxels_per_piece: int = 900
+## A falling body hitting standing structure faster than this carves it.
+@export var chain_speed: float = 3.0
+## Carve radius per (m/s * sqrt(voxels)) of a chain hit, capped at carve_max.
+@export var chain_carve_scale: float = 0.0016
+## Bodies that rest this long freeze in place as rubble.
+@export var sleep_freeze_time: float = 3.0
+
+@export_group("Debris")
+## Cosmetic cubes thrown per carve, at most.
+@export var debris_per_carve: int = 70
+@export var debris_size_min: float = 0.04
+@export var debris_size_max: float = 0.11
+@export var debris_life: float = 4.5
+@export var debris_speed: float = 3.6
+@export var dust_per_carve: float = 1.0
