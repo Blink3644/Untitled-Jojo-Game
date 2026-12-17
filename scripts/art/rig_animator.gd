@@ -133,9 +133,10 @@ var _hit_t: float = -1.0
 var _hit_sign: float = 1.0
 var _hit_heavy: bool = false
 var _hit_count: int = 0
-var _hit_body: bool = false
-## A barrage hit that lands on the chest: rocks the chest back (see hit_chest_pose).
-var _hit_chest: bool = false
+## Where the last hit landed (HitSpot.ZONES): picks hit_pose, hit_chest_pose or
+## hit_body_pose. `_hit_side`: -1 its left .. 1 its right, twists the body away from it.
+var _hit_zone: StringName = &"head"
+var _hit_side: float = 0.0
 ## Impact squash clock (frames since the hit, -1 when idle) and its strength.
 var _squash_t: float = -1.0
 ## A strike is whipping out: parts chase the pose on fast, springy follow (with overshoot
@@ -404,14 +405,15 @@ func hit(from_front: bool) -> void:
 
 
 ## Recoil from a hit; heavy hits throw the body further and take longer to recover.
-## `zone`: where it landed. &"head" snaps the head and chest back; &"body" folds the
-## body forward over the blow (a knee or a hook to the gut doesn't knock you upright);
-## &"mixed" (a barrage's many hits) alternates head and chest, both thrown back away from
-## the fists: folding forward into a barrage reads as a headbutt.
-func hit_by(from_front: bool, heavy: bool, zone: StringName = &"head") -> void:
+## `zone`: where it landed (HitSpot). &"head" snaps the head and chest back; &"chest" rocks
+## the chest back with the head following less; &"gut" (and &"legs") folds the body
+## forward over the blow, as a knee or a hook to the gut doesn't knock you upright.
+## &"body" is an old name for &"gut". `side`: how far off centre it landed, -1 (the
+## victim's left) .. 1 (its right); the body twists away from that side.
+func hit_by(from_front: bool, heavy: bool, zone: StringName = &"head", side: float = 0.0) -> void:
 	_hit_t = 0.0
-	_hit_body = zone == &"body"
-	_hit_chest = zone == &"mixed" and _hit_count % 2 == 1
+	_hit_zone = &"gut" if zone == &"body" else zone
+	_hit_side = clampf(side, -1.0, 1.0)
 	_hit_sign = 1.0 if from_front else -1.0
 	_hit_heavy = heavy
 	_hit_count += 1
@@ -1410,12 +1412,17 @@ func _apply_hit(pose: Dictionary) -> void:
 	var hold: float = float(t.hit_hold_frames)
 	var k: float = _reaction_k("hips", _hit_t, frames, hold)
 	var size: float = t.hit_heavy_scale if _hit_heavy else 1.0
-	# Alternate a twist so a string of hits doesn't repeat the same pose.
-	var twist: float = t.hit_twist * (1.0 if _hit_count % 2 == 0 else -1.0)
+	# An off-centre hit twists the body away from it (the struck shoulder goes back; the
+	# other way round from behind). A centred one alternates a small twist, so a string
+	# of hits doesn't repeat the same pose.
+	var alternate: float = t.hit_twist * (1.0 if _hit_count % 2 == 0 else -1.0)
+	var off: float = absf(_hit_side)
+	var twist: float = alternate * (1.0 - off) - _hit_side * _hit_sign * t.hit_side_twist
+	var body: bool = _hit_zone == &"gut" or _hit_zone == &"legs"
 	var over: Dictionary = t.hit_pose
-	if _hit_body and not t.hit_body_pose.is_empty():
+	if body and not t.hit_body_pose.is_empty():
 		over = t.hit_body_pose
-	elif _hit_chest and not t.hit_chest_pose.is_empty():
+	elif _hit_zone == &"chest" and not t.hit_chest_pose.is_empty():
 		over = t.hit_chest_pose
 	for key: String in over:
 		var add: Vector3 = over[key]
@@ -1425,7 +1432,7 @@ func _apply_hit(pose: Dictionary) -> void:
 	pose["head"] = (pose.get("head", Vector3.ZERO) as Vector3) + Vector3(0, twist * 0.6, 0) * _reaction_k("head", _hit_t, frames, hold)
 	# The hips are shoved back (forward when hit from behind) and down.
 	var push: Vector2 = t.hit_heavy_push if _hit_heavy else t.hit_push
-	if _hit_body:
+	if body:
 		# Folding over the blow: the hips are driven back and the knees give more.
 		push = Vector2(push.x * t.hit_body_push_scale, push.y + t.hit_body_sink)
 	_hips_offset += Vector3(0, -push.y, push.x * _hit_sign) * k

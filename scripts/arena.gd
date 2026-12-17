@@ -348,9 +348,11 @@ func resolve_hit(attacker: Player, m: MoveData) -> void:
 		var lost: int = clampi(hp_before - target.fight.hp, 0, int(outcome["damage"]))
 		_dummy_after_damage(attacker, target, lost)
 		_dummy_readout(attacker, target, result, before, front)
-		var args: Array = [attacker.peer_id, target.peer_id, int(result), lost, target.fight.hp, from_front, m.hitstop, swing]
-		print("[fight] t=%.2f %s hit %s with %s: %s, %d damage, %d hp left (rewind %d ms)" % [Engine.get_physics_frames() / float(FighterSim.TICK_RATE),
-			attacker.display_name, target.display_name, m.resource_path.get_file().get_basename(), FighterSim.HitResult.keys()[result], outcome["damage"], target.fight.hp, roundi(rewind * 1000.0)])
+		var spot: HitSpot = measure_spot(attacker, m, target, seen_at)
+		var args: Array = [attacker.peer_id, target.peer_id, int(result), lost, target.fight.hp, from_front, m.hitstop, swing] + spot.pack()
+		print("[fight] t=%.2f %s hit %s with %s: %s, %d damage, %d hp left, landed %s at %.2f m (rewind %d ms)" % [Engine.get_physics_frames() / float(FighterSim.TICK_RATE),
+			attacker.display_name, target.display_name, m.resource_path.get_file().get_basename(), FighterSim.HitResult.keys()[result], outcome["damage"], target.fight.hp,
+			spot.label(), spot.local.y, roundi(rewind * 1000.0)])
 		Lobby.netlog.hit(args + [m.resource_path.get_file().get_basename()], false)
 		_show_hit(args)
 		for peer: int in ready_peers:
@@ -416,9 +418,10 @@ func _resolve_throw(thrower: Player, m: MoveData) -> void:
 	var lost: int = clampi(hp_before - target.fight.hp, 0, int(outcome["damage"]))
 	_dummy_after_damage(thrower, target, lost)
 	_dummy_readout(thrower, target, result, before, true)
-	var args: Array = [thrower.peer_id, target.peer_id, int(result), lost, target.fight.hp, true, m.hitstop, Player.swing_key(thrower.fight)]
-	print("[fight] t=%.2f %s %s %s: %s, %d damage, %d hp left" % [Engine.get_physics_frames() / float(FighterSim.TICK_RATE),
-		thrower.display_name, "threw" if final else "kneed", target.display_name, FighterSim.HitResult.keys()[result], lost, target.fight.hp])
+	var spot: HitSpot = measure_spot(thrower, m, target, target.global_position)
+	var args: Array = [thrower.peer_id, target.peer_id, int(result), lost, target.fight.hp, true, m.hitstop, Player.swing_key(thrower.fight)] + spot.pack()
+	print("[fight] t=%.2f %s %s %s: %s, %d damage, %d hp left, landed %s" % [Engine.get_physics_frames() / float(FighterSim.TICK_RATE),
+		thrower.display_name, "threw" if final else "kneed", target.display_name, FighterSim.HitResult.keys()[result], lost, target.fight.hp, spot.label()])
 	Lobby.netlog.hit(args + ["throw" if final else "knee"], false)
 	_show_hit(args)
 	for peer: int in ready_peers:
@@ -469,7 +472,7 @@ func _grab_event(attacker: Player, target: Player, result: FighterSim.HitResult)
 	print("[fight] t=%.2f %s grabbed %s: %s" % [Engine.get_physics_frames() / float(FighterSim.TICK_RATE),
 		attacker.display_name, target.display_name, FighterSim.HitResult.keys()[result]])
 	var hitstop: float = COMBAT.grab.hitstop if COMBAT.grab != null else 0.0
-	var args: Array = [attacker.peer_id, target.peer_id, int(result), 0, target.fight.hp, true, hitstop, Player.swing_key(attacker.fight)]
+	var args: Array = [attacker.peer_id, target.peer_id, int(result), 0, target.fight.hp, true, hitstop, Player.swing_key(attacker.fight), 1, Vector3.ZERO]
 	Lobby.netlog.hit(args, false)
 	_show_hit(args)
 	for peer: int in ready_peers:
@@ -479,26 +482,22 @@ func _grab_event(attacker: Player, target: Player, result: FighterSim.HitResult)
 
 @rpc("authority", "call_remote", "reliable")
 func _hit_event(args: Array) -> void:
-	if args.size() != 8:
+	if args.size() != HIT_ARGS:
 		return
 	Lobby.netlog.hit(args, true)
 	_show_hit(args)
 
 
-## Where the attacker's current move lands, for the victim's reaction: knees, heavies
-## and Hamon specials go to the body, a barrage alternates, jabs go to the head.
-static func hit_zone(attacker: Player) -> StringName:
-	if attacker == null or attacker.fight == null:
-		return &"head"
-	match attacker.fight.action:
-		FighterState.Action.HEAVY, FighterState.Action.DASH_HEAVY, FighterState.Action.HAMON_SPECIAL, FighterState.Action.BARRAGE_FINISHER:
-			return &"body"
-		FighterState.Action.THROWING:
-			# The knee goes to the gut, the headbutt to the head.
-			return &"head" if attacker.fight.frame >= COMBAT.throw_frame else &"body"
-		FighterState.Action.BARRAGE, FighterState.Action.DASH_BARRAGE, FighterState.Action.CLASH:
-			return &"mixed"
-	return &"head"
+## Fields in a hit message: attacker, target, result, damage, hp, from_front, hitstop,
+## swing key, then where it landed (HitSpot.pack: zone index, point on the victim).
+const HIT_ARGS: int = 10
+
+
+## Host: where `m`, thrown by `attacker`, lands on `target`, seen at `seen_at` (rewound
+## for lag compensation): the striking limb measured against the victim's body.
+static func measure_spot(attacker: Player, m: MoveData, target: Player, seen_at: Vector3) -> HitSpot:
+	return HitSpot.measure(attacker.model(), m, attacker.global_position, attacker.facing_yaw(),
+		target.model(), target.global_position, seen_at, target.facing_yaw(), COMBAT)
 
 
 ## Every peer: effects for a hit the host confirmed.
@@ -633,7 +632,7 @@ func _rule_clash(a: Player, b: Player) -> void:
 			var push: Vector3 = away.normalized() * COMBAT.clash_tie_knockback if away.length_squared() > 0.0001 else Vector3.ZERO
 			pushed.velocity.x = push.x
 			pushed.velocity.z = push.z
-			_broadcast_hit([from.peer_id, pushed.peer_id, int(FighterSim.HitResult.BLOCKED), 0, pushed.fight.hp, true, COMBAT.clash_tie_hitstop, -1])
+			_broadcast_hit([from.peer_id, pushed.peer_id, int(FighterSim.HitResult.BLOCKED), 0, pushed.fight.hp, true, COMBAT.clash_tie_hitstop, -1] + measure_spot(from, COMBAT.barrage, pushed, pushed.global_position).pack())
 		return
 	var won: Player = a if winner > 0 else b
 	var lost: Player = b if winner > 0 else a
@@ -642,7 +641,8 @@ func _rule_clash(a: Player, b: Player) -> void:
 	lost.apply_knockback(won.global_position, COMBAT.clash_finisher, false)
 	var result: FighterSim.HitResult = _dummy_rules(won, lost, outcome["result"], COMBAT.clash_finisher.hitstun)
 	_dummy_after_damage(won, lost, maxi(0, lost_hp - lost.fight.hp))
-	var args: Array = [won.peer_id, lost.peer_id, int(result), int(outcome["damage"]), lost.fight.hp, true, COMBAT.clash_finisher.hitstop, -1]
+	var args: Array = [won.peer_id, lost.peer_id, int(result), int(outcome["damage"]), lost.fight.hp, true, COMBAT.clash_finisher.hitstop, -1] \
+			+ measure_spot(won, COMBAT.clash_finisher, lost, lost.global_position).pack()
 	print("[fight] %s won the clash: %d damage, %d hp left" % [won.display_name, outcome["damage"], lost.fight.hp])
 	_broadcast_hit(args)
 	if result == FighterSim.HitResult.KO and not lost.is_dummy():

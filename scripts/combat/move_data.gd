@@ -43,6 +43,11 @@ extends Resource
 ## Frames the lunge is spread over, from the start. 0: the startup (the step lands with the
 ## hit). Longer, for a move that keeps driving forward while it hits (dash barrage).
 @export var lunge_frames: int = 0
+## The limbs that land the blow (CharacterModel part names). The one nearest the victim
+## when the hit is confirmed is where it lands (HitSpot), which picks the flinch.
+@export var strike_parts: PackedStringArray = PackedStringArray(["hand_l", "hand_r"])
+## Height of the blow above the attacker's feet (metres), for models without parts.
+@export var aim_height: float = 1.35
 ## Movement speed while doing the move, as a fraction of walk speed.
 @export var move_speed_scale: float = 0.2
 ## Seconds the hit freezes both fighters' animations (hitstop).

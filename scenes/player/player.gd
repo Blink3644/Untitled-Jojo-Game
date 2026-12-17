@@ -651,6 +651,11 @@ func body() -> Node3D:
 	return _visual
 
 
+## The voxel model the animator poses (its parts are where hits land, see HitSpot).
+func model() -> CharacterModel:
+	return _model
+
+
 func reset_for_round() -> void:
 	FighterSim.reset(fight, combat)
 	global_position = spawn_position
@@ -1020,8 +1025,8 @@ func _anim_call(method: StringName, args: Array) -> bool:
 
 ## Every peer: the host says this player was hit. Recoil, flash and hitstop.
 ## `ko`: the knockout blow, which always holds (even right after a predicted hold).
-## `zone`: where the blow landed (RigAnimator.hit_by), so a knee folds the body forward.
-func show_hit(result: FighterSim.HitResult, from_front: bool, hitstop: float, ko: bool = false, zone: StringName = &"head") -> void:
+## `spot`: where the blow landed (HitSpot), which picks the flinch (RigAnimator.hit_by).
+func show_hit(result: FighterSim.HitResult, from_front: bool, hitstop: float, ko: bool = false, spot: HitSpot = null) -> void:
 	_animator.freeze(hitstop)
 	var shaken: bool = result != FighterSim.HitResult.BLOCKED and result != FighterSim.HitResult.PERFECT_BLOCK
 	hold_for_hitstop(hitstop, shaken, not ko)
@@ -1035,7 +1040,10 @@ func show_hit(result: FighterSim.HitResult, from_front: bool, hitstop: float, ko
 			_camera_rig.shake(0.15)
 		return
 	if result != FighterSim.HitResult.BLOCKED:
-		_animator.hit_by(from_front, heavy, zone)
+		if spot != null:
+			_animator.hit_by(from_front, heavy, spot.zone, spot.side)
+		else:
+			_animator.hit_by(from_front, heavy)
 	else:
 		_animator.block_hit(heavy)
 	var fx: HitFxTuning = HitFx.tuning()

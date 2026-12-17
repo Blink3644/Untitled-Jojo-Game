@@ -137,6 +137,21 @@ extends Resource
 @export var body_radius: float = 0.4
 @export var body_height: float = 1.8
 
+@export_group("Hit spots")
+## Where a hit lands picks the victim's flinch (HitSpot). Contacts this close below the
+## neck joint still count as the head (metres).
+@export var hit_head_margin: float = 0.04
+## Between the waist and the neck, this share of the way up splits gut from chest.
+@export var hit_chest_split: float = 0.4
+## Contacts down to this far below the waist joint are still the gut; lower is the legs.
+@export var hit_gut_below_waist: float = 0.15
+## A contact this far to one side of the victim's centre (metres) counts as fully off to
+## that side: the body twists away from it. Labelled L / R from half of it.
+@export var hit_side_full: float = 0.24
+## Neck and waist heights as shares of body_height, for bodies without animation parts.
+@export var hit_neck_share: float = 0.82
+@export var hit_waist_share: float = 0.55
+
 @export_group("Reactions")
 ## How fast knockback slides to a stop, in m/s per second.
 @export var knockback_friction: float = 18.0

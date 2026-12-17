@@ -4,6 +4,8 @@
 
 [resource]
 script = ExtResource("1")
+strike_parts = PackedStringArray("shin_r", "shin_l")
+aim_height = 0.95
 startup = 0
 active = 1
 recovery = 0
