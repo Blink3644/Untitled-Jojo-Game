@@ -54,19 +54,24 @@ extends Resource
 ## Hinge friction (0 swings freely).
 @export var hinge_damp: float = 0.35
 
-## Losing a support makes the part it held bow and crack instead of falling: links
-## overloaded only because the weight moved onto them yield (keep holding, cracked).
-## Each further hit inside the sagging part bows it one stage deeper, and this many
-## such hits bring it down. A second support giving way brings it down at once.
-## 0 = no sagging: a part falls the moment it loses its support.
-@export var sag_hits_to_fall: int = 2
+## Losing a support makes what it held bow instead of falling. Each later hit wears the
+## bent links by how far past their strength they are; worn-through links snap, the load
+## moves on, and it comes down when what is left can't hold it. This is the most hits on
+## the sagging part before it comes down anyway. 0 = no sagging: a part falls the moment
+## it loses its support.
+@export var sag_hits_to_fall: int = 6
+## Wear per hit on the sagging part, per unit of ln(load / capacity). A link 1.8x over its
+## strength (ln 0.59) wears through in about two hits at 0.9.
+@export var sag_wear_rate: float = 0.9
+## Hits elsewhere on the structure shake it too, at this share of sag_wear_rate.
+@export var sag_far_wear_share: float = 0.25
 ## Links this close to where a hit carved (m) tear like before; only links further away
 ## yield. Keeps a support being chewed through giving way near the hole.
 @export var sag_tear_radius: float = 0.8
 ## A hit only starts a sag when at least this many links yield (the weight of a whole
 ## part moved); fewer, and they snap the old way (load shifting around a hole).
 @export var sag_min_links: int = 24
-## How far the sagging part dips at its last stage (m) when it is fully overloaded,
+## How far the sagging part dips (m) when it is fully overloaded and about to go,
 ## deepest where the load is worst. When it gives way it breaks in half there and each
 ## half folds down from the nearest support still standing.
 @export var sag_depth: float = 0.3

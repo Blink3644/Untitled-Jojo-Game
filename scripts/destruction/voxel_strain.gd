@@ -72,6 +72,9 @@ var _over := PackedInt32Array()        # bonds set over 1.0 by the last update
 var yield_enabled: bool = false
 var yielded := PackedByteArray()       # per bond: 1 = bent past its strength, still holding
 var last_yielded := PackedInt32Array() # bonds that yielded in the last solve(), in order
+## per bond: how worn a yielded link is (0..1+). Each hit while it is bent wears it by how
+## far past its strength it is; at 1 it can't bend any more and snaps if still overloaded.
+var wear := PackedFloat32Array()
 var _direct := PackedInt32Array()      # per cell: stamp of the last solve's changed cells
 var _direct_n: int = 0
 var _density := PackedFloat32Array()   # by material id
@@ -105,6 +108,7 @@ func _init(p_grid: VoxelGrid, p_tuning: VoxelDestructionTuning) -> void:
 	contact.resize(ccount * 3)
 	broken.resize(ccount * 3)
 	yielded.resize(ccount * 3)
+	wear.resize(ccount * 3)
 	_direct.resize(ccount)
 	boost.resize(ccount * 3)
 	boost.fill(1.0)
@@ -364,7 +368,7 @@ func solve() -> Array:
 			var a: int = b / 3
 			var axis: int = b % 3
 			var other: int = a + (1 if axis == 0 else (_sx if axis == 1 else _sxy))
-			if yield_enabled and _direct[a] != _direct_n and _direct[other] != _direct_n:
+			if yield_enabled and wear[b] < 1.0 and _direct[a] != _direct_n and _direct[other] != _direct_n:
 				if yielded[b] == 0:
 					yielded[b] = 1
 					last_yielded.push_back(b)
@@ -401,6 +405,36 @@ func begin_hit(rings: int = 1) -> void:
 					_direct[n] = _direct_n
 					next.push_back(n)
 		front = next
+
+
+## A hit shakes what is bent: every yielded link wears by ln(load / capacity) * rate.
+## Links worn through are marked dirty, so the next solve() snaps them if they are still
+## overloaded. Returns how many wore through.
+func wear_yielded(rate: float) -> int:
+	var through: int = 0
+	if rate <= 0.0:
+		return 0
+	for b: int in yielded.size():
+		if yielded[b] == 0 or broken[b] != 0:
+			continue
+		var before: float = wear[b]
+		wear[b] = before + log(maxf(ratio[b], 1.0)) * rate
+		if before < 1.0 and wear[b] >= 1.0:
+			through += 1
+			var a: int = b / 3
+			var axis: int = b % 3
+			_mark_dirty(a)
+			_mark_dirty(a + (1 if axis == 0 else (_sx if axis == 1 else _sxy)))
+	return through
+
+
+## How far through the most worn yielded link is (0..1).
+func max_yield_wear() -> float:
+	var m: float = 0.0
+	for b: int in yielded.size():
+		if yielded[b] != 0 and broken[b] == 0:
+			m = maxf(m, wear[b])
+	return minf(m, 1.0)
 
 
 ## Every yielded link, in order.

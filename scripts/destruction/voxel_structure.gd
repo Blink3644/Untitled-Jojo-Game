@@ -75,6 +75,8 @@ var _sag_zone := AABB()
 var _sag_center := Vector3.ZERO    # xz: where the load is worst; y: where the dip starts
 var _sag_span: float = 1.0
 var _sag_share: float = 1.0        # how overloaded it was when it started (0..1 of sag_depth)
+var _sag_wear: float = 0.0         # mean wear of its overloaded bent links (0..1)
+var _sag_broke: bool = false       # set by _strain_islands when the sagging part came loose
 ## The dip as drawn (local, cosmetic): a spring toward the stage's depth.
 var _sag_draw := Vector3.ZERO      # centre of the dip being drawn
 var _sag_draw_to := Vector3.ZERO   # where that centre is heading (it eases, never jumps)
@@ -322,7 +324,13 @@ func _carve_work(job: Dictionary) -> void:
 		if pass_i > 0 and snapped.is_empty() and strain.disconnected.is_empty():
 			break
 		var t2: int = Time.get_ticks_usec()
-		var loose: Array = _strain_islands(snapped, strain.take_disconnected(), policy.collapse)
+		_sag_broke = false
+		var loose: Array = _strain_islands(snapped, strain.take_disconnected(), policy.collapse or sag_stage > 0)
+		if _sag_broke and not policy.collapse:
+			# Worn-through links let the sagging part go: it came down by itself.
+			policy.collapse = true
+			strain.yield_enabled = false
+			strain.release_yield()
 		stats.strain_islands_ms = stats.get("strain_islands_ms", 0.0) + (Time.get_ticks_usec() - t2) / 1000.0
 		if pass_i == 0:
 			loose.append_array(_local_islands(removed))
@@ -349,6 +357,8 @@ func _carve_work(job: Dictionary) -> void:
 		stats.take_ms = stats.get("take_ms", 0.0) + (Time.get_ticks_usec() - t3) / 1000.0
 	_sag_settle(policy, center, float(cmd[2]), job, chunk_set)
 	stats.sag_stage = sag_stage
+	stats.sag_wear = snappedf(_sag_wear, 0.01)
+	stats.sag_worn = policy.worn
 	# Chunks left with nothing in them need no meshing, just clearing.
 	var keys: Array = chunk_set.keys()
 	keys.sort()
@@ -721,6 +731,7 @@ func _strain_islands(snapped: Array, cells: PackedInt32Array, halve: bool = fals
 					comp.push_back(n)
 		comp.sort()
 		if halve and _sags_over(_cell_island(comp)):
+			_sag_broke = true
 			out.append_array(_halves(comp))
 			continue
 		for part: PackedInt32Array in _split_cells(comp):
@@ -735,7 +746,13 @@ func _sags_over(isl: Dictionary) -> bool:
 	var lo: Vector3 = grid.origin + Vector3(isl.lo) * grid.voxel_size
 	var hi: Vector3 = grid.origin + Vector3(isl.hi + Vector3i.ONE) * grid.voxel_size
 	var c: Vector3 = _sag_center
-	return c.x > lo.x and c.x < hi.x and c.z > lo.z and c.z < hi.z
+	if not (c.x > lo.x and c.x < hi.x and c.z > lo.z and c.z < hi.z):
+		return false
+	# It has to reach well out on both sides: a chunk a hit knocks out of the middle is
+	# just a chunk, not the sagging part giving way.
+	var axis: int = 0 if hi.x - lo.x >= hi.z - lo.z else 2
+	var reach: float = _sag_span * 0.5
+	return c[axis] - lo[axis] >= reach and hi[axis] - c[axis] >= reach
 
 
 ## The sagging part cracks in half where it bowed most, over the lost support, along its
@@ -1115,6 +1132,7 @@ func _rebuild_all() -> void:
 	strain = VoxelStrain.new(grid, tuning)
 	strain.calibrate(tuning.design_margin)
 	sag_stage = 0
+	_sag_wear = 0.0
 	_sag_zone = AABB()
 	_sag_meshes.clear()
 	_sag_depth = 0.0
@@ -1168,11 +1186,13 @@ func _set_chunk(c: Vector3i, mesh: ArrayMesh, faces: PackedVector3Array) -> void
 
 ## Decides, before a carve's strain solve, how the structure may give (worker thread).
 ## Losing a support (links overloaded only because weight moved onto them) makes what it
-## held bow instead of falling: those links yield (VoxelStrain.yield_enabled). A hit
-## inside the sagging part (above where the dip starts) bows it one stage deeper; sag_hits_to_fall such hits bring it
-## down. A second support giving way elsewhere brings it down at once.
+## held bow instead of falling: those links yield (VoxelStrain.yield_enabled). Every later
+## hit wears the bent links (more for hits on the sagging part); worn-through links snap
+## in the solve, and it comes down when what is left lets go (_strain_islands sees it come
+## loose). sag_hits_to_fall hits on it bring it down anyway. A second support giving way
+## elsewhere brings it down at once.
 func _sag_policy(center: Vector3) -> Dictionary:
-	var out := {"collapse": false, "second_support": false, "deeper": false}
+	var out := {"collapse": false, "second_support": false, "deeper": false, "wore": false, "worn": 0}
 	var hits: int = tuning.sag_hits_to_fall
 	if hits <= 0:
 		strain.yield_enabled = false
@@ -1180,7 +1200,10 @@ func _sag_policy(center: Vector3) -> Dictionary:
 	strain.yield_enabled = true
 	if sag_stage == 0:
 		return out
-	if _in_sag(center):
+	var near: bool = _in_sag(center)
+	out.worn = strain.wear_yielded(tuning.sag_wear_rate * (1.0 if near else tuning.sag_far_wear_share))
+	out.wore = true
+	if near:
 		sag_stage += 1
 		out.deeper = true
 		if sag_stage > hits:
@@ -1204,6 +1227,7 @@ func _in_sag(p: Vector3) -> bool:
 func _sag_settle(policy: Dictionary, center: Vector3, radius: float, job: Dictionary, chunk_set: Dictionary) -> void:
 	if policy.collapse:
 		sag_stage = 0
+		_sag_wear = 0.0
 		_sag_zone = AABB()
 		job.sag = {"stage": 0}
 		return
@@ -1212,13 +1236,13 @@ func _sag_settle(policy: Dictionary, center: Vector3, radius: float, job: Dictio
 	var bonds: PackedInt32Array = strain.yielded_bonds()
 	if bonds.is_empty():
 		if sag_stage > 0 and policy.deeper:
-			job.sag = {"stage": sag_stage, "zone": _sag_zone, "center": _sag_center, "span": _sag_span, "share": _sag_share, "points": []}
+			job.sag = {"stage": sag_stage, "zone": _sag_zone, "center": _sag_center, "span": _sag_span, "share": _sag_share, "wear": _sag_wear, "points": []}
 		return
 	var started: bool = sag_stage == 0
 	if started:
 		sag_stage = 1
 		_sag_center = Vector3(center.x, center.y + radius, center.z)
-	if not started and not policy.deeper and strain.last_yielded.is_empty():
+	if not started and not policy.deeper and not policy.wore and strain.last_yielded.is_empty():
 		return
 	# Where it bends and will crack: the middle of the yielded links, each weighted by
 	# how overloaded it is (log, so one extreme link can't drag it), snapped to voxels.
@@ -1239,6 +1263,13 @@ func _sag_settle(policy: Dictionary, center: Vector3, radius: float, job: Dictio
 		var vs: float = grid.voxel_size
 		_sag_center.x = roundf(wx / wsum / vs) * vs
 		_sag_center.z = roundf(wz / wsum / vs) * vs
+	var wsum2: float = 0.0
+	var nover: int = 0
+	for b: int in bonds:
+		if strain.ratio[b] > 1.0:
+			wsum2 += minf(strain.wear[b], 1.0)
+			nover += 1
+	_sag_wear = wsum2 / nover if nover > 0 else 0.0
 	if started:
 		# How hard the weight that moved overloads what is left decides how far it bows.
 		_sag_share = clampf(lsum / bonds.size() / maxf(tuning.sag_overload_full, 0.001),
@@ -1261,13 +1292,13 @@ func _sag_settle(policy: Dictionary, center: Vector3, radius: float, job: Dictio
 	var points: Array = []
 	for k: int in 3:
 		points.append(strain.bond_point(bonds[int((k + 0.5) * bonds.size() / 3.0)]))
-	job.sag = {"stage": sag_stage, "zone": _sag_zone, "center": _sag_center, "span": _sag_span, "share": _sag_share, "points": points}
+	job.sag = {"stage": sag_stage, "zone": _sag_zone, "center": _sag_center, "span": _sag_span, "share": _sag_share, "wear": _sag_wear, "points": points}
 
 
 ## Marks voxels on both sides of each yielded link's face as cracked (darker), more of
 ## them each stage, in a fixed pattern per link so a crack only ever grows.
 func _crack_faces(bonds: PackedInt32Array, chunk_set: Dictionary) -> void:
-	var share: int = clampi(roundi(1024.0 * tuning.sag_crack_fraction * sag_stage / float(maxi(1, tuning.sag_hits_to_fall))), 0, 1024)
+	var share: int = clampi(roundi(1024.0 * tuning.sag_crack_fraction * (0.35 + 0.65 * _sag_wear)), 0, 1024)
 	var cs: int = strain.cs
 	for b: int in bonds:
 		var axis: int = b % 3
@@ -1314,7 +1345,7 @@ func _tilt_to_dip(xf: Transform3D, h: Dictionary, g: VoxelGrid) -> Transform3D:
 ## over the lost support, on every face it shows on, growing each stage (fixed pattern).
 func _crack_middle(chunk_set: Dictionary) -> void:
 	var axis: int = 0 if _sag_zone.size.x >= _sag_zone.size.z else 2
-	var share: int = clampi(roundi(1024.0 * minf(1.0, 0.45 + 0.55 * sag_stage / float(maxi(1, tuning.sag_hits_to_fall)))), 0, 1024)
+	var share: int = clampi(roundi(1024.0 * minf(1.0, 0.45 + 0.55 * _sag_wear)), 0, 1024)
 	var lo: Vector3i = grid.to_voxel(_sag_zone.position).clamp(Vector3i.ZERO, grid.size - Vector3i.ONE)
 	var hi: Vector3i = grid.to_voxel(_sag_zone.end).clamp(Vector3i.ZERO, grid.size - Vector3i.ONE)
 	lo.y = clampi(grid.to_voxel(Vector3(0, _sag_center.y, 0)).y, 0, grid.size.y - 1)
@@ -1348,7 +1379,6 @@ func _crack_middle(chunk_set: Dictionary) -> void:
 ## dust when it gives (none when replaying for a late joiner).
 func _sag_show(sag: Dictionary, quiet: bool) -> void:
 	var stage: int = int(sag.stage)
-	var hits: int = maxi(1, tuning.sag_hits_to_fall)
 	if stage == 0:
 		_sag_target = 0.0
 		_sag_vel = 0.0
@@ -1360,7 +1390,8 @@ func _sag_show(sag: Dictionary, quiet: bool) -> void:
 	if _sag_target <= 0.0:
 		_sag_draw = sag.center
 	_sag_draw_span = float(sag.span)
-	_sag_target = tuning.sag_depth * float(sag.get("share", 1.0)) * stage / float(hits)
+	# Bows as far as its overload allows, deeper as the bent links wear toward giving way.
+	_sag_target = tuning.sag_depth * float(sag.get("share", 1.0)) * (0.35 + 0.65 * float(sag.get("wear", 0.0)))
 	var zone: AABB = sag.zone
 	_sag_meshes.clear()
 	var csz: float = CHUNK * grid.voxel_size
