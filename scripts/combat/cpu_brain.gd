@@ -57,6 +57,8 @@ var _want_heavy: int = 0
 var _want_dash: int = 0
 var _want_grab: int = 0
 var _strafe_dir: float = 1.0
+## Breathing: the hit on you it last rolled for breathing after.
+var _opening_rolled: int = -1
 var _strafe_flip_at: int = 0
 
 
@@ -182,6 +184,7 @@ func decide(my: FighterState, their: FighterState, dist: float, toward: Vector2,
 		return side * _strafe_dir * 0.4
 	if _plan == Plan.NONE and _punish(my, their, dist, t):
 		pass
+	_breathe_on_opening(my, their, dist, t)
 	if _plan == Plan.NONE:
 		_pick_plan(my, their, dist, t)
 	if _plan != Plan.NONE:
@@ -333,8 +336,10 @@ func _punish(my: FighterState, their: FighterState, dist: float, t: CombatTuning
 		return false
 	var jab: MoveData = t.jabs[0]
 	var plan: int = Plan.NONE
+	var special_ready: bool = my.hamon >= CombatTuning.hamon_units(t.hamon_special_cost)
+	var heavy_startup: int = t.hamon_special.startup if special_ready else t.heavy.startup
 	if dist < TUNING.attack_range:
-		if left > t.heavy.startup + 2:
+		if left > heavy_startup + 2:
 			plan = Plan.HEAVY
 		elif left > jab.startup + 1:
 			plan = Plan.JABS
@@ -362,13 +367,13 @@ func _pick_plan(my: FighterState, their: FighterState, dist: float, t: CombatTun
 	if my.stamina < CombatTuning.stamina_units(TUNING.stamina_reserve):
 		return
 	var hamon: float = my.hamon / float(FighterState.HAMON_SCALE)
-	if hamon < t.hamon_strike_cost and dist > TUNING.attack_range and _roll(TUNING.breathe_chance):
+	if hamon < _hamon_goal(t) and dist > TUNING.attack_range - 0.4 and _roll(TUNING.breathe_chance):
 		_start(Plan.BREATHE)
 		return
 	var turtle: bool = _guard_share > TUNING.turtle_share
 	var weights: Dictionary = {
 		Plan.JABS: 4.0,
-		Plan.HEAVY: 1.0 + (2.0 if turtle else 0.0) + (2.0 if hamon >= t.hamon_special_cost else 0.0),
+		Plan.HEAVY: 1.0 + (2.0 if turtle else 0.0) + (TUNING.special_weight[difficulty] if hamon >= t.hamon_special_cost else 0.0),
 		Plan.GRAB: 0.8 + (3.0 if turtle else 0.0),
 		Plan.BARRAGE: 1.2 if my.barrage_cd == 0 else 0.0,
 		Plan.DASH_JAB: 2.5 if dist > TUNING.attack_range else 0.4,
@@ -383,8 +388,31 @@ func _pick_plan(my: FighterState, their: FighterState, dist: float, t: CombatTun
 	for plan: int in weights:
 		pick -= weights[plan]
 		if pick <= 0.0:
+			# Saving for the special: a jab would spend the meter on the smaller Hamon strike.
+			if plan == Plan.JABS and hamon >= t.hamon_special_cost and TUNING.breathe_for_special[difficulty] == 1:
+				plan = Plan.HEAVY
 			_start(plan)
 			return
+
+
+## The meter it breathes up to: enough for the Hamon strike, or (Hard) the special, with
+## room to spare for the fade.
+func _hamon_goal(t: CombatTuning) -> float:
+	var cost: float = t.hamon_special_cost if TUNING.breathe_for_special[difficulty] == 1 else t.hamon_strike_cost
+	return minf(t.max_hamon, cost + TUNING.breathe_margin)
+
+
+## You've been knocked out of reach: a good moment to breathe (rolled once per hit).
+func _breathe_on_opening(my: FighterState, their: FighterState, dist: float, t: CombatTuning) -> void:
+	if _plan != Plan.NONE and _plan != Plan.BACK_OFF:
+		return
+	if their.action != A.HITSTUN and their.action != A.GUARD_BROKEN:
+		return
+	if their.serial == _opening_rolled or dist < TUNING.breathe_stop + 0.8:
+		return
+	_opening_rolled = their.serial
+	if my.hamon < CombatTuning.hamon_units(_hamon_goal(t)) and _roll(TUNING.breathe_on_opening):
+		_start(Plan.BREATHE)
 
 
 func _start(plan: int) -> void:
@@ -460,10 +488,14 @@ func _run_plan(my: FighterState, their: FighterState, dist: float, toward: Vecto
 				done = true
 		Plan.BREATHE:
 			var hamon: float = my.hamon / float(FighterState.HAMON_SCALE)
-			var goal: float = t.hamon_special_cost if difficulty == Difficulty.HARD else t.hamon_strike_cost
+			var goal: float = _hamon_goal(t)
 			# Backs off to breathing room first (gives up after 1.5 s), then breathes until the
 			# meter is up, you come close, or it would run out of breath.
-			if my.action != A.BREATHE and dist < TUNING.breathe_start:
+			if _plan_t == 1 and dist < TUNING.breathe_start and my.action != A.BREATHE and _roll(TUNING.breathe_back_dash):
+				_want_dash = 4  # back-dash for room (the stick points away)
+			if my.action == A.DASH or _want_dash > 0:
+				move = -toward
+			elif my.action != A.BREATHE and dist < TUNING.breathe_start:
 				move = (-toward + side * _strafe_dir * 0.4).normalized()
 				done = _plan_t > 90
 			else:

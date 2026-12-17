@@ -1022,6 +1022,35 @@ func _test_cpu_brain() -> void:
 					broke[level] += 1
 					break
 	_check(broke[2] > broke[0] and broke[2] > 50, "cpu breaks grabs, hard more than easy (%s)" % str(broke))
+	# Knocked you out of reach: Hard breathes for Hamon, Easy never does.
+	var breathed: Array[int] = [0, 0, 0]
+	for level: int in [0, 2]:
+		for trial: int in 50:
+			var brain := CpuBrain.new(level, trial)
+			var my := FighterState.new()
+			FighterSim.reset(my, Combat)
+			var knocked := func(k: int) -> FighterState:
+				var s: FighterState = _cpu_seen(FighterState.Action.HITSTUN, k)
+				s.stun = 40
+				return s
+			my = _cpu_run(brain, my, knocked, 10, 5.0)
+			if my.action == FighterState.Action.BREATHE:
+				breathed[level] += 1
+	_check(breathed[2] >= 35 and breathed[0] == 0, "hard cpu breathes when you're knocked back (%s)" % str(breathed))
+	# Hard with the meter for the special spends it on the heavy, not on a jab's strike.
+	var spent_special: int = 0
+	for trial: int in 50:
+		var brain := CpuBrain.new(CpuBrain.Difficulty.HARD, trial)
+		var my := FighterState.new()
+		FighterSim.reset(my, Combat)
+		my.hamon = CombatTuning.hamon_units(Combat.hamon_special_cost + 10.0)
+		for k: int in 200:
+			my = _cpu_run(brain, my, func(_k: int) -> FighterState: return _cpu_seen(FighterState.Action.NONE, -1), 1, 1.5)
+			if my.action == FighterState.Action.HAMON_SPECIAL or my.action == FighterState.Action.HAMON_STRIKE:
+				break
+		if my.action == FighterState.Action.HAMON_SPECIAL:
+			spent_special += 1
+	_check(spent_special >= 30, "hard cpu saves a full meter for the Hamon special (%d of 50)" % spent_special)
 	# In a clash it mashes barrage at its difficulty's pace.
 	var masher := CpuBrain.new(CpuBrain.Difficulty.NORMAL, 1)
 	var clash := FighterState.new()

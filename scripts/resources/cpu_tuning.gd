@@ -54,6 +54,16 @@ extends Resource
 @export var breathe_start: float = 4.5
 @export var breathe_stop: float = 3.2
 ## Chance per neutral pause that it backs off to breathe when it has little Hamon.
-@export var breathe_chance: Array[float] = [0.15, 0.3, 0.45]
+@export var breathe_chance: Array[float] = [0.15, 0.3, 0.7]
+## Chance it starts breathing right away when it has knocked you back out of reach.
+@export var breathe_on_opening: Array[float] = [0.0, 0.25, 0.85]
+## Chance it back-dashes to make room before breathing, instead of walking back.
+@export var breathe_back_dash: Array[float] = [0.0, 0.2, 0.7]
+## Meter it breathes up to before stopping: 0 the Hamon strike's cost, 1 the special's.
+@export var breathe_for_special: Array[int] = [0, 0, 1]
+## Meter it breathes past that cost (points), since Hamon fades while it walks back in.
+@export var breathe_margin: float = 18.0
+## Extra pick weight for the heavy (the Hamon special) when it has the meter for it.
+@export var special_weight: Array[float] = [1.0, 2.0, 5.0]
 ## Below this stamina share it backs off to recover.
 @export var low_stamina: float = 0.25
