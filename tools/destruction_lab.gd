@@ -37,6 +37,7 @@ var _t: float = 0.0
 var _frame: int = 0
 var _schedule: Array = []       # [time, centre, damage, push]
 var _frame_ms: PackedFloat32Array = []
+var _bay_slab_start: int = 0
 var _cmds: Array = []           # stats of every applied command (host)
 var _queue: Array = []          # host commands waiting to reach the client: [arrive_t, cmd]
 var _snap_t: float = 0.0
@@ -103,6 +104,7 @@ func _setup() -> void:
 	_cam.look_at_from_position(shot.pos, shot.look, Vector3.UP)
 	_build_schedule(String(_args.get("schedule", "column")))
 	_gallery_start = _count_above(4.0)
+	_bay_slab_start = _count_box(AABB(Vector3(9.0, 4.7, 0.5), Vector3(3.0, 0.3, 4.0)))
 	var layer := CanvasLayer.new()
 	root.add_child(layer)
 	_label = Label.new()
@@ -183,6 +185,20 @@ func _column_profile() -> String:
 						n += 1
 		out.append(str(n))
 	return " ".join(out)
+
+
+## Solid voxels inside a box (world space).
+func _count_box(box: AABB) -> int:
+	var g: VoxelGrid = _host.grid
+	var lo: Vector3i = g.to_voxel(box.position)
+	var hi: Vector3i = g.to_voxel(box.end)
+	var n: int = 0
+	for z: int in range(maxi(lo.z, 0), mini(hi.z, g.size.z)):
+		for y: int in range(maxi(lo.y, 0), mini(hi.y, g.size.y)):
+			for x: int in range(maxi(lo.x, 0), mini(hi.x, g.size.x)):
+				if g.get_v(Vector3i(x, y, z)) != 0:
+					n += 1
+	return n
 
 
 func _count_above(y: float) -> int:
@@ -290,6 +306,8 @@ func _finish() -> void:
 		"peak_pieces": _peak_pieces,
 		"voxels_left": _host.grid.count_solid(),
 		"gallery_voxels_left": _count_above(4.0),
+		"bay_slab_left": _count_box(AABB(Vector3(9.0, 4.7, 0.5), Vector3(3.0, 0.3, 4.0))),
+		"bay_slab_start": _bay_slab_start,
 		"gallery_voxels_start": _gallery_start,
 		"strain_top": _strain_top(8),
 		"column_profile": _column_profile(),
