@@ -108,6 +108,11 @@ func _test_stages() -> void:
 	b.apply_command(_hit(a, Vector3(0.9, 3.2, 0.9)), true)
 	check(a.sag_stage == 0, "sag_hits_to_fall hits bring it down (stage %d)" % a.sag_stage)
 	check(not a.pieces.is_empty(), "the slab comes loose as pieces (%d)" % a.pieces.size())
+	var hinged: int = 0
+	for p: VoxelPiece in a.pieces.values():
+		if p.hinge != null:
+			hinged += 1
+	check(hinged >= 2, "it breaks in half over the lost column, each half hinged at a support (%d hinged)" % hinged)
 	check(_slab(a) < slab0 - 1000, "the slab fell (%d of %d voxels left)" % [_slab(a), slab0])
 	check(a.checksum() == b.checksum(), "both copies agree after it falls")
 	a.repair()
