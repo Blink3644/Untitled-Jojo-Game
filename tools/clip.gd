@@ -343,10 +343,10 @@ func _start(i: int) -> void:
 func _animate_start(k: String, m: MoveData) -> void:
 	if k.begins_with("jab"):
 		var side: String = "l" if combo % 2 == 0 else "r"
-		a_anim.play_move(side, combo >= 2, m.startup, m.active, m.recovery)
+		a_anim.play_move(side, combo >= 2, m.startup, m.active, m.recovery, m.zone_for_hit(0))
 		combo += 1
 	elif k == "heavy":
-		a_anim.play_move("r", true, m.startup, m.active, m.recovery)
+		a_anim.play_move("r", true, m.startup, m.active, m.recovery, m.zone_for_hit(0))
 	elif _is_finisher(k):
 		a_anim.play_move_kind("r", &"finisher", m.startup, m.active, m.recovery)
 	elif k == "hamon_strike" or k == "hamon_special":
@@ -401,13 +401,12 @@ func _tick_move() -> void:
 			a_anim.stop_barrage()
 			_caption("barrage ends", 20)
 		elif f >= m.startup and f < m.startup + int(opts.hold) and m.hits_on_frame(f):
-			_land(m, &"mixed", "")
+			_land(m, m.zone_for_hit(m.hit_index(f)), "")
 		return
 	if k == "dash":
 		return
 	if f == m.startup:
-		var zone: StringName = &"body" if (k == "heavy" or k == "knee" or k == "dash_heavy" or k == "hamon_special" or _is_finisher(k)) else &"head"
-		_land(m, zone, "")
+		_land(m, m.zone_for_hit(0), "")
 
 
 ## The hit lands (or is blocked, deflected or dodged), as Player.show_hit shows it.
@@ -415,6 +414,7 @@ func _land(m: MoveData, zone: StringName, label: String) -> void:
 	var react: String = str(opts.react)
 	var heavy: bool = m.hitstop >= HitFx.tuning().heavy_hitstop
 	var point: Vector3 = _contact_point()
+	_print_contact_height(m, zone)
 	var first: bool = hits == 0
 	hits += 1
 	if react == "dash":
@@ -453,10 +453,10 @@ func _land(m: MoveData, zone: StringName, label: String) -> void:
 			label = "KNOCKDOWN" if label == "" else label
 			pending_keys.append([frame + int(m.hitstop * 60.0) + combat.knockdown_frames - combat.knockdown_rise_frames, "gets up"])
 		_fx(point, HitFx.Kind.HEAVY if heavy else HitFx.Kind.LIGHT)
-		_caption(label if label != "" else ("HIT  (hitstop %.2f s)" % m.hitstop), 30)
+		_caption(label if label != "" else ("HIT %s  (hitstop %.2f s)" % [String(zone).to_upper(), m.hitstop]), 30)
 	_freeze(m.hitstop)
 	if m.hit_interval <= 0 or hits == 1 or hits % 4 == 0:
-		_key("contact" if m.hit_interval <= 0 else "hit %d" % hits)
+		_key(("contact" if m.hit_interval <= 0 else "hit %d" % hits) + ": " + String(zone))
 	if m.hit_interval <= 0:
 		pending_keys.append([frame + int(m.hitstop * 60.0) + 10, "reaction"])
 
@@ -470,6 +470,27 @@ func _freeze(seconds: float) -> void:
 func _fx(point: Vector3, kind: HitFx.Kind) -> void:
 	if str(opts.fx) != "0":
 		HitFx.impact(world, point, kind, Vector3(1, 0, 0))
+
+
+## Logs where the striking limb really is at contact next to the zone the move is tagged
+## with, so a tag that doesn't match the picture shows up (heights above the victim's feet).
+func _print_contact_height(m: MoveData, zone: StringName) -> void:
+	var best_y: float = NAN
+	var best_d: float = INF
+	for part: String in ["hand_l", "hand_r", "shin_l", "shin_r"]:
+		var n: Node3D = a_model.get_part(part)
+		if n == null:
+			continue
+		var d: float = absf(n.global_position.x - b_pivot.global_position.x)
+		if d < best_d:
+			best_d = d
+			best_y = n.global_position.y - b_pivot.global_position.y
+	var head: Node3D = b_model.get_part("head")
+	var torso: Node3D = b_model.get_part("torso")
+	print("[contact] %s hit %d tagged %s: limb at %.2f m (victim neck %.2f, waist %.2f)" % [
+		m.resource_path.get_file().get_basename(), hits + 1, zone, best_y,
+		head.global_position.y - b_pivot.global_position.y if head != null else NAN,
+		torso.global_position.y - b_pivot.global_position.y if torso != null else NAN])
 
 
 ## Between the attacker's leading fist and the defender's chest, like Arena.contact_point.

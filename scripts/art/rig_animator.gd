@@ -133,9 +133,13 @@ var _hit_t: float = -1.0
 var _hit_sign: float = 1.0
 var _hit_heavy: bool = false
 var _hit_count: int = 0
-var _hit_body: bool = false
-## A barrage hit that lands on the chest: rocks the chest back (see hit_chest_pose).
-var _hit_chest: bool = false
+## Where the last hit landed (MoveData.hit_zones): picks hit_pose, hit_chest_pose or
+## hit_body_pose.
+var _hit_zone: StringName = &"head"
+## Where the current punch is aimed (see play_move).
+var _punch_aim: StringName = &"chest"
+## Which take of the zone's flinch plays (0 straight, 1 and 2 turned either way).
+var _hit_take: int = 0
 ## Impact squash clock (frames since the hit, -1 when idle) and its strength.
 var _squash_t: float = -1.0
 ## A strike is whipping out: parts chase the pose on fast, springy follow (with overshoot
@@ -283,13 +287,17 @@ func play_punch(side: String, heavy: bool) -> bool:
 
 ## Starts a punch with the given frame data at once, cutting off any punch or barrage
 ## in progress (the fight code drives this, so the arm matches the move's real timing).
-func play_move(side: String, heavy: bool, startup: int, active: int, recovery: int) -> void:
+## `aim`: where the punch is thrown (the move's MoveData.hit_zones): &"head" lifts the fist
+## to the face (aim_head_pose), &"gut" sinks it into the body (aim_gut_pose), &"chest" is
+## the pose as authored. So the fist lands where the victim's flinch says it did.
+func play_move(side: String, heavy: bool, startup: int, active: int, recovery: int, aim: StringName = &"chest") -> void:
 	if side != "l" and side != "r":
 		return
 	_barrage = false
 	_dash_t = -1.0
 	_start_punch(side, heavy, maxi(startup, 1), maxi(active, 1), maxi(recovery, 1))
 	_move_kind = "heavy" if heavy else "jab"
+	_punch_aim = aim
 
 
 ## Plays an attack by kind: "jab", "heavy", "dash_jab" (a long lunging straight),
@@ -404,16 +412,17 @@ func hit(from_front: bool) -> void:
 
 
 ## Recoil from a hit; heavy hits throw the body further and take longer to recover.
-## `zone`: where it landed. &"head" snaps the head and chest back; &"body" folds the
-## body forward over the blow (a knee or a hook to the gut doesn't knock you upright);
-## &"mixed" (a barrage's many hits) alternates head and chest, both thrown back away from
-## the fists: folding forward into a barrage reads as a headbutt.
+## `zone`: where it landed (MoveData.hit_zones). &"head" snaps the head and chest back;
+## &"chest" rocks the chest back with the head following less; &"gut" folds the body
+## forward over the blow (a knee or a hook to the gut doesn't knock you upright).
+## &"body" is an old name for &"gut". Each zone plays three ways in turn (straight,
+## turned left, turned right) so a string of hits never repeats one pose.
 func hit_by(from_front: bool, heavy: bool, zone: StringName = &"head") -> void:
 	_hit_t = 0.0
-	_hit_body = zone == &"body"
-	_hit_chest = zone == &"mixed" and _hit_count % 2 == 1
+	_hit_zone = &"gut" if zone == &"body" else zone
 	_hit_sign = 1.0 if from_front else -1.0
 	_hit_heavy = heavy
+	_hit_take = _hit_count % 3
 	_hit_count += 1
 	_block_t = -1.0
 	_squash_t = 0.0
@@ -982,6 +991,12 @@ func _apply_punch(pose: Dictionary) -> bool:
 		out_src = t.finisher_pose
 		if not t.finisher_chamber_pose.is_empty():
 			chamber_src = t.finisher_chamber_pose
+	var aim_src: Dictionary = t.aim_head_pose if _punch_aim == &"head" else (t.aim_gut_pose if _punch_aim == &"gut" else {})
+	if not aim_src.is_empty() and (_move_kind == "jab" or _move_kind == "heavy"):
+		var aimed: Dictionary = out_src.duplicate()
+		for key: String in aim_src:
+			aimed[key] = (aimed.get(key, Vector3.ZERO) as Vector3) + (aim_src[key] as Vector3)
+		out_src = aimed
 	var out: Dictionary = _side(out_src, _punch_side)
 	var chamber: Dictionary = _side(chamber_src, _punch_side)
 	var keys: Dictionary = {}
@@ -1410,22 +1425,29 @@ func _apply_hit(pose: Dictionary) -> void:
 	var hold: float = float(t.hit_hold_frames)
 	var k: float = _reaction_k("hips", _hit_t, frames, hold)
 	var size: float = t.hit_heavy_scale if _hit_heavy else 1.0
-	# Alternate a twist so a string of hits doesn't repeat the same pose.
-	var twist: float = t.hit_twist * (1.0 if _hit_count % 2 == 0 else -1.0)
+	# Three takes in turn: straight back, then turned and tilted one way, then the other
+	# (a little smaller, so the straight one reads as the big hit).
+	var take: int = _hit_take
+	var turn: float = 0.0 if take == 0 else (1.0 if take == 1 else -1.0)
+	var twist: float = t.hit_twist * turn
+	var roll: float = t.hit_variant_roll * turn
+	if take != 0:
+		size *= t.hit_variant_scale
+	var body: bool = _hit_zone == &"gut" or _hit_zone == &"legs"
 	var over: Dictionary = t.hit_pose
-	if _hit_body and not t.hit_body_pose.is_empty():
+	if body and not t.hit_body_pose.is_empty():
 		over = t.hit_body_pose
-	elif _hit_chest and not t.hit_chest_pose.is_empty():
+	elif _hit_zone == &"chest" and not t.hit_chest_pose.is_empty():
 		over = t.hit_chest_pose
 	for key: String in over:
 		var add: Vector3 = over[key]
 		add.x *= _hit_sign
 		pose[key] = (pose.get(key, Vector3.ZERO) as Vector3) + add * _reaction_k(key, _hit_t, frames, hold) * size
 	pose["torso"] = (pose.get("torso", Vector3.ZERO) as Vector3) + Vector3(0, twist, twist * 0.3) * _reaction_k("torso", _hit_t, frames, hold)
-	pose["head"] = (pose.get("head", Vector3.ZERO) as Vector3) + Vector3(0, twist * 0.6, 0) * _reaction_k("head", _hit_t, frames, hold)
+	pose["head"] = (pose.get("head", Vector3.ZERO) as Vector3) + Vector3(0, twist * 0.6, roll) * _reaction_k("head", _hit_t, frames, hold)
 	# The hips are shoved back (forward when hit from behind) and down.
 	var push: Vector2 = t.hit_heavy_push if _hit_heavy else t.hit_push
-	if _hit_body:
+	if body:
 		# Folding over the blow: the hips are driven back and the knees give more.
 		push = Vector2(push.x * t.hit_body_push_scale, push.y + t.hit_body_sink)
 	_hips_offset += Vector3(0, -push.y, push.x * _hit_sign) * k

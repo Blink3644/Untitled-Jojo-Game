@@ -57,3 +57,9 @@ extends Resource
 @export var ko_bounce: float = 0.15
 ## The K.O. banner waits this long so you see the body land first (s).
 @export var ko_banner_delay: float = 0.7
+
+@export_group("Hit spots")
+## Debug view (Esc > Dummy > HIT SPOTS): a dot where each hit landed, labelled with its
+## zone. Height of each zone above the victim's feet (metres), and how long a dot shows.
+@export var zone_heights: Dictionary = {&"head": 1.62, &"chest": 1.32, &"gut": 1.04}
+@export var hit_spot_time: float = 1.5

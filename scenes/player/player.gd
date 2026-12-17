@@ -965,10 +965,10 @@ func _start_animation(s: FighterState) -> void:
 			var m: MoveData = FighterSim.move_of(s, combat)
 			# Lead hand, rear hand, then a wide finisher.
 			var side: String = "l" if s.combo % 2 == 0 else "r"
-			_animator.play_move(side, s.combo >= 2, m.startup, m.active, m.recovery)
+			_animator.play_move(side, s.combo >= 2, m.startup, m.active, m.recovery, m.zone_for_hit(0))
 		A.HEAVY:
 			var h: MoveData = combat.heavy
-			_animator.play_move("r", true, h.startup, h.active, h.recovery)
+			_animator.play_move("r", true, h.startup, h.active, h.recovery, h.zone_for_hit(0))
 		A.BARRAGE_FINISHER:
 			# The barrage's last punch: a long rear-hand straight on the finisher's timing.
 			var bf: MoveData = combat.barrage_finisher
@@ -1020,7 +1020,7 @@ func _anim_call(method: StringName, args: Array) -> bool:
 
 ## Every peer: the host says this player was hit. Recoil, flash and hitstop.
 ## `ko`: the knockout blow, which always holds (even right after a predicted hold).
-## `zone`: where the blow landed (RigAnimator.hit_by), so a knee folds the body forward.
+## `zone`: where the blow landed (MoveData.hit_zones), which picks the flinch (RigAnimator.hit_by).
 func show_hit(result: FighterSim.HitResult, from_front: bool, hitstop: float, ko: bool = false, zone: StringName = &"head") -> void:
 	_animator.freeze(hitstop)
 	var shaken: bool = result != FighterSim.HitResult.BLOCKED and result != FighterSim.HitResult.PERFECT_BLOCK

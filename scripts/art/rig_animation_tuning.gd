@@ -261,9 +261,18 @@ extends Resource
 ## A body hit (knee, heavy, gut shot) laid on instead of hit_pose: the chest folds forward
 ## over the blow, the chin drops, the arms pull in. X is flipped for hits from behind.
 @export var hit_body_pose: Dictionary = {}
-## Every other barrage hit: the chest rocks back from the fists, the head follows less
-## (degrees added, back = +x, like hit_pose).
+## A hit that lands on the chest (HitSpot): the chest rocks back from the blow, the head
+## follows less (degrees added, back = +x, like hit_pose).
 @export var hit_chest_pose: Dictionary = {}
+## Added to a jab's or heavy's strike pose (right hand; mirrored for the left) when the
+## move lands on the head or the gut (MoveData.hit_zones): the fist rises to the face or
+## sinks into the body. The authored poses land on the chest.
+@export var aim_head_pose: Dictionary = {}
+@export var aim_gut_pose: Dictionary = {}
+## The turned takes of a hit (see RigAnimator.hit_by) tilt the head this far sideways
+## (degrees) and play the zone's pose at this size.
+@export var hit_variant_roll: float = 8.0
+@export var hit_variant_scale: float = 0.85
 ## Body hits drive the hips back this much more (times the push) and sink them (metres).
 @export var hit_body_push_scale: float = 1.3
 @export var hit_body_sink: float = 0.04

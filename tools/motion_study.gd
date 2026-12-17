@@ -8,7 +8,7 @@ extends SceneTree
 ##     --fixed-fps 60 --write-movie out/f.png --script res://tools/motion_study.gd
 ##   python3 tools/motion_study.py out
 ## MOVE: jab, heavy, barrage_finisher, barrage_hit (taking a barrage), dash_jab, knee, deflect, stagger, hit, heavy_hit, body_hit, barrage, clash.
-## MODEL picks the character (default josuke). SIDE=r|l picks the striking side.
+## AIM=head|gut aims a jab or heavy there (RigAnimator.play_move). MODEL picks the character (default josuke). SIDE=r|l picks the striking side.
 
 const PRE: int = 20
 const POST: int = 40
@@ -65,10 +65,10 @@ func _start_move() -> void:
 	var t: RigAnimationTuning = anim.tuning
 	match move:
 		"jab":
-			anim.play_move(side, false, t.jab_startup, t.jab_active, t.jab_recovery)
+			anim.play_move(side, false, t.jab_startup, t.jab_active, t.jab_recovery, StringName(OS.get_environment("AIM")) if OS.get_environment("AIM") != "" else &"chest")
 			phases = {"startup": t.jab_startup, "active": t.jab_active, "recovery": t.jab_recovery}
 		"heavy":
-			anim.play_move(side, true, t.heavy_startup, t.heavy_active, t.heavy_recovery)
+			anim.play_move(side, true, t.heavy_startup, t.heavy_active, t.heavy_recovery, StringName(OS.get_environment("AIM")) if OS.get_environment("AIM") != "" else &"chest")
 			phases = {"startup": t.heavy_startup, "active": t.heavy_active, "recovery": t.heavy_recovery}
 		"dash_jab":
 			anim.dash(10)
@@ -128,7 +128,7 @@ func _process(_delta: float) -> bool:
 	if move == "barrage_hit" and frame >= PRE and frame < PRE + 40:
 		var bm: MoveData = (load("res://data/combat/combat_tuning.tres") as CombatTuning).barrage
 		if (frame - PRE) % bm.hit_interval == 0:
-			anim.hit_by(true, false, &"mixed")
+			anim.hit_by(true, false, bm.zone_for_hit((frame - PRE) / bm.hit_interval))
 			anim.freeze(bm.hitstop)
 	if (move == "barrage" or move == "clash") and frame == PRE + 40:
 		anim.stop_barrage()
