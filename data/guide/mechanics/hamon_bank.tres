@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="GuideEntry" format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/guide/guide_entry.gd" id="1_i3ncu"]
+
+[resource]
+script = ExtResource("1_i3ncu")
+id = &"hamon_bank"
+section = "Hamon"
+title = "Breathe & bank"
+summary = "Hold breathe to charge Hamon. It stays banked until you spend it, fading slowly."
+steps = PackedStringArray("Hold [breathe] to charge.")
+timeline = PackedStringArray("Charging|{hamon_strike_cost}|plain", "Strike ready|{hamon_special_cost - hamon_strike_cost}|window", "Special ready|{max_hamon - hamon_special_cost}|gold")
+timeline_caption = "A full charge takes {max_hamon / hamon_charge_per_second} s of breathing."
+timeline_in_frames = false
+tips = PackedStringArray("You move slowly while breathing, and a hit stops it.", "Breathing for over {breath_max_frames|s} leaves you winded for {winded_frames|s}.")

@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="GuideEntry" format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/guide/guide_entry.gd" id="1_sv6gs"]
+
+[resource]
+script = ExtResource("1_sv6gs")
+id = &"barrage"
+order = 50
+title = "Barrage"
+summary = "Hold for a flurry of fast punches, up to {barrage_max_frames|s}. Each hit is small, but it adds up."
+steps = PackedStringArray("Hold [barrage].")
+timeline = PackedStringArray()
+tips = PackedStringArray("After a barrage you wait {barrage_cooldown|s} to use it again.", "Two barrages that meet start a clash.")

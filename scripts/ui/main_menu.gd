@@ -203,12 +203,12 @@ func _on_update_finished() -> void:
 	_show_whats_new_after_update.call_deferred()
 
 
-## "Update 8 · Versions · What's new" in the bottom-right corner, plus the amber tag on a test build.
+## "Update 8 · Guide · Versions · What's new" in the bottom-right corner, plus the amber tag on a test build.
 func _add_corner() -> void:
 	_changelog = Changelog.load_entries()
 	var title: String = WhatsNewPanel.current_title(_changelog)
 	var on_test: bool = not Updater.channel_of(CrashReporter.build_version()).is_empty()
-	_corner = VersionPanel.CornerLinks.new(title, on_test, Updater.can_update(), not _changelog.is_empty())
+	_corner = VersionPanel.CornerLinks.new(title, on_test, Updater.can_update(), not _changelog.is_empty(), true)
 	if _corner.get_child_count() == 0:
 		_corner.queue_free()
 		_corner = null
@@ -217,6 +217,7 @@ func _add_corner() -> void:
 		_corner.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 		_corner.grow_vertical = Control.GROW_DIRECTION_BEGIN
 		_corner.versions_pressed.connect(_open_versions)
+		_corner.guide_pressed.connect(func() -> void: add_child(GuidePanel.Overlay.new()))
 		_corner.whats_new_pressed.connect(func() -> void:
 			_open_whats_new(_changelog, "You're on %s." % title))
 		add_child(_corner)

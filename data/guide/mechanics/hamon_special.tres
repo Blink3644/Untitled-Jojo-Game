@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="GuideEntry" format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/guide/guide_entry.gd" id="1_11456"]
+
+[resource]
+script = ExtResource("1_11456")
+id = &"hamon_special"
+section = "Hamon"
+order = 20
+title = "Hamon special"
+summary = "With {hamon_special_cost} or more banked, your next heavy becomes the Hamon special. It breaks guard."
+steps = PackedStringArray("Bank Hamon with [breathe].", "Press [heavy_attack].")
+timeline = PackedStringArray()
+tips = PackedStringArray("Hits for {hamon_special.damage} and spends {hamon_special_cost}.")

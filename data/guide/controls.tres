@@ -1,0 +1,100 @@
+[gd_resource type="Resource" script_class="GuideControls" format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/guide/guide_control.gd" id="1_gmud3"]
+[ext_resource type="Script" path="res://scripts/ui/guide/guide_controls.gd" id="2_sikit"]
+
+[sub_resource type="Resource" id="Resource_awsc2"]
+script = ExtResource("1_gmud3")
+group = "Move"
+label = "Move"
+actions = PackedStringArray("move_forward", "move_left", "move_back", "move_right")
+hint = "Walk. Hold sprint to run."
+
+[sub_resource type="Resource" id="Resource_tchi2"]
+script = ExtResource("1_gmud3")
+group = "Move"
+label = "Look"
+actions = PackedStringArray("look_left", "look_right", "look_up", "look_down")
+keyboard_fallback = "Mouse"
+hint = "Turn the camera. While locked on, it follows the opponent."
+
+[sub_resource type="Resource" id="Resource_xihyw"]
+script = ExtResource("1_gmud3")
+group = "Move"
+label = "Jump"
+actions = PackedStringArray("jump")
+hint = "Jump. You can't guard in the air."
+
+[sub_resource type="Resource" id="Resource_tnbes"]
+script = ExtResource("1_gmud3")
+group = "Move"
+label = "Sprint"
+actions = PackedStringArray("sprint")
+verb = "hold"
+hint = "Run faster. Costs stamina while you run."
+
+[sub_resource type="Resource" id="Resource_3kdb7"]
+script = ExtResource("1_gmud3")
+group = "Move"
+label = "Dash"
+actions = PackedStringArray("dash")
+hint = "A quick step that dodges through attacks for a moment. Costs {dash_stamina} stamina and cancels the end of your attacks."
+
+[sub_resource type="Resource" id="Resource_5ug34"]
+script = ExtResource("1_gmud3")
+group = "Move"
+label = "Lock-on"
+actions = PackedStringArray("lock_on")
+hint = "Keeps you and the camera facing the opponent. Press again to let go."
+
+[sub_resource type="Resource" id="Resource_2c0wd"]
+script = ExtResource("1_gmud3")
+label = "Jab"
+actions = PackedStringArray("light_attack")
+hint = "Press up to three times for a combo. The third jab hits harder and knocks back."
+
+[sub_resource type="Resource" id="Resource_60jio"]
+script = ExtResource("1_gmud3")
+label = "Heavy"
+actions = PackedStringArray("heavy_attack")
+hint = "A slower, harder hit ({heavy.damage} damage) that breaks a guard."
+
+[sub_resource type="Resource" id="Resource_4dx38"]
+script = ExtResource("1_gmud3")
+label = "Barrage"
+actions = PackedStringArray("barrage")
+verb = "hold"
+hint = "A flurry of punches for up to {barrage_max_frames|s}. When two barrages meet, mash it to win the clash."
+
+[sub_resource type="Resource" id="Resource_jvxhf"]
+script = ExtResource("1_gmud3")
+label = "Guard"
+actions = PackedStringArray("guard")
+verb = "hold"
+hint = "Blocks hits from the front. Blocked hits drain stamina, and your guard breaks at zero. Press it just before a hit for a perfect block."
+
+[sub_resource type="Resource" id="Resource_ucbr7"]
+script = ExtResource("1_gmud3")
+label = "Grab"
+actions = PackedStringArray("grab")
+hint = "Beats a guard but loses to any strike. If you get grabbed, press it fast to break free."
+
+[sub_resource type="Resource" id="Resource_i7ugx"]
+script = ExtResource("1_gmud3")
+group = "Hamon & more"
+label = "Breathe"
+actions = PackedStringArray("breathe")
+verb = "hold"
+hint = "Charges Hamon, which stays banked. Your next fresh jab or heavy spends it."
+
+[sub_resource type="Resource" id="Resource_ubgxh"]
+script = ExtResource("1_gmud3")
+group = "Hamon & more"
+label = "Menu"
+actions = PackedStringArray("release_mouse")
+hint = "Character swap, training dummy, feedback and this guide. The fight keeps going."
+
+[resource]
+script = ExtResource("2_sikit")
+groups = PackedStringArray("Move", "Fight", "Hamon & more")
+rows = Array[ExtResource("1_gmud3")]([SubResource("Resource_awsc2"), SubResource("Resource_tchi2"), SubResource("Resource_xihyw"), SubResource("Resource_tnbes"), SubResource("Resource_3kdb7"), SubResource("Resource_5ug34"), SubResource("Resource_2c0wd"), SubResource("Resource_60jio"), SubResource("Resource_4dx38"), SubResource("Resource_jvxhf"), SubResource("Resource_ucbr7"), SubResource("Resource_i7ugx"), SubResource("Resource_ubgxh")])

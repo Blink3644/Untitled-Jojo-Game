@@ -26,6 +26,7 @@ var _character: SlantButton
 var _feedback: SlantButton
 var _leave: SlantButton
 var _dummy: SlantButton
+var _guide: SlantButton
 var _main_page: Control
 ## The Dummy page (training dummy settings); swaps in for the main buttons.
 var dummy_page: DummyPanel
@@ -48,8 +49,10 @@ func _init() -> void:
 func _ready() -> void:
 	_resume.focus_neighbor_bottom = _character.get_path()
 	_character.focus_neighbor_top = _resume.get_path()
-	_character.focus_neighbor_bottom = _dummy.get_path()
-	_dummy.focus_neighbor_top = _character.get_path()
+	_character.focus_neighbor_bottom = _guide.get_path()
+	_guide.focus_neighbor_top = _character.get_path()
+	_guide.focus_neighbor_bottom = _dummy.get_path()
+	_dummy.focus_neighbor_top = _guide.get_path()
 	_dummy.focus_neighbor_bottom = _feedback.get_path()
 	_feedback.focus_neighbor_top = _dummy.get_path()
 	_feedback.focus_neighbor_bottom = _leave.get_path()
@@ -92,8 +95,8 @@ func _build() -> void:
 	_main_page.add_child(title)
 
 	var box := VBoxContainer.new()
-	box.position = Vector2(70, 215)
-	box.add_theme_constant_override(&"separation", 26)
+	box.position = Vector2(70, 186)
+	box.add_theme_constant_override(&"separation", 21)
 	_main_page.add_child(box)
 	_resume = SlantButton.new("RESUME")
 	_resume.pressed.connect(close)
@@ -104,6 +107,10 @@ func _build() -> void:
 	_character.pressed.connect(func() -> void: _step(1))
 	_character.stepped.connect(_step)
 	box.add_child(_character)
+	_guide = SlantButton.new("GUIDE")
+	_guide.tooltip_text = "Controls and how every mechanic works."
+	_guide.pressed.connect(open_guide)
+	box.add_child(_guide)
 	_dummy = SlantButton.new("DUMMY")
 	_dummy.tooltip_text = "Spawn a training dummy and choose how it blocks, dodges and attacks."
 	_dummy.pressed.connect(open_dummy)
@@ -117,7 +124,7 @@ func _build() -> void:
 	box.add_child(_leave)
 
 	var note := _label("The fight keeps going while this is open.", 17, 2)
-	note.position = Vector2(74, 640)
+	note.position = Vector2(74, 650)
 	note.modulate = Color(1, 1, 1, 0.7)
 	_main_page.add_child(note)
 
@@ -125,7 +132,7 @@ func _build() -> void:
 	if not _changelog.is_empty():
 		var link := WhatsNewPanel.Link.new(WhatsNewPanel.current_title(_changelog))
 		link.tooltip_text = Changelog.build_version()
-		link.position = Vector2(64, 672)
+		link.position = Vector2(64, 676)
 		link.pressed.connect(open_whats_new)
 		_main_page.add_child(link)
 		_whats_new = link
@@ -189,6 +196,10 @@ func close_dummy() -> void:
 	dummy_page.visible = false
 	_main_page.visible = true
 	_dummy.grab_focus()
+
+
+func open_guide() -> void:
+	add_child(GuidePanel.Overlay.new(_guide))
 
 
 func open_whats_new() -> void:

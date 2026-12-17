@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="GuideEntry" format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/guide/guide_entry.gd" id="1_dphu3"]
+
+[resource]
+script = ExtResource("1_dphu3")
+id = &"perfect_block"
+section = "Defense"
+order = 10
+title = "Perfect block"
+summary = "Press guard just before a hit lands to deflect it. The attacker staggers and time slows for a moment."
+steps = PackedStringArray("Press [guard] right before the hit lands.")
+timeline = PackedStringArray("Plain block|24|plain", "Perfect|{perfect_block_frames}|gold", "Hit|5|hit")
+timeline_caption = "Mashing guard shrinks the window to {perfect_block_spam_frames|s}."
+tips = PackedStringArray("You get {perfect_block_stamina_refund} stamina back.", "The attacker staggers for {parry_stagger_frames|s}. Hit them back.")

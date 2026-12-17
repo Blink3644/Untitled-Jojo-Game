@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="GuideEntry" format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/guide/guide_entry.gd" id="1_6fmwl"]
+
+[resource]
+script = ExtResource("1_6fmwl")
+id = &"guard"
+section = "Defense"
+title = "Guard"
+summary = "Hold to block hits from the front. Blocked hits cost stamina instead of health."
+steps = PackedStringArray("Hold [guard].")
+timeline = PackedStringArray()
+tips = PackedStringArray("Heavies, dash heavies and the Hamon special break a guard.", "A grab goes straight through it.", "You move slower while guarding.")
