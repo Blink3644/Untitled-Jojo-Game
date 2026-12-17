@@ -60,6 +60,12 @@ Canon-named models and names stay on Elijah's PC and are never committed. They r
 - Remembers your name and the last IP you joined in `user://menu.cfg` (versioned). Command-line `--host` / `--join` runs don't overwrite it.
 - Enter in the IP box joins.
 
+## Replay clips (F8)
+- F8 (controller: Share) saves the last 15 s to `%APPDATA%\Godot\app_userdata\Untitled JoJo Game\clips\<date_time>\`: `replay.avi` (960x540 Motion-JPEG, 30 fps), `game.log`, `fighters.txt` (every fighter every tick: position, action, frame, hp, stamina, stun, Hamon) and `info.txt` (build, GPU, pings, how video frames line up with the log's `t=` clock). The newest 20 clips are kept.
+- Cost: the GPU shrinks the screen into a small SubViewport, the copy back is async (`texture_get_data_async`), and JPEG runs on worker threads (~4 ms a frame on a slow cloud CPU, skipped if they fall behind). Main thread ~0.1 ms a frame. `--no-replay` turns it off.
+- Off in Safe Mode (OpenGL has no RenderingDevice); F8 then says so.
+- Dev: `--clip-test=S` saves a clip after S seconds and quits.
+
 ## Gotchas
 
 - Windows SmartScreen warns about the unsigned exe: More info > Run anyway.
