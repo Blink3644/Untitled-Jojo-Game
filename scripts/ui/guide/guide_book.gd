@@ -20,7 +20,9 @@ static var _token := RegEx.create_from_string("\\{([^}|]+)(?:\\|(s))?\\}")
 ## that satisfy GuideEntry.requires; entries that require nothing always show.
 static func load_entries(unlocked: Array[StringName] = []) -> Array[GuideEntry]:
 	var out: Array[GuideEntry] = []
-	for file: String in ResourceLoader.list_directory(MECHANICS_DIR):
+	for listed: String in ResourceLoader.list_directory(MECHANICS_DIR):
+		# Exported games may list converted resources under their remap name.
+		var file: String = listed.trim_suffix(".remap")
 		if not (file.ends_with(".tres") or file.ends_with(".res")):
 			continue
 		var entry := load(MECHANICS_DIR.path_join(file)) as GuideEntry
