@@ -19,6 +19,7 @@ const CAMS: Dictionary = {
 	"bay": {"pos": Vector3(4.6, 2.6, 8.4), "look": Vector3(9.6, 2.6, 2.4), "fov": 62.0},
 	"wide": {"pos": Vector3(2.0, 3.4, 10.0), "look": Vector3(9.4, 2.5, 1.8), "fov": 66.0},
 	"close": {"pos": Vector3(7.0, 1.6, 4.6), "look": Vector3(9.4, 1.4, 2.5), "fov": 58.0},
+	"gallery": {"pos": Vector3(0.5, 3.2, 0.0), "look": Vector3(10.0, 3.6, 0.0), "fov": 82.0},
 }
 const SNAP_HZ: float = 20.0
 const CLIENT_DELAY: float = 0.1
@@ -127,9 +128,11 @@ func _build_schedule(kind: String) -> void:
 		# floor have nothing but the wall (and its own stiffness) to hang from.
 		for cz: float in [2.5, -2.0, 7.0, -6.5]:
 			var c := Vector3(9.4, 0, cz)
-			for k: int in 9:
-				_schedule.append([t, c + Vector3(-0.3 + (k % 3) * 0.3, 1.1 + (k / 3) * 0.3, (k % 2) * 0.2 - 0.1), 35.0, push])
-				t += 0.5
+			# Knock a whole drum out (1.0 to 2.2 m), so the top can't settle back onto
+			# the stump.
+			for k: int in 15:
+				_schedule.append([t, c + Vector3(-0.3 + (k % 3) * 0.3, 1.1 + (k / 3) * 0.28, (k % 2) * 0.2 - 0.1), 35.0, push])
+				t += 0.4
 			t += 3.0
 		return
 	if kind == "chip":
@@ -195,6 +198,16 @@ func _column_profile() -> String:
 						n += 1
 		out.append(str(n))
 	return " ".join(out)
+
+
+## Voxels in loose pieces whose centre is still above y: a floor that broke off but
+## is resting on something (column tops on their stumps) rather than down.
+func _loose_high(y: float) -> int:
+	var n: int = 0
+	for p: VoxelPiece in _host.pieces.values():
+		if p.global_position.y > y:
+			n += p.grid.count_solid()
+	return n
 
 
 ## Solid voxels inside a box (world space).
@@ -318,6 +331,7 @@ func _finish() -> void:
 		"gallery_voxels_left": _count_above(4.0),
 		"bay_slab_left": _count_box(AABB(Vector3(9.0, 4.7, 0.5), Vector3(3.0, 0.3, 4.0))),
 		"bay_slab_start": _bay_slab_start,
+		"loose_voxels_high": _loose_high(3.5),
 		"gallery_voxels_start": _gallery_start,
 		"strain_top": _strain_top(8),
 		"column_profile": _column_profile(),
