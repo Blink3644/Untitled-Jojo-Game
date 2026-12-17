@@ -42,6 +42,8 @@
 - Players don't physically block each other (collision layer 2, mask 1 = world only). Hard player-to-player collision made the client's prediction disagree with the host (up to 1 m corrections), because the client sees the other player slightly in the past. A soft push-apart can be added later if bodies overlapping looks wrong.
 - Players are spawned by RPC from the arena, not MultiplayerSpawner, so a client never receives a spawn before its arena has loaded.
 
+- Hit zones (branch `claude/project-thread-8v8jbc`, on top of PR #46): every move lists where it lands in `MoveData.hit_zones` (`head`, `chest`, `gut`; a multi-hit move cycles its list by `hit_index`). The host sends the zone as the 9th hit-message field (`Arena.HIT_ARGS`), so every machine plays the same flinch: head = `hit_pose`, chest = `hit_chest_pose`, gut = `hit_body_pose`. Each zone has three takes in turn (straight, then turned and tilted either way: `hit_twist`, `hit_variant_roll`, `hit_variant_scale` in rig_animation_default.tres). Barrages only use head and chest (a gut fold into a barrage reads as a headbutt). Debug: Esc > Dummy > HIT SPOTS or `--hit-spots` puts a labelled dot at each hit (`zone_heights` in hit_fx_default.tres); the host's `[fight]` log line and the netlog `H` lines carry the zone. A contact-measuring version (fist position on the body) was tried and dropped for this, on Carsen's call (2026-12-17).
+
 ## Next
 - Playtest the fight test with two machines and tune feel from `data/combat/`.
 - Elijah to try the Hamon effect in game; then a breathing pose.
