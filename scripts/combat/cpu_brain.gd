@@ -59,6 +59,9 @@ var _want_grab: int = 0
 var _strafe_dir: float = 1.0
 ## Breathing: the hit on you it last rolled for breathing after.
 var _opening_rolled: int = -1
+## Knockdowns: the one it last decided on, and what it throws as you get up.
+var _wakeup_rolled: int = -1
+var _wakeup_plan: int = Plan.NONE
 var _strafe_flip_at: int = 0
 
 
@@ -182,9 +185,11 @@ func decide(my: FighterState, their: FighterState, dist: float, toward: Vector2,
 		if _answer == Answer.DASH or _answer == Answer.PERFECT_DASH:
 			return side * _dash_side
 		return side * _strafe_dir * 0.4
+	_breathe_on_opening(my, their, dist, t)
+	if their.action == A.KNOCKDOWN and _plan != Plan.BREATHE:
+		return _wake_up(my, their, dist, toward, side, t, f)
 	if _plan == Plan.NONE and _punish(my, their, dist, t):
 		pass
-	_breathe_on_opening(my, their, dist, t)
 	if _plan == Plan.NONE:
 		_pick_plan(my, their, dist, t)
 	if _plan != Plan.NONE:
@@ -395,6 +400,30 @@ func _pick_plan(my: FighterState, their: FighterState, dist: float, t: CombatTun
 			return
 
 
+## You're knocked down (hits pass through you): it drops any attack, walks into reach and,
+## by chance, times a jab, or a grab if you like to block, to land as you get up.
+func _wake_up(my: FighterState, their: FighterState, dist: float, toward: Vector2, side: Vector2, t: CombatTuning, f: NetCodec.InputFrame) -> Vector2:
+	if _plan != Plan.NONE and _jabs_started == 0 and not my.is_attacking():
+		_plan = Plan.NONE
+	if _plan != Plan.NONE:
+		return _run_plan(my, their, dist, toward, side, t, f)
+	if their.serial != _wakeup_rolled:
+		_wakeup_rolled = their.serial
+		_wakeup_plan = Plan.NONE
+		if _roll(TUNING.punish_chance):
+			_wakeup_plan = Plan.GRAB if _guard_share > TUNING.turtle_share else Plan.JABS
+	if _wakeup_plan == Plan.NONE:
+		return _space(dist, toward, side, f)
+	var m: MoveData = t.grab if _wakeup_plan == Plan.GRAB else t.jabs[0]
+	var reach: float = TUNING.grab_range if _wakeup_plan == Plan.GRAB else TUNING.attack_range - 0.3
+	var left: int = their.stun - their.frame - _reaction()  # ticks until they're up
+	if left <= m.startup - 1 and dist < reach + 0.3:
+		_start(_wakeup_plan)
+		_wakeup_plan = Plan.NONE
+		return _run_plan(my, their, dist, toward, side, t, f)
+	return toward if dist > reach else side * _strafe_dir * 0.3
+
+
 ## The meter it breathes up to: enough for the Hamon strike, or (Hard) the special, with
 ## room to spare for the fade.
 func _hamon_goal(t: CombatTuning) -> float:
@@ -406,7 +435,7 @@ func _hamon_goal(t: CombatTuning) -> float:
 func _breathe_on_opening(my: FighterState, their: FighterState, dist: float, t: CombatTuning) -> void:
 	if _plan != Plan.NONE and _plan != Plan.BACK_OFF:
 		return
-	if their.action != A.HITSTUN and their.action != A.GUARD_BROKEN:
+	if their.action != A.HITSTUN and their.action != A.GUARD_BROKEN and their.action != A.KNOCKDOWN:
 		return
 	if their.serial == _opening_rolled or dist < TUNING.breathe_stop + 0.8:
 		return
@@ -471,10 +500,15 @@ func _run_plan(my: FighterState, their: FighterState, dist: float, toward: Vecto
 				_want_grab = 6
 			done = (_jabs_started > 0 and my.action != A.GRAB and my.action != A.THROWING) or _plan_t > 70
 		Plan.BARRAGE:
-			# Holds it for a while; a careful CPU lets go once it's being blocked.
+			# Holds it for a while.
+			# Letting go throws the finisher, which is unsafe on block: Hard dashes out of a
+			# blocked barrage instead.
 			var blocked: bool = their.action == A.BLOCKSTUN and _plan_t > 25 and difficulty == Difficulty.HARD
-			f.barrage = _plan_t < 55 and not blocked
-			done = not f.barrage and not my.is_barrage()
+			if blocked and my.is_barrage():
+				_want_dash = 4
+				move = -toward
+			f.barrage = _plan_t < 55 and (not blocked or my.is_barrage())
+			done = not my.is_barrage() and (not f.barrage or my.action == A.DASH)
 		Plan.DASH_JAB, Plan.DASH_KNEE:
 			if _plan_t == 1:
 				_want_dash = 4

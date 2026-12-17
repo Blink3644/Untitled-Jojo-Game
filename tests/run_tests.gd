@@ -1149,6 +1149,32 @@ func _test_cpu_brain() -> void:
 		if my.action == FighterState.Action.HAMON_SPECIAL:
 			spent_special += 1
 	_check(spent_special >= 30, "hard cpu saves a full meter for the Hamon special (%d of 50)" % spent_special)
+	# You're knocked down (no hits land): Hard never swings at you on the ground, and
+	# times its jab to land as you get up.
+	var early: int = 0
+	var on_rise: int = 0
+	var jab0: MoveData = Combat.jabs[0]
+	for trial: int in 50:
+		var brain := CpuBrain.new(CpuBrain.Difficulty.HARD, trial)
+		var r: int = tuning.reaction_ticks[2]
+		var my := FighterState.new()
+		FighterSim.reset(my, Combat)
+		var down := func(k: int) -> FighterState:
+			var s: FighterState = _cpu_seen(FighterState.Action.KNOCKDOWN, k - r)
+			s.stun = Combat.knockdown_frames
+			if k - r >= Combat.knockdown_frames:
+				s = _cpu_seen(FighterState.Action.NONE, -1)
+			return s
+		for k: int in Combat.knockdown_frames + 12:
+			my = _cpu_run(brain, my, func(_k: int) -> FighterState: return down.call(k), 1, 1.4)
+			if my.is_attacking() and my.frame == jab0.startup:
+				if k < Combat.knockdown_frames:
+					early += 1
+				elif k <= Combat.knockdown_frames + 4:
+					on_rise += 1
+				break
+	_check(early == 0, "hard cpu doesn't swing at a knocked-down fighter (%d early)" % early)
+	_check(on_rise >= 25, "hard cpu times a jab to land as you get up (%d of 50)" % on_rise)
 	# In a clash it mashes barrage at its difficulty's pace.
 	var masher := CpuBrain.new(CpuBrain.Difficulty.NORMAL, 1)
 	var clash := FighterState.new()
