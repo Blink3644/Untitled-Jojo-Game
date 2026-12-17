@@ -384,6 +384,7 @@ func _step_row(n: int, text: String, numbered: bool) -> Control:
 
 
 func _add_words(flow: HFlowContainer, text: String) -> void:
+	var glued: bool = not text.begins_with(" ")
 	for w: String in text.split(" ", false):
 		var l := Label.new()
 		l.text = w
@@ -391,7 +392,19 @@ func _add_words(flow: HFlowContainer, text: String) -> void:
 		l.add_theme_color_override(&"font_color", PAPER)
 		l.custom_minimum_size = Vector2(0, 30)
 		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		flow.add_child(l)
+		# Punctuation straight after a glyph ("[dash], then") sticks to it instead of floating.
+		var last: Control = flow.get_child(flow.get_child_count() - 1) as Control if flow.get_child_count() > 0 else null
+		if glued and last is InputGlyph:
+			flow.remove_child(last)
+			var pair := HBoxContainer.new()
+			pair.add_theme_constant_override(&"separation", 2)
+			last.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			pair.add_child(last)
+			pair.add_child(l)
+			flow.add_child(pair)
+		else:
+			flow.add_child(l)
+		glued = false
 
 
 # --- Input --------------------------------------------------------------------------------
@@ -419,7 +432,8 @@ func _input(event: InputEvent) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if visible and event.is_action_pressed(&"ui_cancel"):
+	# Esc / B back out; the menu button (Start) also closes the Guide first, not the menu under it.
+	if visible and (event.is_action_pressed(&"ui_cancel") or event.is_action_pressed(&"release_mouse")):
 		get_viewport().set_input_as_handled()
 		closed.emit()
 

@@ -238,8 +238,9 @@ class Overlay extends CanvasLayer:
 class CornerLinks extends HBoxContainer:
 	signal versions_pressed
 	signal whats_new_pressed
+	signal guide_pressed
 
-	func _init(build_title: String, on_test: bool, show_versions: bool, show_whats_new: bool) -> void:
+	func _init(build_title: String, on_test: bool, show_versions: bool, show_whats_new: bool, show_guide: bool = false) -> void:
 		add_theme_constant_override(&"separation", 0)
 		if not build_title.is_empty():
 			var name_label := Label.new()
@@ -249,6 +250,8 @@ class CornerLinks extends HBoxContainer:
 			name_label.add_theme_font_size_override(&"font_size", 18)
 			name_label.add_theme_color_override(&"font_color", AMBER if on_test else MUTED)
 			add_child(name_label)
+		if show_guide:
+			_add(_link("Guide", "Controls and how every mechanic works"), guide_pressed)
 		if show_versions:
 			_add(_link("Versions", "Switch to a test build or back to the main release"), versions_pressed)
 		if show_whats_new:

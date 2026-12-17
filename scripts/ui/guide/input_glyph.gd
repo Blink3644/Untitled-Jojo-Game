@@ -64,7 +64,11 @@ static func describe(ev: InputEvent) -> Dictionary:
 	if ev is InputEventKey:
 		var k := ev as InputEventKey
 		var code: Key = k.physical_keycode if k.physical_keycode != KEY_NONE else k.keycode
-		var name: String = OS.get_keycode_string(DisplayServer.keyboard_get_keycode_from_physical(code)) if k.physical_keycode != KEY_NONE else OS.get_keycode_string(code)
+		# Physical keys show the label of the player's own layout (W on QWERTY, Z on AZERTY).
+		var shown: Key = code
+		if k.physical_keycode != KEY_NONE and DisplayServer.get_name() != "headless":
+			shown = DisplayServer.keyboard_get_keycode_from_physical(code)
+		var name: String = OS.get_keycode_string(shown)
 		if name.is_empty():
 			name = OS.get_keycode_string(code)
 		return {"device": Device.KEYBOARD, "kind": "key", "text": KEY_NAMES.get(name, name)}

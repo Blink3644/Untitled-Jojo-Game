@@ -27,7 +27,7 @@ static func load_entries(unlocked: Array[StringName] = []) -> Array[GuideEntry]:
 		if entry == null:
 			push_warning("Guide: %s is not a GuideEntry" % file)
 			continue
-		if entry.requires != &"" and not unlocked.has(entry.requires):
+		if not passes(entry.requires, unlocked):
 			continue
 		out.append(entry)
 	out.sort_custom(func(a: GuideEntry, b: GuideEntry) -> bool:
@@ -41,6 +41,11 @@ static func load_entries(unlocked: Array[StringName] = []) -> Array[GuideEntry]:
 			return a.order < b.order
 		return a.title < b.title)
 	return out
+
+
+## True when an entry needing `requires` should show: it needs nothing, or it's unlocked.
+static func passes(requires: StringName, unlocked: Array[StringName]) -> bool:
+	return requires == &"" or unlocked.has(requires)
 
 
 static func section_rank(section: String) -> int:
@@ -57,7 +62,7 @@ static func load_controls(unlocked: Array[StringName] = []) -> Array[Dictionary]
 	var order: PackedStringArray = data.groups.duplicate()
 	var by_group: Dictionary[String, Array] = {}
 	for row: GuideControl in data.rows:
-		if row == null or (row.requires != &"" and not unlocked.has(row.requires)):
+		if row == null or not passes(row.requires, unlocked):
 			continue
 		if not order.has(row.group):
 			order.append(row.group)

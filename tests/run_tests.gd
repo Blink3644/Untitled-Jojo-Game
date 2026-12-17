@@ -33,6 +33,7 @@ func _initialize() -> void:
 	_test_barrage_hold()
 	_test_model_ids()
 	_test_pause_menu()
+	_test_guide()
 	_test_changelog()
 	_test_net_fingerprint()
 
@@ -611,6 +612,65 @@ func _test_pause_menu() -> void:
 	menu.queue_free()
 	await process_frame
 	_check(not PauseMenu.is_open, "a freed menu doesn't leave input blocked")
+
+
+func _test_guide() -> void:
+	var entries: Array[GuideEntry] = GuideBook.load_entries()
+	_check(entries.size() >= 15, "guide finds every mechanic file")
+	var ids: Dictionary[StringName, bool] = {}
+	var action_re := RegEx.create_from_string("\\[([a-z_0-9]+)\\]")
+	var token_re := RegEx.create_from_string("\\{([^}|]+)(?:\\|s)?\\}")
+	for e: GuideEntry in entries:
+		_check(not ids.has(e.id), "guide id %s is unique" % e.id)
+		ids[e.id] = true
+		_check(not e.title.is_empty() and not e.summary.is_empty(), "guide %s has a title and summary" % e.id)
+		var text: Array[String] = [e.summary, e.timeline_caption]
+		text.append_array(Array(e.steps))
+		text.append_array(Array(e.tips))
+		for t: String in text:
+			for tok: RegExMatch in token_re.search_all(t):
+				_check(GuideBook.evaluate(tok.get_string(1)) != null, "guide %s: {%s} resolves" % [e.id, tok.get_string(1)])
+			for m: RegExMatch in action_re.search_all(GuideBook.fill(t)):
+				_check(InputMap.has_action(m.get_string(1)), "guide %s: input [%s] exists" % [e.id, m.get_string(1)])
+		var spans: Array[Dictionary] = GuideBook.timeline_spans(e)
+		_check(spans.size() == e.timeline.size(), "guide %s: every timing span has a positive length" % e.id)
+	# Sections stay in the listed order.
+	var last_rank: int = -1
+	for e: GuideEntry in entries:
+		_check(GuideBook.section_rank(e.section) >= last_rank, "guide sections in order at %s" % e.id)
+		last_rank = GuideBook.section_rank(e.section)
+	_check(GuideBook.fill("{perfect_block_frames|s}") == GuideBook.seconds(Combat.perfect_block_frames), "guide shows frames as seconds")
+	_check(GuideBook.fill("{heavy.damage}") == str(Combat.heavy.damage), "guide reads move numbers")
+	var columns: Array[Dictionary] = GuideBook.load_controls()
+	_check(columns.size() == 3, "guide controls have three columns")
+	var seen_actions: Dictionary[String, bool] = {}
+	for col: Dictionary in columns:
+		for row: GuideControl in col.rows:
+			for a: String in row.actions:
+				seen_actions[a] = true
+				_check(InputMap.has_action(a), "guide control %s uses a real action" % row.label)
+			for tok: RegExMatch in token_re.search_all(row.hint):
+				_check(GuideBook.evaluate(tok.get_string(1)) != null, "guide control %s: {%s} resolves" % [row.label, tok.get_string(1)])
+			_check(not InputGlyph.for_actions(row.actions, InputGlyph.Device.PAD).is_empty(), "guide control %s shows a controller button" % row.label)
+	# Every gameplay action in the Input Map is listed, so a new control can't be forgotten.
+	for a: StringName in InputMap.get_actions():
+		if not String(a).begins_with("ui_"):
+			_check(seen_actions.has(String(a)), "guide controls list the %s action" % a)
+	# Glyphs: keyboard and pad bindings both resolve.
+	var kb: Array[InputGlyph] = InputGlyph.for_actions(PackedStringArray(["heavy_attack"]), InputGlyph.Device.KEYBOARD)
+	_check(kb.size() == 2 and kb[0].kind == "key" and kb[1].kind == "mouse", "heavy shows its key and mouse button")
+	var pad: Array[InputGlyph] = InputGlyph.for_actions(PackedStringArray(["move_forward", "move_left"]), InputGlyph.Device.PAD)
+	_check(pad.size() == 1 and pad[0].text == "L", "move collapses to one stick on a controller")
+	# A page that needs an unlock only shows once it is unlocked.
+	var locked := GuideEntry.new()
+	locked.requires = &"some_stand"
+	_check(GuideBook.passes(locked.requires, []) == false and GuideBook.passes(locked.requires, [&"some_stand"]), "locked guide pages wait for their unlock")
+	var panel := GuidePanel.new()
+	root.add_child(panel)
+	panel.show_tab(GuidePanel.Tab.MECHANICS)
+	panel.select_entry(1)
+	_check(panel._detail.get_child_count() > 0, "guide shows a mechanic page")
+	panel.queue_free()
 
 
 func _test_perfect_block() -> void:
