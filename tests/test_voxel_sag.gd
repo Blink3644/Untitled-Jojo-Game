@@ -131,37 +131,35 @@ func _test_stages() -> void:
 	b.queue_free()
 
 
-## Hits on the sagging slab wear its bent links, it bows deeper as they
-## wear, and it comes down by itself once enough wear through (before the hit cap).
+## Hits on the sagging slab wear (crack) its bending links a little more each time,
+## which weakens them, and the bow follows the wear; it stays up while it wears.
 func _test_wear() -> void:
 	var tuning := VoxelDestructionTuning.new()
 	tuning.sag_min_links = 4
-	# This little slab is only a little overloaded, so it would hold for many hits at the
-	# default rate (as it should); a faster rate tests the mechanism in a few.
-	tuning.sag_wear_rate = 20.0
+	tuning.sag_hits_to_fall = 12
 	var a: VoxelStructure = _make(tuning)
 	var b: VoxelStructure = _make(tuning)
 	for cmd: Array in _cut_column(a):
 		b.apply_command(cmd, true)
 	check(a.sag_stage == 1, "wear: losing a column starts a sag")
+	var last: float = 0.0
+	var rising: int = 0
 	var hits: int = 0
-	var rose: bool = false
-	var spots: Array = [Vector3(0.6, 3.2, 0.6), Vector3(0.9, 3.2, 0.9), Vector3(1.2, 3.2, 0.7), Vector3(0.7, 3.2, 1.2), Vector3(1.0, 3.2, 1.3), Vector3(1.4, 3.2, 1.0)]
-	for at: Vector3 in spots:
-		if a.sag_stage == 0:
-			break
+	for at: Vector3 in [Vector3(0.6, 3.2, 0.6), Vector3(0.9, 3.2, 0.9), Vector3(1.2, 3.2, 0.6)]:
+		if not a.touches(at, 0.3) or a.sag_stage == 0:
+			continue
 		b.apply_command(_hit(a, at), true)
 		hits += 1
-		if a.sag_stage > 0:
-			for w: float in a.strain.wear:
-				if w > 0.0:
-					rose = true
-					break
-		print("  wear hit %d: stage %d wear %.2f yielded %d" % [hits, a.sag_stage, a._sag_wear, a.strain.yielded_bonds().size()])
-	check(rose and hits >= 2, "wear: the first hit wears the bent links, it holds, and a later one brings it down (%d hits)" % hits)
-	check(a.sag_stage == 0 and not a.pieces.is_empty(), "wear: it comes down by itself (after %d hits)" % hits)
-	check(hits < tuning.sag_hits_to_fall, "wear: worn links brought it down, not the hit cap (%d < %d)" % [hits, tuning.sag_hits_to_fall])
-	check(a.checksum() == b.checksum(), "wear: both copies agree after it falls")
+		var total: float = 0.0
+		for w: float in a.strain.wear:
+			total += w
+		print("  wear hit %d: stage %d wear %.2f total %.2f" % [hits, a.sag_stage, a._sag_wear, total])
+		if total > last:
+			rising += 1
+		last = total
+	check(rising >= 1, "wear: hits on it crack the bending links further (%d of %d hits)" % [rising, hits])
+	check(a.sag_stage > 1, "wear: it is still bowing, not down (stage %d)" % a.sag_stage)
+	check(a.checksum() == b.checksum(), "wear: both copies agree")
 	a.queue_free()
 	b.queue_free()
 

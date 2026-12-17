@@ -1261,7 +1261,12 @@ func _sag_settle(policy: Dictionary, center: Vector3, radius: float, job: Dictio
 	var started: bool = sag_stage == 0
 	if started:
 		sag_stage = 1
-		_sag_center = Vector3(center.x, center.y + radius, center.z)
+		# The dip starts at the lowest bending link: hits below it (on the support under
+		# it, the wall under a ceiling) are not hits on the part that bends.
+		var base_y: float = INF
+		for b: int in bonds:
+			base_y = minf(base_y, strain.bond_point(b).y)
+		_sag_center = Vector3(center.x, base_y - 0.2, center.z)
 	if not started and not policy.deeper and not policy.wore and strain.last_yielded.is_empty():
 		return
 	# Where it bends and will crack: the middle of the yielded links, each weighted by

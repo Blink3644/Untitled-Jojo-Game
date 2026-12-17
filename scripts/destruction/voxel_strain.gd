@@ -29,6 +29,8 @@ var ccount: int = 0
 ## Per cell: weight, summed strength of its voxels, solid voxel count, anchored flag.
 var mass := PackedFloat32Array()
 var strength_sum := PackedFloat32Array()
+var arch_sum := PackedFloat32Array()   # per cell: the highest arch_share among its voxels
+var bendm_sum := PackedFloat32Array()  # per cell: sum of its voxels' bend_reserve
 var solid := PackedInt32Array()
 var anchored := PackedByteArray()
 ## Per cell and +axis (index cell * 3 + axis): solid voxel pairs across the face to the
@@ -90,6 +92,8 @@ var _direct := PackedInt32Array()      # per cell: stamp of the last solve's cha
 var _direct_n: int = 0
 var _density := PackedFloat32Array()   # by material id
 var _strength := PackedFloat32Array()
+var _arch := PackedFloat32Array()
+var _bendm := PackedFloat32Array()
 ## Scratch, sized once: stamps instead of clearing per update.
 var _stamp := PackedInt32Array()
 var _stamp_n: int = 0
@@ -114,6 +118,8 @@ func _init(p_grid: VoxelGrid, p_tuning: VoxelDestructionTuning) -> void:
 	_sxy = cdim.x * cdim.y
 	mass.resize(ccount)
 	strength_sum.resize(ccount)
+	arch_sum.resize(ccount)
+	bendm_sum.resize(ccount)
 	solid.resize(ccount)
 	anchored.resize(ccount)
 	contact.resize(ccount * 3)
@@ -140,10 +146,16 @@ func _init(p_grid: VoxelGrid, p_tuning: VoxelDestructionTuning) -> void:
 	_strength.resize(16)
 	_density.fill(1.0)
 	_strength.fill(3.0)
+	_arch.resize(16)
+	_arch.fill(0.0)
+	_bendm.resize(16)
+	_bendm.fill(1.0)
 	for m: int in grid.materials.size():
 		var key: StringName = grid.materials[m]
 		_density[m + 1] = float(tuning.density.get(key, 1.0))
 		_strength[m + 1] = float(tuning.bond_strength.get(key, 3.0))
+		_arch[m + 1] = float(tuning.arch_share.get(key, 0.0))
+		_bendm[m + 1] = float(tuning.bend_reserve.get(key, 1.0))
 	_nbr.resize(ccount * 6)
 	_bnd.resize(ccount * 6)
 	_open.resize(ccount * 3)
@@ -298,6 +310,8 @@ func _count_cell(cx: int, cy: int, cz: int) -> void:
 	var ci: int = cx + cy * _sx + cz * _sxy
 	var m: float = 0.0
 	var st: float = 0.0
+	var ar: float = 0.0
+	var bm: float = 0.0
 	var n: int = 0
 	var anc: int = 0
 	var con0: int = 0
@@ -326,6 +340,8 @@ func _count_cell(cx: int, cy: int, cz: int) -> void:
 				n += 1
 				m += _density[mat]
 				st += _strength[mat]
+				ar = maxf(ar, _arch[mat])
+				bm += _bendm[mat]
 				if anchor[i]:
 					anc = 1
 				# Contacts across this cell's +x, +y, +z faces.
@@ -338,6 +354,8 @@ func _count_cell(cx: int, cy: int, cz: int) -> void:
 	var changed: bool = solid[ci] != n or anchored[ci] != anc or mass[ci] != m
 	mass[ci] = m
 	strength_sum[ci] = st
+	arch_sum[ci] = ar
+	bendm_sum[ci] = bm
 	solid[ci] = n
 	anchored[ci] = anc
 	var cons: Array[int] = [con0, con1, con2]
@@ -391,32 +409,44 @@ func calibrate(margin: float, spread: int = 2) -> float:
 	for b: int in ccount * 3:
 		worst = maxf(worst, ratio[b])
 		var m: float = squeeze if b % 3 == 1 else margin
+		if b % 3 != 1:
+			# Timber is built with more to spare in bending (bend_reserve): a wooden floor
+			# takes a fair extra load before it starts to bow.
+			var a: int = b / 3
+			var o: int = a + (1 if b % 3 == 0 else _sxy)
+			if o < ccount and solid[a] > 0 and solid[o] > 0:
+				m /= maxf(1.0, minf(bendm_sum[a] / solid[a], bendm_sum[o] / solid[o]))
 		need[b] = 1.0 if _tens[b] else maxf(1.0, ratio[b] / m)
 		need_t[b] = maxf(1.0, ratio[b] / margin) if _tens[b] else 1.0
 	boost = _max_filter(need, spread)
 	boost_t = _max_filter(need_t, spread)
-	# Stone that is strong enough to carry a wall above it is that strong sideways too,
-	# at bend_share of it: sideways links get at least that share of the strength of
-	# the links carrying weight down through either cell. Without this a wall, which
-	# carries nothing sideways as built, could not span the smallest hole.
-	var share: float = tuning.bend_share
-	if share > 0.0:
-		for ci: int in ccount:
-			var v: float = boost[ci * 3 + 1]
-			if ci >= _sx:
-				v = maxf(v, boost[(ci - _sx) * 3 + 1])
-			for k: int in [0, 1, 4, 5]:
-				var bnd: int = _bnd[ci * 6 + k]
-				if bnd < 0:
-					continue
-				# Deep sections (walls, piers) carry weight across a gap as an arch, which
-				# is squeezing, so they get the share in full; a thin slab has to bend,
-				# which stone is bad at, so it gets less, down to none one cell deep.
-				var d: int = mini(section[ci], section[_nbr[ci * 6 + k]])
-				var arch: float = clampf(float(d - 1) / maxf(float(tuning.bend_share_depth - 1), 1.0), 0.0, 1.0)
-				var floor_b: float = v * share * arch
-				if boost[bnd] < floor_b:
-					boost[bnd] = floor_b
+	# Stone that carries a wall above it carries itself across a gap as an arch, which
+	# is squeezing too: sideways links in a deep section get the material's arch_share
+	# of the strength of the links carrying weight down through either cell. A shallow
+	# section (a slab, a beam) has to bend instead and gets less, none one cell deep;
+	# wood never arches (its share is 0), it bends. Without this a wall, which carries
+	# nothing sideways as built, could not span the smallest hole.
+	for ci: int in ccount:
+		if solid[ci] == 0:
+			continue
+		var v: float = boost[ci * 3 + 1]
+		if ci >= _sx:
+			v = maxf(v, boost[(ci - _sx) * 3 + 1])
+		for k: int in [0, 1, 4, 5]:
+			var bnd: int = _bnd[ci * 6 + k]
+			if bnd < 0:
+				continue
+			var n: int = _nbr[ci * 6 + k]
+			if solid[n] == 0:
+				continue
+			# Any stone in a cell carries the arch through it (cells are 40 cm, so a wall's
+			# top and the ceiling on it share a row).
+			var mat_share: float = minf(arch_sum[ci], arch_sum[n])
+			var d: int = mini(section[ci], section[n])
+			var arch: float = clampf(float(d - 1) / maxf(float(tuning.arch_depth - 1), 1.0), 0.0, 1.0)
+			var floor_b: float = v * mat_share * arch
+			if boost[bnd] < floor_b:
+				boost[bnd] = floor_b
 	full_trace()   # ratios with the new strengths
 	ratio0 = ratio.duplicate()
 	return worst
@@ -580,8 +610,8 @@ func wear_through(bonds: PackedInt32Array) -> void:
 
 
 ## Links that bend visibly, in order: every yielded one, and every sideways one loaded at
-## least `floor` of its strength and `rise` more than as built (weight that moved onto
-## it, so it deflects). skip_direct leaves out links next to the current hit (stress
+## least `floor` of its strength and `rise` times what it carried as built (weight that
+## moved onto it, so it deflects). skip_direct leaves out links next to the current hit (stress
 ## around a fresh hole is not a part bending).
 func stressed_bonds(rise: float, floor: float, skip_direct: bool) -> PackedInt32Array:
 	var out := PackedInt32Array()
@@ -595,7 +625,7 @@ func stressed_bonds(rise: float, floor: float, skip_direct: bool) -> PackedInt32
 		if b % 3 == 1 or _open[b] == 0:
 			continue
 		var r: float = ratio[b]
-		if r < floor or r - (ratio0[b] if has0 else 0.0) < rise:
+		if r < floor or r < (ratio0[b] if has0 else 0.0) * rise:
 			continue
 		if skip_direct:
 			var a: int = b / 3

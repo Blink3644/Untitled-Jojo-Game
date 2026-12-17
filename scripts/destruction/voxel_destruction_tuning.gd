@@ -59,14 +59,18 @@ extends Resource
 ## The same for links carrying weight straight down (compression): stone holds far more
 ## squeezed than bent, so these get this margin instead. A wall or column then carries
 ## the weight of a hole next to it, and only goes once most of its section is gone.
-@export var compression_margin: float = 0.3
-## Sideways links are at least this share as strong as the links carrying weight down
-## through the same cells (calibrate): a wall built to carry itself can also carry
-## itself across a hole for a while.
-@export var bend_share: float = 0.15
-## ...in full in sections this many cells deep (walls, piers: they arch), less in
-## shallower ones, none in a one-cell slab (it has to bend).
-@export var bend_share_depth: int = 1
+@export var compression_margin: float = 0.2
+## Sideways links in a deep section are at least this share as strong as the links
+## carrying weight down through the same cells (calibrate), per material: stone carries
+## itself across a hole as an arch; wood (0) does not arch, it bends, so a wooden floor
+## that loses a support bows.
+@export var arch_share: Dictionary = {&"stone": 0.15, &"stone_plain": 0.15, &"wood": 0.0}
+## The share applies in full in sections this many cells deep (walls, piers), less in
+## shallower ones and none in a one-cell slab or beam (it has to bend).
+@export var arch_depth: int = 4
+## How many times more than design_margin a material keeps in reserve when bent, as
+## built: timber floors carry a fair extra load before they bow; stone has none.
+@export var bend_reserve: Dictionary = {&"stone": 1.0, &"stone_plain": 1.0, &"wood": 2.5}
 ## Each round only the links loaded at least this share of the round's worst snap; the
 ## others wait to see if the load moves off them. 0 snaps every overloaded link at once.
 @export var snap_worst_share: float = 0.5
@@ -111,10 +115,10 @@ extends Resource
 @export var sag_overload_full: float = 1.5
 @export var sag_depth_min_share: float = 0.35
 ## A sideways link bends visibly (counts toward a sag) once weight that moved onto it
-## loads it at least bow_floor of its strength and bow_rise more than as built, even
-## before it yields. bow_min_links such links (away from the hit) start a sag.
-@export var bow_rise: float = 0.3
-@export var bow_floor: float = 0.6
+## loads it at least bow_floor of its strength and bow_rise times what it carried as
+## built, even before it yields. bow_min_links such links (away from the hit) start a sag.
+@export var bow_rise: float = 2.0
+@export var bow_floor: float = 0.3
 @export var bow_min_links: int = 8
 ## The dip reaches this far (m) past the furthest yielded link from the lost support;
 ## hits inside the dip, above the stump, count toward bringing it down.

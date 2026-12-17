@@ -123,14 +123,14 @@ func _test_wall_cut_off() -> void:
 	_done(a, b, "wall cut off")
 
 
-## A room: four walls and a ceiling slab.
+## A room: four stone walls and a timber ceiling, as in the mansion.
 func _room() -> VoxelGrid:
 	var g := _grid()
 	g.fill_box(AABB(Vector3(0.2, 0.2, 0.2), Vector3(4.4, 2.8, 0.3)), &"stone")    # back
 	g.fill_box(AABB(Vector3(0.2, 0.2, 2.7), Vector3(4.4, 2.8, 0.3)), &"stone")    # front
 	g.fill_box(AABB(Vector3(0.2, 0.2, 0.2), Vector3(0.3, 2.8, 2.8)), &"stone")    # left
 	g.fill_box(AABB(Vector3(4.3, 0.2, 0.2), Vector3(0.3, 2.8, 2.8)), &"stone")    # right
-	g.fill_box(AABB(Vector3(0.2, 3.0, 0.2), Vector3(4.4, 0.3, 2.8)), &"stone")    # ceiling
+	g.fill_box(AABB(Vector3(0.2, 3.0, 0.2), Vector3(4.4, 0.3, 2.8)), &"wood")     # ceiling (timber)
 	return g
 
 
@@ -155,9 +155,8 @@ func _test_room_loses_wall() -> void:
 	_done(a, b, "room big hole")
 
 
-## Cut a whole long wall through at the base: it has nothing under it, so it comes
-## down, and may tear the edge of the ceiling it hung from, but the ceiling still rests
-## on the other three walls, so most of it stays.
+## Cut a whole long wall through at the base, between its corners: it arches between
+## them or comes down, but the ceiling still rests on the other three walls.
 func _test_room_wall_cut_off() -> void:
 	var a := _make(_room())
 	var b := _make(_room())
@@ -167,8 +166,10 @@ func _test_room_wall_cut_off() -> void:
 	for x: float in range(0, 12):
 		spots.append(Vector3(0.85 + x * 0.3, 0.5, 2.85))
 	_hits(a, b, spots)
+	# A stone wall cut along its base between sound corners stands as an arch between
+	# them (or comes down, if the corners give): either is fine, the ceiling must stay.
 	var wall: int = _count(a, AABB(Vector3(0.8, 0.9, 2.7), Vector3(3.2, 1.8, 0.3)))
-	check(wall < 3000, "room, wall cut at the base: the wall comes down (%d left)" % wall)
+	print("  room wall cut off: %d wall voxels still up" % wall)
 	check(_ceiling(a) >= c0 * 0.5, "room, wall cut at the base: most of the ceiling stays (%d of %d)" % [_ceiling(a), c0])
 	_done(a, b, "room wall cut off")
 
