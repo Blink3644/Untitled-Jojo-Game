@@ -40,6 +40,9 @@ var clock: float = 0.0
 var _combos: Dictionary = {}
 ## The latest BLOCK / DODGE word over each fighter, by peer id.
 var _tags: Dictionary = {}
+## Debug view: a labelled dot where each hit landed (Esc > Dummy > HIT SPOTS, or
+## --hit-spots). Local to this machine.
+var show_hit_spots: bool = false
 ## Host: who is holding whom in a grab, thrower peer id -> caught peer id.
 var _holds: Dictionary = {}
 
@@ -93,7 +96,13 @@ func _add_pause_menu() -> void:
 	menu.dummy_page.set_host(multiplayer.is_server())
 	menu.dummy_page.spawn_pressed.connect(spawn_dummy)
 	menu.dummy_page.remove_pressed.connect(remove_dummy)
-	menu.dummy_page.setting_changed.connect(_dummy_brain.set_setting)
+	menu.dummy_page.setting_changed.connect(func(key: StringName, value: int) -> void:
+		if key == &"hit_spots":
+			show_hit_spots = value == 1
+		else:
+			_dummy_brain.set_setting(key, value))
+	show_hit_spots = NetCodec.parse_user_args(OS.get_cmdline_user_args()).has("hit-spots")
+	menu.dummy_page.set_hit_spots(show_hit_spots)
 	var mine: String = Lobby.characters.get(multiplayer.get_unique_id(), "")
 	if mine.is_empty():
 		mine = Player.HOST_MODEL_ID if multiplayer.is_server() else Player.CLIENT_MODEL_ID
@@ -365,9 +374,11 @@ func resolve_hit(attacker: Player, m: MoveData) -> void:
 		var lost: int = clampi(hp_before - target.fight.hp, 0, int(outcome["damage"]))
 		_dummy_after_damage(attacker, target, lost)
 		_dummy_readout(attacker, target, result, before, front)
-		var args: Array = [attacker.peer_id, target.peer_id, int(result), lost, target.fight.hp, from_front, m.hitstop, swing]
-		print("[fight] t=%.2f %s hit %s with %s: %s, %d damage, %d hp left (rewind %d ms)" % [Engine.get_physics_frames() / float(FighterSim.TICK_RATE),
-			attacker.display_name, target.display_name, m.resource_path.get_file().get_basename(), FighterSim.HitResult.keys()[result], outcome["damage"], target.fight.hp, roundi(rewind * 1000.0)])
+		var zone: StringName = m.zone_for_hit(m.hit_index(attacker.fight.frame))
+		var args: Array = [attacker.peer_id, target.peer_id, int(result), lost, target.fight.hp, from_front, m.hitstop, swing, MoveData.ZONES.find(zone)]
+		print("[fight] t=%.2f %s hit %s with %s: %s, %d damage, %d hp left, landed on the %s (rewind %d ms)" % [Engine.get_physics_frames() / float(FighterSim.TICK_RATE),
+			attacker.display_name, target.display_name, m.resource_path.get_file().get_basename(), FighterSim.HitResult.keys()[result], outcome["damage"], target.fight.hp,
+			zone, roundi(rewind * 1000.0)])
 		Lobby.netlog.hit(args + [m.resource_path.get_file().get_basename()], false)
 		_show_hit(args)
 		for peer: int in ready_peers:
@@ -433,9 +444,10 @@ func _resolve_throw(thrower: Player, m: MoveData) -> void:
 	var lost: int = clampi(hp_before - target.fight.hp, 0, int(outcome["damage"]))
 	_dummy_after_damage(thrower, target, lost)
 	_dummy_readout(thrower, target, result, before, true)
-	var args: Array = [thrower.peer_id, target.peer_id, int(result), lost, target.fight.hp, true, m.hitstop, Player.swing_key(thrower.fight)]
-	print("[fight] t=%.2f %s %s %s: %s, %d damage, %d hp left" % [Engine.get_physics_frames() / float(FighterSim.TICK_RATE),
-		thrower.display_name, "threw" if final else "kneed", target.display_name, FighterSim.HitResult.keys()[result], lost, target.fight.hp])
+	var zone: StringName = m.zone_for_hit(0)
+	var args: Array = [thrower.peer_id, target.peer_id, int(result), lost, target.fight.hp, true, m.hitstop, Player.swing_key(thrower.fight), MoveData.ZONES.find(zone)]
+	print("[fight] t=%.2f %s %s %s: %s, %d damage, %d hp left, landed on the %s" % [Engine.get_physics_frames() / float(FighterSim.TICK_RATE),
+		thrower.display_name, "threw" if final else "kneed", target.display_name, FighterSim.HitResult.keys()[result], lost, target.fight.hp, zone])
 	Lobby.netlog.hit(args + ["throw" if final else "knee"], false)
 	_show_hit(args)
 	for peer: int in ready_peers:
@@ -486,7 +498,7 @@ func _grab_event(attacker: Player, target: Player, result: FighterSim.HitResult)
 	print("[fight] t=%.2f %s grabbed %s: %s" % [Engine.get_physics_frames() / float(FighterSim.TICK_RATE),
 		attacker.display_name, target.display_name, FighterSim.HitResult.keys()[result]])
 	var hitstop: float = COMBAT.grab.hitstop if COMBAT.grab != null else 0.0
-	var args: Array = [attacker.peer_id, target.peer_id, int(result), 0, target.fight.hp, true, hitstop, Player.swing_key(attacker.fight)]
+	var args: Array = [attacker.peer_id, target.peer_id, int(result), 0, target.fight.hp, true, hitstop, Player.swing_key(attacker.fight), 0]
 	Lobby.netlog.hit(args, false)
 	_show_hit(args)
 	for peer: int in ready_peers:
@@ -496,26 +508,20 @@ func _grab_event(attacker: Player, target: Player, result: FighterSim.HitResult)
 
 @rpc("authority", "call_remote", "reliable")
 func _hit_event(args: Array) -> void:
-	if args.size() != 8:
+	if args.size() != HIT_ARGS:
 		return
 	Lobby.netlog.hit(args, true)
 	_show_hit(args)
 
 
-## Where the attacker's current move lands, for the victim's reaction: knees, heavies
-## and Hamon specials go to the body, a barrage alternates, jabs go to the head.
-static func hit_zone(attacker: Player) -> StringName:
-	if attacker == null or attacker.fight == null:
-		return &"head"
-	match attacker.fight.action:
-		FighterState.Action.HEAVY, FighterState.Action.DASH_HEAVY, FighterState.Action.HAMON_SPECIAL:
-			return &"body"
-		FighterState.Action.THROWING:
-			# The knee goes to the gut, the headbutt to the head.
-			return &"head" if attacker.fight.frame >= COMBAT.throw_frame else &"body"
-		FighterState.Action.BARRAGE, FighterState.Action.DASH_BARRAGE, FighterState.Action.CLASH:
-			return &"mixed"
-	return &"head"
+## Fields in a hit message: attacker, target, result, damage, hp, from_front, hitstop,
+## swing key, and where it landed (an index into MoveData.ZONES), which picks the flinch.
+const HIT_ARGS: int = 9
+
+
+## The zone a hit message says the blow landed on (the head if it's out of range).
+static func zone_of(args: Array) -> StringName:
+	return MoveData.zone_from_index(args[8] if args.size() > 8 else 0)
 
 
 ## Every peer: effects for a hit the host confirmed.
@@ -582,7 +588,10 @@ func _show_hit(args: Array) -> void:
 			attacker.show_landed(hitstop)
 	if ko and attacker != null:
 		attacker.hold_for_hitstop(hitstop, false)
-	target.show_hit(result, bool(args[5]), hitstop, ko, hit_zone(attacker))
+	var zone: StringName = zone_of(args)
+	target.show_hit(result, bool(args[5]), hitstop, ko, zone)
+	if show_hit_spots:
+		_mark_hit_spot(attacker, target, zone, result)
 	_show_damage(target, damage, result)
 	hit_shown.emit(int(args[0]), int(args[1]), result, damage)
 
@@ -650,7 +659,7 @@ func _rule_clash(a: Player, b: Player) -> void:
 			var push: Vector3 = away.normalized() * COMBAT.clash_tie_knockback if away.length_squared() > 0.0001 else Vector3.ZERO
 			pushed.velocity.x = push.x
 			pushed.velocity.z = push.z
-			_broadcast_hit([from.peer_id, pushed.peer_id, int(FighterSim.HitResult.BLOCKED), 0, pushed.fight.hp, true, COMBAT.clash_tie_hitstop, -1])
+			_broadcast_hit([from.peer_id, pushed.peer_id, int(FighterSim.HitResult.BLOCKED), 0, pushed.fight.hp, true, COMBAT.clash_tie_hitstop, -1, 0])
 		return
 	var won: Player = a if winner > 0 else b
 	var lost: Player = b if winner > 0 else a
@@ -659,7 +668,8 @@ func _rule_clash(a: Player, b: Player) -> void:
 	lost.apply_knockback(won.global_position, COMBAT.clash_finisher, false)
 	var result: FighterSim.HitResult = _dummy_rules(won, lost, outcome["result"], COMBAT.clash_finisher.hitstun)
 	_dummy_after_damage(won, lost, maxi(0, lost_hp - lost.fight.hp))
-	var args: Array = [won.peer_id, lost.peer_id, int(result), int(outcome["damage"]), lost.fight.hp, true, COMBAT.clash_finisher.hitstop, -1]
+	var args: Array = [won.peer_id, lost.peer_id, int(result), int(outcome["damage"]), lost.fight.hp, true, COMBAT.clash_finisher.hitstop, -1, \
+			MoveData.ZONES.find(COMBAT.clash_finisher.zone_for_hit(0))]
 	print("[fight] %s won the clash: %d damage, %d hp left" % [won.display_name, outcome["damage"], lost.fight.hp])
 	_broadcast_hit(args)
 	if result == FighterSim.HitResult.KO and not lost.is_dummy():
@@ -746,6 +756,46 @@ func _show_tag(target: Player, text: String, color: Color) -> void:
 	var tween := label.create_tween()
 	tween.tween_property(label, "modulate:a", 0.0, 0.4).set_delay(0.45)
 	tween.tween_callback(label.queue_free)
+
+
+## Debug view: a dot on `target` at the height of the zone the hit landed on, on the
+## side facing the attacker, with the zone's name. Blocked hits show it too, greyed.
+func _mark_hit_spot(attacker: Player, target: Player, zone: StringName, result: FighterSim.HitResult) -> void:
+	var t: HitFxTuning = HitFx.tuning()
+	var at: Vector3 = target.global_position + Vector3.UP * float(t.zone_heights.get(zone, 1.3))
+	if attacker != null:
+		var to := Vector3(attacker.global_position.x - at.x, 0.0, attacker.global_position.z - at.z)
+		if to.length_squared() > 0.0001:
+			at += to.normalized() * 0.3
+	var blocked: bool = result == FighterSim.HitResult.BLOCKED or result == FighterSim.HitResult.PERFECT_BLOCK
+	var color: Color = Color(0.6, 0.6, 0.6) if blocked else HIT_SPOT_COLORS.get(zone, Color.WHITE)
+	var dot := MeshInstance3D.new()
+	var ball := SphereMesh.new()
+	ball.radius = 0.05
+	ball.height = 0.1
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.no_depth_test = true
+	mat.albedo_color = color
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	ball.material = mat
+	dot.mesh = ball
+	dot.position = at
+	add_child(dot)
+	var label: Label3D = _make_label(26, color)
+	label.text = String(zone).to_upper()
+	label.position = at
+	label.offset = Vector2(0, 28)
+	add_child(label)
+	var tween := create_tween().set_parallel()
+	tween.tween_property(mat, "albedo_color:a", 0.0, 0.3).set_delay(maxf(t.hit_spot_time - 0.3, 0.0))
+	tween.tween_property(label, "modulate:a", 0.0, 0.3).set_delay(maxf(t.hit_spot_time - 0.3, 0.0))
+	tween.chain().tween_callback(func() -> void:
+		dot.queue_free()
+		label.queue_free())
+
+
+const HIT_SPOT_COLORS: Dictionary = {&"head": Color(1.0, 0.35, 0.3), &"chest": Color(1.0, 0.85, 0.3), &"gut": Color(0.4, 0.85, 1.0)}
 
 
 func _make_label(size: int, color: Color) -> Label3D:

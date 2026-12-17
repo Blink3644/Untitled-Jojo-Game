@@ -31,6 +31,7 @@ func _initialize() -> void:
 	_test_grab()
 	_test_cpu_brain()
 	_test_hit_geometry()
+	_test_hit_zones()
 	_test_barrage_hold()
 	_test_model_ids()
 	_test_pause_menu()
@@ -54,6 +55,42 @@ func _check(condition: bool, label: String) -> void:
 	if not condition:
 		_failures += 1
 		printerr("FAIL: " + label)
+
+
+func _test_hit_zones() -> void:
+	var t: CombatTuning = load("res://data/combat/combat_tuning.tres")
+	var moves: Array[MoveData] = t.jabs.duplicate()
+	moves.append_array([t.heavy, t.dash_jab, t.dash_heavy, t.barrage, t.dash_barrage,
+		t.barrage_finisher, t.hamon_strike, t.hamon_special, t.throw_knee, t.throw_finish, t.clash_finisher])
+	for m: MoveData in moves:
+		_check(m != null and not m.hit_zones.is_empty(), "every move says where it lands")
+		if m != null:
+			for z: StringName in m.hit_zones:
+				_check(MoveData.ZONES.has(z), "%s lands on a known zone (%s)" % [m.resource_path.get_file(), z])
+	# Tags follow where the limb really lands in the clip tool's [contact] log. Punches meet
+	# the chest as authored; a jab or heavy tagged head or gut is aimed there by
+	# aim_head_pose / aim_gut_pose (jab 1 ~1.5 m on a 1.55 m neck). A gut punch was too deep
+	# to look real (Carsen, 2026-12-17): low hits are for kicks and knees.
+	_check(t.jabs[0].zone_for_hit(0) == &"head", "the first jab is thrown at the head")
+	_check(t.heavy.zone_for_hit(0) == &"chest", "the heavy lands at its natural chest height and rocks the chest back")
+	_check(t.dash_heavy.zone_for_hit(0) == &"gut", "the knee goes to the gut")
+	var anim_t: RigAnimationTuning = load("res://data/animation/rig_animation_default.tres")
+	_check(not anim_t.aim_head_pose.is_empty() and not anim_t.aim_gut_pose.is_empty(), "head and gut punches have aim poses")
+	var b: MoveData = t.barrage
+	_check(b.hit_index(b.startup) == 0 and b.hit_index(b.startup + b.hit_interval * 3) == 3, "barrage hits count up by hit_interval")
+	_check(b.zone_for_hit(b.hit_zones.size()) == b.zone_for_hit(0), "a barrage starts its zone list over")
+	var zs: Dictionary = {}
+	for i: int in b.hit_zones.size():
+		zs[b.zone_for_hit(i)] = true
+		_check(b.zone_for_hit(i) != &"gut", "barrage hits never fold forward (read as a headbutt)")
+	var odd := MoveData.new()
+	odd.hit_zones = [&"elbow"]
+	_check(odd.zone_for_hit(0) == &"head", "an unknown zone falls back to the head")
+	odd.hit_zones = []
+	_check(odd.zone_for_hit(5) == &"head", "an empty list falls back to the head")
+	_check(MoveData.zone_from_index(2) == &"gut", "a hit message's zone index reads back")
+	_check(MoveData.zone_from_index(99) == &"gut", "a zone past the end is clamped")
+	_check(MoveData.zone_from_index("x") == &"head", "a malformed zone is the head")
 
 
 func _test_input_roundtrip() -> void:
@@ -353,10 +390,11 @@ func _test_fight_sim() -> void:
 	hits = _run(s, hold, 40)
 	_check(s.action == FighterState.Action.BARRAGE and hits > 3, "holding barrage keeps hitting (%d hits)" % hits)
 	FighterSim.step(s, idle, Combat)
-	_check(s.action == FighterState.Action.NONE and s.barrage_cd > 0, "releasing ends the barrage and starts its cooldown")
+	_check(s.action == FighterState.Action.BARRAGE_FINISHER and s.barrage_cd > 0, "releasing ends the barrage in its finisher and starts its cooldown")
 	s = FighterState.new()
 	_run(s, hold, Combat.barrage_max_frames + 1)
 	_check(s.action != FighterState.Action.BARRAGE, "a barrage stops at its maximum length")
+	_test_barrage_finisher()
 
 	# Host rulings.
 	var target := FighterState.new()
@@ -749,6 +787,66 @@ func _test_perfect_block() -> void:
 	var gap: float = sqrt(start_gap * start_gap + slid * slid)
 	var dj: MoveData = Combat.dash_jab
 	_check(gap <= dj.lunge + dj.reach + dj.radius + Combat.body_radius, "a dash jab reaches after a sideways perfect dash (%.2f m)" % gap)
+
+
+## The barrage ends in one harder punch: it hits once, harder than a barrage hit, can be
+## blocked (never breaks a guard by itself) and leaves the attacker open on block.
+func _test_barrage_finisher() -> void:
+	var fin: MoveData = Combat.barrage_finisher
+	_check(fin != null, "the barrage has a finisher")
+	if fin == null:
+		return
+	_check(fin.damage > Combat.barrage.damage and fin.knockback > Combat.barrage.knockback and fin.hitstop > Combat.barrage.hitstop,
+		"the finisher hits harder than a barrage hit")
+	_check(not fin.guard_break and fin.hit_interval == 0, "the finisher is one blockable hit, not a guard break")
+	_check(fin.blockstun < fin.active + fin.recovery, "a blocked finisher leaves the attacker open")
+	# Held to the end, it comes out too, and lands once.
+	var hold := _buttons()
+	hold.barrage = true
+	var s := FighterState.new()
+	_run(s, hold, Combat.barrage_max_frames + 1)
+	_check(s.action == FighterState.Action.BARRAGE_FINISHER and s.is_attacking() and not s.is_barrage(), "a barrage held to its end finishes too")
+	var hits: int = _run(s, hold, fin.total_frames())
+	_check(hits == 1 and s.action != FighterState.Action.BARRAGE, "the finisher hits once and doesn't restart the barrage")
+	# Out of stamina: no finisher.
+	s = FighterState.new()
+	_run(s, hold, Combat.barrage.startup + 2)
+	s.stamina = 0
+	FighterSim.step(s, hold, Combat)
+	_check(s.action == FighterState.Action.NONE, "a barrage that runs out of stamina has no finisher")
+	# Blocked with stamina to spare: blockstun, not a guard break.
+	var guard := _buttons()
+	guard.guard = true
+	var d := FighterState.new()
+	_run(d, guard, 30)
+	var res: Dictionary = FighterSim.apply_hit(d, fin, true, Combat)
+	_check(res["result"] == FighterSim.HitResult.BLOCKED and d.action == FighterState.Action.BLOCKSTUN, "a guard blocks the finisher")
+	# Unblocked it knocks down: hits pass over the fallen, no grab, then back up.
+	d = FighterState.new()
+	res = FighterSim.apply_hit(d, fin, true, Combat)
+	_check(fin.knockdown and res["result"] == FighterSim.HitResult.HIT and d.action == FighterState.Action.KNOCKDOWN, "an unblocked finisher knocks down")
+	_check(FighterSim.apply_hit(d, Combat.jabs[0], true, Combat)["result"] == FighterSim.HitResult.IGNORED, "hits pass over a knocked-down fighter")
+	_check(not FighterSim.can_be_grabbed(d, Combat), "a knocked-down fighter can't be grabbed")
+	var press := _buttons()
+	press.light = true
+	_run(d, press, Combat.knockdown_frames - 2)
+	_check(d.action == FighterState.Action.KNOCKDOWN, "and can't act while down")
+	_run(d, _buttons(), 3)
+	_check(d.action == FighterState.Action.NONE, "then gets back up")
+	_check(Combat.knockdown_rise_frames < Combat.knockdown_frames, "getting up fits in the knockdown")
+	var kd: FighterState = FighterState.unpack(FighterState.new().pack())
+	kd.action = FighterState.Action.KNOCKDOWN
+	_check(FighterState.unpack(kd.pack()) != null, "a knockdown survives packing for the network")
+	# The knockout blow still knocks out.
+	d = FighterState.new()
+	d.hp = 1
+	_check(FighterSim.apply_hit(d, fin, true, Combat)["result"] == FighterSim.HitResult.KO and d.action == FighterState.Action.KO, "a finisher that empties health is a knockout")
+	# Packed state carries the new action.
+	s = FighterState.new()
+	_run(s, hold, 20)
+	FighterSim.step(s, _buttons(), Combat)
+	var back: FighterState = FighterState.unpack(s.pack())
+	_check(back != null and back.action == FighterState.Action.BARRAGE_FINISHER, "the finisher survives packing for the network")
 
 
 func _test_slow_time() -> void:
