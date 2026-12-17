@@ -17,6 +17,10 @@ const HALF_Z: float = 11.0
 const CEILING: float = 11.0
 const WALL_T: float = 0.6
 const GALLERY_Y: float = 5.0
+const GALLERY_SLAB_T: float = 0.25    # timber gallery floor thickness (m)
+const SLAB_BOTTOM: float = GALLERY_Y - GALLERY_SLAB_T
+const BEAM_TOP: float = SLAB_BOTTOM + 0.05        # the stone beam under the slab's front edge
+const BEAM_BOTTOM: float = BEAM_TOP - 0.45        # columns stop here
 const GALLERY_EDGE: float = 9.0        # galleries run from |x| = 9 to the side walls
 const COLUMN_X: float = 9.4
 const COLUMN_Z: Array[float] = [-6.5, -2.0, 2.5, 7.0]
@@ -267,23 +271,23 @@ func _build_galleries() -> void:
 		# Slab, split around the breakable bay on the east side.
 		var bay := _break_bay()
 		if sx > 0.0:
-			k.span(&"wood", Vector3(inner, GALLERY_Y - 0.5, -HALF_Z), Vector3(outer, GALLERY_Y, bay.x))
-			k.span(&"wood", Vector3(inner, GALLERY_Y - 0.5, bay.y), Vector3(outer, GALLERY_Y, HALF_Z))
+			k.span(&"wood", Vector3(inner, SLAB_BOTTOM, -HALF_Z), Vector3(outer, GALLERY_Y, bay.x))
+			k.span(&"wood", Vector3(inner, SLAB_BOTTOM, bay.y), Vector3(outer, GALLERY_Y, HALF_Z))
 		else:
-			k.span(&"wood", Vector3(inner, GALLERY_Y - 0.5, -HALF_Z), Vector3(outer, GALLERY_Y, HALF_Z))
+			k.span(&"wood", Vector3(inner, SLAB_BOTTOM, -HALF_Z), Vector3(outer, GALLERY_Y, HALF_Z))
 		# Stone beam along the front edge, resting on the columns.
 		if sx > 0.0:
-			k.span(&"stone_plain", Vector3(inner - 0.05, GALLERY_Y - 0.9, -HALF_Z), Vector3(inner + 0.85, GALLERY_Y - 0.45, bay.x))
-			k.span(&"stone_plain", Vector3(inner - 0.05, GALLERY_Y - 0.9, bay.y), Vector3(inner + 0.85, GALLERY_Y - 0.45, HALF_Z))
+			k.span(&"stone_plain", Vector3(inner - 0.05, BEAM_BOTTOM, -HALF_Z), Vector3(inner + 0.85, BEAM_TOP, bay.x))
+			k.span(&"stone_plain", Vector3(inner - 0.05, BEAM_BOTTOM, bay.y), Vector3(inner + 0.85, BEAM_TOP, HALF_Z))
 		else:
-			k.span(&"stone_plain", Vector3(inner + 0.05, GALLERY_Y - 0.9, -HALF_Z), Vector3(inner - 0.85, GALLERY_Y - 0.45, HALF_Z))
+			k.span(&"stone_plain", Vector3(inner + 0.05, BEAM_BOTTOM, -HALF_Z), Vector3(inner - 0.85, BEAM_TOP, HALF_Z))
 		# Gold trim on the gallery fascia.
-		k.span(&"gold", Vector3(inner - sx * 0.08, GALLERY_Y - 0.45, -HALF_Z), Vector3(inner, GALLERY_Y - 0.38, HALF_Z), false)
+		k.span(&"gold", Vector3(inner - sx * 0.08, BEAM_TOP, -HALF_Z), Vector3(inner, BEAM_TOP + 0.07, HALF_Z), false)
 		# Columns (the breakable one is built separately).
 		for z: float in COLUMN_Z:
 			if sx > 0.0 and is_equal_approx(z, BREAK_COLUMN.y):
 				continue
-			k.column(&"stone", &"stone_plain", Vector3(sx * COLUMN_X, 0, z), GALLERY_Y - 0.9, COLUMN_W)
+			k.column(&"stone", &"stone_plain", Vector3(sx * COLUMN_X, 0, z), BEAM_BOTTOM, COLUMN_W)
 		# Balustrade along the gallery edge, open where the side stair arrives.
 		if sx > 0.0:
 			k.balustrade(&"stone_plain", Vector3(inner + 0.12, GALLERY_Y, -8.3), Vector3(inner + 0.12, GALLERY_Y, bay.x))
@@ -546,9 +550,9 @@ func _build_breakable() -> void:
 	var inner := GALLERY_EDGE
 	# Intact: the column, its bay of gallery slab, beam and railing.
 	var ki := _intact_kit
-	ki.column(&"stone", &"stone_plain", base, GALLERY_Y - 0.9, COLUMN_W)
-	ki.span(&"wood", Vector3(inner, GALLERY_Y - 0.5, bay.x), Vector3(HALF_X, GALLERY_Y, bay.y))
-	ki.span(&"stone_plain", Vector3(inner - 0.05, GALLERY_Y - 0.9, bay.x), Vector3(inner + 0.85, GALLERY_Y - 0.45, bay.y))
+	ki.column(&"stone", &"stone_plain", base, BEAM_BOTTOM, COLUMN_W)
+	ki.span(&"wood", Vector3(inner, SLAB_BOTTOM, bay.x), Vector3(HALF_X, GALLERY_Y, bay.y))
+	ki.span(&"stone_plain", Vector3(inner - 0.05, BEAM_BOTTOM, bay.x), Vector3(inner + 0.85, BEAM_TOP, bay.y))
 	ki.balustrade(&"stone_plain", Vector3(inner + 0.12, GALLERY_Y, bay.x), Vector3(inner + 0.12, GALLERY_Y, bay.y))
 
 	# Broken: a jagged stump, the bay's slab cracked and sagging onto the hall floor,
@@ -571,11 +575,11 @@ func _build_breakable() -> void:
 		var hinge_z: float = bay.x if s < 0.0 else bay.y
 		var length: float = absf(mid_z - hinge_z) - 0.15
 		var angle: float = atan2(drop, length)
-		var centre := Vector3((inner + HALF_X) * 0.5 - 0.2, GALLERY_Y - 0.25 - drop * 0.5, (hinge_z + mid_z) * 0.5)
+		var centre := Vector3((inner + HALF_X) * 0.5 - 0.2, GALLERY_Y - GALLERY_SLAB_T * 0.5 - drop * 0.5, (hinge_z + mid_z) * 0.5)
 		var basis := Basis(Vector3.RIGHT, angle * -s)
-		kb.box(&"wood", centre, Vector3(HALF_X - inner - 0.4, 0.5, length / cos(angle)), true, basis)
+		kb.box(&"wood", centre, Vector3(HALF_X - inner - 0.4, GALLERY_SLAB_T, length / cos(angle)), true, basis)
 		# The beam snapped with it.
-		kb.box(&"stone_plain", centre + Vector3(inner + 0.4 - (inner + HALF_X) * 0.5 + 0.2, -0.45, 0), Vector3(0.9, 0.45, length / cos(angle)), false, basis)
+		kb.box(&"stone_plain", centre + Vector3(inner + 0.4 - (inner + HALF_X) * 0.5 + 0.2, -(GALLERY_SLAB_T + 0.45) * 0.5, 0), Vector3(0.9, 0.45, length / cos(angle)), false, basis)
 		# Bent railing on top.
 		var rail_c := Vector3(inner + 0.12, centre.y + 0.75, centre.z)
 		kb.box(&"stone_plain", rail_c + Vector3(0, 0.45, 0), Vector3(0.22, 0.12, length / cos(angle)), false, basis * Basis(Vector3.FORWARD, 0.25 * s))

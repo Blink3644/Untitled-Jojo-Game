@@ -150,7 +150,7 @@ func _build_schedule(kind: String) -> void:
 		for side: float in [-1.1, 1.1]:
 			for k: int in 6:
 				t += 0.6
-				_schedule.append([t, col + Vector3(-0.3 + (k % 3) * 0.35, 4.2 + (k / 3) * 0.25, side), 35.0, push])
+				_schedule.append([t, col + Vector3(-0.3 + (k % 3) * 0.35, 4.45 + (k / 3) * 0.25, side), 35.0, push])
 
 
 ## The most loaded links right now: where the structure would give next.
