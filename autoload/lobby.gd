@@ -44,6 +44,9 @@ var auto_start_pending: bool = true
 var film_side: bool = false
 var film_side_fixed: int = 0
 
+## Online session recorder (scripts/net/net_recorder.gd): per-tick logs of both sides.
+var netlog: NetRecorder = null
+
 var _outbox: Array[Dictionary] = []
 var _ping_elapsed: float = 0.0
 
@@ -55,6 +58,10 @@ func _ready() -> void:
 	bot_mode = args.has("bot")
 	bot_focus = args.get("bot-focus", "")
 	net_debug = args.has("net-debug")
+	netlog = NetRecorder.new()
+	netlog.name = "NetRecorder"
+	netlog.enabled = not args.has("no-netlog")
+	add_child(netlog)
 	if args.has("name"):
 		local_name = NetCodec.sanitize_name(args["name"])
 	if args.has("character"):
@@ -128,6 +135,8 @@ func join_game(player_name: String, address: String) -> Error:
 
 
 func leave() -> void:
+	# Before the peer closes, so the last chunk of the log still reaches the other side.
+	netlog.stop("left")
 	if multiplayer.multiplayer_peer != null:
 		multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = null
@@ -209,8 +218,25 @@ func _register(version: Variant, player_name: String, character: String = "", bu
 	characters[sender] = NetCodec.sanitize_model_id(character)
 	pings[sender] = 0
 	print("[lobby] %s joined (peer %d)" % [players[sender], sender])
+	var session: String = NetRecorder.new_session_id()
+	netlog.start(session, "host", sender, _netlog_header({"client_build": build, "client_name": players[sender]}))
+	# Before _accepted (same reliable channel, so in order): the client records from the start.
+	send(self, sender, &"_netlog_begin", [session])
 	send(self, sender, &"_accepted", [players, characters])
 	_broadcast_players()
+
+
+## Client: the host started a recorded session; record ours under the same id.
+@rpc("authority", "call_remote", "reliable")
+func _netlog_begin(session: String) -> void:
+	netlog.start(session, "client", 1, _netlog_header({"host_name": players.get(1, "")}))
+
+
+func _netlog_header(extra: Dictionary) -> Dictionary:
+	var h: Dictionary = {"build": CrashReporter.build_version(), "fingerprint": NetFingerprint.current(),
+		"name": local_name, "character": local_character, "sim_latency_ms": sim_latency_ms}
+	h.merge(extra)
+	return h
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -265,6 +291,8 @@ func _on_peer_disconnected(id: int) -> void:
 		return
 	if players.has(id):
 		print("[lobby] %s left (peer %d)" % [players[id], id])
+	if id == netlog.other_peer:
+		netlog.stop("peer %d left" % id)
 	players.erase(id)
 	characters.erase(id)
 	pings.erase(id)
@@ -311,9 +339,11 @@ func _pong(sent_at: int) -> void:
 	var sender: int = multiplayer.get_remote_sender_id()
 	if players.has(sender):
 		pings[sender] = maxi(0, Time.get_ticks_msec() - sent_at)
+		netlog.ping(sender, pings[sender])
 
 
 @rpc("authority", "call_remote", "unreliable")
 func _sync_pings(ping_list: Dictionary) -> void:
 	pings.assign(ping_list)
+	netlog.ping(multiplayer.get_unique_id(), int(pings.get(multiplayer.get_unique_id(), 0)))
 	pings_changed.emit()

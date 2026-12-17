@@ -535,6 +535,7 @@ func _find_opponent() -> Player:
 # --- Host ----------------------------------------------------------------------
 
 func _server_tick(delta: float) -> void:
+	var used: int = 0
 	if brain != null:
 		var target: Player = _find_opponent()
 		var df: NetCodec.InputFrame = brain.think(self, target, combat)
@@ -544,20 +545,24 @@ func _server_tick(delta: float) -> void:
 		brain.used(dr)
 		_last_processed_seq = df.seq
 		_server_after_step(dr)
+		used = 1
 	elif is_local():
 		var own: NetCodec.InputFrame = _gather_input(delta)
 		var r: FighterSim.StepResult = _simulate(own)
 		_use_buffers(r)
 		_last_processed_seq = own.seq
 		_server_after_step(r)
+		used = 1
 	else:
 		# Catch up if the client's inputs piled up (e.g. after a lag spike).
 		while _server_queue.size() > net.max_input_backlog:
 			_process_client_input(_server_queue.pop_front())
+			used += 1
 		# Simulate each client input exactly once, in order, so the host matches the client's
 		# prediction. If no input arrived this tick, the player waits for it instead of guessing.
 		if not _server_queue.is_empty():
 			_process_client_input(_server_queue.pop_front())
+			used += 1
 	if global_position.y < movement.fall_respawn_y:
 		global_position = spawn_position
 		velocity = Vector3.ZERO
@@ -565,6 +570,7 @@ func _server_tick(delta: float) -> void:
 	_history.append([Engine.get_physics_frames(), global_position])
 	if _history.size() > HISTORY_SIZE:
 		_history.pop_front()
+	Lobby.netlog.host_state(peer_id, global_position, velocity, _facing_yaw, fight, _last_processed_seq, used, _server_queue.size())
 	_broadcast_state()
 
 
@@ -695,6 +701,7 @@ func _client_predict_tick(delta: float) -> void:
 		_predict_impact(r.hit_move)
 	f.predicted_position = global_position
 	f.predicted_fight = fight.copy()
+	Lobby.netlog.predicted(f, global_position, fight)
 	_pending.append(f)
 	if _pending.size() > net.max_pending_inputs:
 		_pending.pop_front()
@@ -714,6 +721,7 @@ func _client_state(ack_seq: int, pos: Vector3, vel: Vector3, grounded: bool, fac
 			_latest_state = {"ack": ack_seq, "pos": pos, "vel": vel, "grounded": grounded, "facing": facing, "fight": host_fight}
 	else:
 		fight = host_fight
+		Lobby.netlog.remote_view(peer_id, ack_seq, pos, host_fight)
 		_snapshots.append({"t": Time.get_ticks_usec() / 1_000_000.0, "pos": pos, "facing": facing, "fight": host_fight})
 		if _snapshots.size() > MAX_SNAPSHOTS:
 			_snapshots.pop_front()
@@ -748,6 +756,9 @@ func _reconcile(state: Dictionary) -> void:
 		f.predicted_fight = fight.copy()
 	var error: Vector3 = predicted - global_position
 	var error_len: float = error.length()
+	var exact: bool = acked != null and acked.seq == ack_seq
+	Lobby.netlog.correction(ack_seq, _pending.size(), acked.predicted_position if exact else Vector3.ZERO, pos, error,
+		acked.predicted_fight if exact else null, host_fight)
 	if error_len > net.snap_distance:
 		_visual_offset = Vector3.ZERO
 	else:
