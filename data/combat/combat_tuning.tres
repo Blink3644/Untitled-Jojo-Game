@@ -1,4 +1,4 @@
-[gd_resource type="Resource" script_class="CombatTuning" load_steps=17 format=3]
+[gd_resource type="Resource" script_class="CombatTuning" load_steps=18 format=3]
 
 [ext_resource type="Script" path="res://scripts/combat/combat_tuning.gd" id="1"]
 [ext_resource type="Resource" path="res://data/combat/jab_1.tres" id="2"]
@@ -16,6 +16,7 @@
 [ext_resource type="Resource" path="res://data/combat/grab.tres" id="14"]
 [ext_resource type="Resource" path="res://data/combat/throw_knee.tres" id="15"]
 [ext_resource type="Resource" path="res://data/combat/throw_finish.tres" id="16"]
+[ext_resource type="Resource" path="res://data/combat/barrage_finisher.tres" id="17"]
 
 [resource]
 script = ExtResource("1")
@@ -27,6 +28,11 @@ heavy = ExtResource("5")
 barrage = ExtResource("6")
 barrage_max_frames = 90
 barrage_cooldown = 120
+barrage_finisher = ExtResource("17")
+knockdown_frames = 75
+knockdown_rise_frames = 20
+knockdown_air_friction = 3.0
+knockdown_land_friction = 40.0
 max_stamina = 100.0
 stamina_regen = 40.0
 stamina_regen_delay = 36

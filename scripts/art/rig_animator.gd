@@ -134,6 +134,8 @@ var _hit_sign: float = 1.0
 var _hit_heavy: bool = false
 var _hit_count: int = 0
 var _hit_body: bool = false
+## A barrage hit that lands on the chest: rocks the chest back (see hit_chest_pose).
+var _hit_chest: bool = false
 ## Impact squash clock (frames since the hit, -1 when idle) and its strength.
 var _squash_t: float = -1.0
 ## A strike is whipping out: parts chase the pose on fast, springy follow (with overshoot
@@ -290,7 +292,8 @@ func play_move(side: String, heavy: bool, startup: int, active: int, recovery: i
 	_move_kind = "heavy" if heavy else "jab"
 
 
-## Plays an attack by kind: "jab", "heavy", "dash_jab" (a long lunging straight) or
+## Plays an attack by kind: "jab", "heavy", "dash_jab" (a long lunging straight),
+## "finisher" (the barrage finisher's straight, finisher_pose) or
 ## "knee" (a flying knee with the rear leg). Unknown kinds play as a jab or heavy.
 func play_move_kind(side: String, kind: StringName, startup: int, active: int, recovery: int) -> void:
 	var k: String = String(kind)
@@ -403,10 +406,12 @@ func hit(from_front: bool) -> void:
 ## Recoil from a hit; heavy hits throw the body further and take longer to recover.
 ## `zone`: where it landed. &"head" snaps the head and chest back; &"body" folds the
 ## body forward over the blow (a knee or a hook to the gut doesn't knock you upright);
-## &"mixed" alternates the two (a barrage's many hits).
+## &"mixed" (a barrage's many hits) alternates head and chest, both thrown back away from
+## the fists: folding forward into a barrage reads as a headbutt.
 func hit_by(from_front: bool, heavy: bool, zone: StringName = &"head") -> void:
 	_hit_t = 0.0
-	_hit_body = zone == &"body" or (zone == &"mixed" and _hit_count % 2 == 1)
+	_hit_body = zone == &"body"
+	_hit_chest = zone == &"mixed" and _hit_count % 2 == 1
 	_hit_sign = 1.0 if from_front else -1.0
 	_hit_heavy = heavy
 	_hit_count += 1
@@ -973,6 +978,10 @@ func _apply_punch(pose: Dictionary) -> bool:
 	elif _move_kind == "knee" and not t.knee_pose.is_empty():
 		out_src = t.knee_pose
 		chamber_src = t.knee_chamber_pose
+	elif _move_kind == "finisher" and not t.finisher_pose.is_empty():
+		out_src = t.finisher_pose
+		if not t.finisher_chamber_pose.is_empty():
+			chamber_src = t.finisher_chamber_pose
 	var out: Dictionary = _side(out_src, _punch_side)
 	var chamber: Dictionary = _side(chamber_src, _punch_side)
 	var keys: Dictionary = {}
@@ -999,7 +1008,8 @@ func _apply_punch(pose: Dictionary) -> bool:
 			# share the return (back_*_lag) so the fist retraces its line to the guard
 			# instead of drifting on past the target or looping up.
 			var back: bool = _punch_t + lead >= float(_p_startup + _p_active + _follow_frames())
-			var lag_out: float = t.elbow_lag if _punch_heavy else t.jab_elbow_lag
+			# A straight (the barrage finisher) travels on a line like a jab, not a heavy's arc.
+			var lag_out: float = t.elbow_lag if _punch_heavy and _move_kind != "finisher" else t.jab_elbow_lag
 			var lag_fore: float = t.back_fore_lag if back else lag_out
 			var lag_arm: float = t.back_arm_lag if back else 1.0 / sqrt(lag_out)
 			if key == "forearm_" + _punch_side:
@@ -1402,7 +1412,11 @@ func _apply_hit(pose: Dictionary) -> void:
 	var size: float = t.hit_heavy_scale if _hit_heavy else 1.0
 	# Alternate a twist so a string of hits doesn't repeat the same pose.
 	var twist: float = t.hit_twist * (1.0 if _hit_count % 2 == 0 else -1.0)
-	var over: Dictionary = t.hit_body_pose if (_hit_body and not t.hit_body_pose.is_empty()) else t.hit_pose
+	var over: Dictionary = t.hit_pose
+	if _hit_body and not t.hit_body_pose.is_empty():
+		over = t.hit_body_pose
+	elif _hit_chest and not t.hit_chest_pose.is_empty():
+		over = t.hit_chest_pose
 	for key: String in over:
 		var add: Vector3 = over[key]
 		add.x *= _hit_sign

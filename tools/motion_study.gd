@@ -7,7 +7,7 @@ extends SceneTree
 ##   MOVE=heavy xvfb-run -a godot --rendering-method gl_compatibility --resolution 960x720 \
 ##     --fixed-fps 60 --write-movie out/f.png --script res://tools/motion_study.gd
 ##   python3 tools/motion_study.py out
-## MOVE: jab, heavy, dash_jab, knee, deflect, stagger, hit, heavy_hit, body_hit, barrage, clash.
+## MOVE: jab, heavy, barrage_finisher, barrage_hit (taking a barrage), dash_jab, knee, deflect, stagger, hit, heavy_hit, body_hit, barrage, clash.
 ## MODEL picks the character (default josuke). SIDE=r|l picks the striking side.
 
 const PRE: int = 20
@@ -90,6 +90,17 @@ func _start_move() -> void:
 			anim.freeze(0.08 if move == "hit" else 0.12)
 			var n: int = t.hit_frames if move == "hit" else t.hit_heavy_frames
 			phases = {"startup": 0, "active": t.hit_hold_frames, "recovery": n}
+		"barrage_finisher":
+			# The game's frame data for the barrage's last punch (data/combat/).
+			var bf: MoveData = (load("res://data/combat/combat_tuning.tres") as CombatTuning).barrage_finisher
+			# FINISHER picks a punch option (tools/clip_moves/finisher_options.gd).
+			if OS.get_environment("FINISHER") != "":
+				preload("res://tools/clip_moves/finisher_options.gd").apply(anim, OS.get_environment("FINISHER"))
+			anim.play_move_kind(side, &"finisher", bf.startup, bf.active, bf.recovery)
+			phases = {"startup": bf.startup, "active": bf.active, "recovery": bf.recovery}
+		"barrage_hit":
+			# Taking a barrage: a hit every barrage hit_interval, alternating head and chest.
+			phases = {"startup": 0, "active": 40, "recovery": tuning_hit_frames()}
 		"barrage", "clash":
 			anim.start_barrage()
 			if move == "clash":
@@ -101,6 +112,10 @@ func _start_move() -> void:
 	end_frame = PRE + total + POST
 
 
+func tuning_hit_frames() -> int:
+	return anim.tuning.hit_frames
+
+
 func _process(_delta: float) -> bool:
 	if frame == 1:
 		cam.look_at(Vector3(0.4, 1.1, 0), Vector3.UP)
@@ -110,6 +125,11 @@ func _process(_delta: float) -> bool:
 			anim.set_guard(move == "deflect")
 	if frame == PRE:
 		_start_move()
+	if move == "barrage_hit" and frame >= PRE and frame < PRE + 40:
+		var bm: MoveData = (load("res://data/combat/combat_tuning.tres") as CombatTuning).barrage
+		if (frame - PRE) % bm.hit_interval == 0:
+			anim.hit_by(true, false, &"mixed")
+			anim.freeze(bm.hitstop)
 	if (move == "barrage" or move == "clash") and frame == PRE + 40:
 		anim.stop_barrage()
 		anim.set_clash(false)

@@ -3,13 +3,14 @@ extends SceneTree
 ## Use tools/clip.sh, which runs this, then tools/clip.py (full- and half-speed mp4 plus a
 ## storyboard PNG). Arguments come after `--` as key=value:
 ##   move=   heavy | jab | jab1 | jab2 | jab3 | jabs (all three) | hamon_strike | hamon_special
-##           | dash_jab | knee | barrage | dash_barrage | clash | dash, chained with commas
+##           | dash_jab | knee | barrage | barrage_finisher | dash_barrage | clash | dash, chained with commas
 ##           (move=jabs,heavy), or a res:// path to a mockup move (tools/clip_move.gd).
 ##   a=      attacker model id (default josuke)       b= defender model id (default dio)
 ##   react=  hit | block | perfect | dash | none (what the defender does; default hit)
 ##   hold=   barrage length in fight frames (default 60)
 ##   gap=    start distance between the fighters' feet in metres (default: from the move)
 ##   fx=     1 | 0, hit sparks (default 1)            title= text for the top label
+##   finisher= a punch option for the barrage finisher (tools/clip_moves/finisher_options.gd)
 ##   out=    folder for the frames' log (clip.json)
 ## Frame data comes from data/combat/ and data/animation/, and each move is started the way
 ## Player._start_animation and Player.show_hit start it, so the clip shows what the game
@@ -18,6 +19,7 @@ extends SceneTree
 const PRE: int = 18
 const POST: int = 42
 const COMBAT_PATH: String = "res://data/combat/combat_tuning.tres"
+const MOVEMENT: MovementTuning = preload("res://data/movement_tuning.tres")
 const MoveScript := preload("res://tools/clip_move.gd")
 
 var combat: CombatTuning
@@ -64,6 +66,14 @@ var caption_left: int = 0
 var keys: Array = []
 var phases: Array = []
 var pending_keys: Array = []   # [render frame, label]
+## Fight frames the defender stays knocked down (a move with knockdown landed), or -1.
+var b_down: int = -1
+## The defender's height off the ground and vertical speed (a knockdown's flight).
+var b_y: float = 0.0
+var b_vy: float = 0.0
+var b_down_move: MoveData = null
+var finisher_option: Dictionary = {}
+const FinisherOptions := preload("res://tools/clip_moves/finisher_options.gd")
 
 
 func _initialize() -> void:
@@ -77,6 +87,16 @@ func _initialize() -> void:
 	a_anim = a_model.get_child(0) as RigAnimator
 	b_anim = b_model.get_child(0) as RigAnimator
 	_build_chain()
+	if opts.has("finisher"):
+		finisher_option = FinisherOptions.apply(a_anim, str(opts.finisher))
+		if finisher_option.is_empty():
+			push_error("clip: unknown finisher option '%s'" % opts.finisher)
+			quit(1)
+			return
+		for c: Dictionary in chain:
+			if c.move != null and _is_finisher(str(c.kind)):
+				c.move = (c.move as MoveData).duplicate()
+				(c.move as MoveData).lunge = float(finisher_option["lunge"])
 	var gap: float = float(opts.gap) if opts.has("gap") else _default_gap()
 	a_pivot.position = Vector3(-gap * 0.5, 0, 0)
 	b_pivot.position = Vector3(gap * 0.5, 0, 0)
@@ -238,6 +258,8 @@ func _move_data(n: String, index: int) -> MoveData:
 			return combat.barrage
 		"dash_barrage":
 			return combat.dash_barrage
+		"barrage_finisher", "finisher":
+			return combat.barrage_finisher
 		"clash":
 			return combat.barrage
 	return null
@@ -266,7 +288,12 @@ func _default_title() -> String:
 		parts.append(str(c.kind).replace("_", " ").to_upper())
 	var react: String = {"hit": "", "block": "  vs block", "perfect": "  vs perfect block",
 		"dash": "  vs dash", "none": ""}.get(str(opts.react), "")
-	return "%s%s    %s (right) on %s (left)" % [" > ".join(parts), react, opts.a, opts.b]
+	var option: String = ("  [%s]" % finisher_option["title"]) if not finisher_option.is_empty() else ""
+	return "%s%s%s    %s (right) on %s (left)" % [" > ".join(parts), option, react, opts.a, opts.b]
+
+
+func _is_finisher(k: String) -> bool:
+	return k == "barrage_finisher" or k == "finisher"
 
 
 func _is_dash_attack(k: String) -> bool:
@@ -285,7 +312,10 @@ func _length_of(i: int) -> int:
 		return combat.clash_frames + 30
 	var m: MoveData = c.move
 	var lead: int = combat.dash_attack_from if _is_dash_attack(k) else 0
-	if k.contains("barrage"):
+	if k.contains("barrage") and not _is_finisher(k):
+		# Let go: in the game the finisher starts on the next frame.
+		if i + 1 < chain.size() and _is_finisher(str(chain[i + 1].kind)):
+			return lead + m.startup + int(opts.hold)
 		return lead + m.startup + int(opts.hold) + 12
 	# A jab into another jab cancels at the combo cancel frame, as in the game.
 	if k.begins_with("jab") and i + 1 < chain.size() and str(chain[i + 1].kind).begins_with("jab"):
@@ -317,11 +347,13 @@ func _animate_start(k: String, m: MoveData) -> void:
 		combo += 1
 	elif k == "heavy":
 		a_anim.play_move("r", true, m.startup, m.active, m.recovery)
+	elif _is_finisher(k):
+		a_anim.play_move_kind("r", &"finisher", m.startup, m.active, m.recovery)
 	elif k == "hamon_strike" or k == "hamon_special":
 		a_anim.play_move("r" if k == "hamon_special" else "l", true, m.startup, m.active, m.recovery)
 	elif k == "dash_jab" or k == "knee" or k == "dash_heavy":
 		a_anim.play_move_kind("r", &"knee" if k != "dash_jab" else &"dash_jab", m.startup, m.active, m.recovery)
-	elif k.contains("barrage"):
+	elif k.contains("barrage") and not _is_finisher(k):
 		a_anim.cancel_moves()
 		a_anim.start_barrage()
 	elif k == "clash":
@@ -364,7 +396,7 @@ func _tick_move() -> void:
 			if f == 45:
 				_key("clash")
 		return
-	if k.contains("barrage"):
+	if k.contains("barrage") and not _is_finisher(k):
 		if f == m.startup + int(opts.hold):
 			a_anim.stop_barrage()
 			_caption("barrage ends", 20)
@@ -374,7 +406,7 @@ func _tick_move() -> void:
 	if k == "dash":
 		return
 	if f == m.startup:
-		var zone: StringName = &"body" if (k == "heavy" or k == "knee" or k == "dash_heavy" or k == "hamon_special") else &"head"
+		var zone: StringName = &"body" if (k == "heavy" or k == "knee" or k == "dash_heavy" or k == "hamon_special" or _is_finisher(k)) else &"head"
 		_land(m, zone, "")
 
 
@@ -414,6 +446,12 @@ func _land(m: MoveData, zone: StringName, label: String) -> void:
 			label = "GUARD BREAK" if label == "" else label
 		b_anim.hit_by(true, heavy, zone)
 		b_vel = m.knockback
+		if m.knockdown:
+			b_down = combat.knockdown_frames
+			b_down_move = m
+			b_vy = m.knockback_up
+			label = "KNOCKDOWN" if label == "" else label
+			pending_keys.append([frame + int(m.hitstop * 60.0) + combat.knockdown_frames - combat.knockdown_rise_frames, "gets up"])
 		_fx(point, HitFx.Kind.HEAVY if heavy else HitFx.Kind.LIGHT)
 		_caption(label if label != "" else ("HIT  (hitstop %.2f s)" % m.hitstop), 30)
 	_freeze(m.hitstop)
@@ -517,7 +555,13 @@ func _process(delta: float) -> bool:
 	for i: int in ticks:
 		_tick()
 	_track_velocity(delta)
-	_place_camera(0.12)
+	# Knocked down: on its back like Player._animate draws it, up again over the rise frames.
+	var lie: float = PI * 0.5 if b_down > combat.knockdown_rise_frames else 0.0
+	if b_down > combat.knockdown_rise_frames and (b_y > 0.0 or b_vy > 0.0):
+		lie = deg_to_rad(b_anim.tuning.knockdown_fly_lean)
+	b_model.rotation.x = lerpf(b_model.rotation.x, lie, 1.0 - exp(-8.0 * delta))
+	# A knockdown flies fast: the camera keeps up so the landing stays in frame.
+	_place_camera(0.3 if b_down > 0 else 0.12)
 	_labels()
 	for p: Array in pending_keys.duplicate():
 		if int(p[0]) == frame:
@@ -580,10 +624,28 @@ func _move_fighters(dt: float) -> void:
 			a_pivot.position.x += step
 		else:
 			b_pivot.position.x += step
+	if b_down > 0:
+		b_down -= 1
+	# A knockdown flies first (as Player._simulate: gravity, little slowdown in the air),
+	# then lands and stops quickly.
+	var flying: bool = b_y > 0.0 or b_vy > 0.0
+	if flying:
+		b_y += b_vy * dt
+		b_vy -= MOVEMENT.gravity * dt
+		if b_y <= 0.0:
+			b_y = 0.0
+			b_vy = 0.0
+	b_pivot.position.y = b_y
 	if b_vel > 0.0:
+		var friction: float = combat.knockback_friction
+		if b_down > 0:
+			friction = combat.knockdown_air_friction if flying else combat.knockdown_land_friction
 		b_pivot.position.x += b_vel * dt
-		b_vel = maxf(b_vel - combat.knockback_friction * dt, 0.0)
-	b_anim.set_stunned(b_vel > 0.5 and not guard_broken and str(opts.react) == "hit")
+		b_vel = maxf(b_vel - friction * dt, 0.0)
+	# Sliding (hit or blocked) the feet skid with the body instead of stepping.
+	b_anim.set_stunned(b_vel > 0.5 and not guard_broken)
+	b_anim.set_airborne(b_y > 0.0, b_vy)
+	b_anim.plant_feet = b_down <= combat.knockdown_rise_frames
 
 
 ## The animator reads walk/skid from the body's speed.
@@ -640,7 +702,7 @@ func _phase() -> String:
 		return "hitstop"
 	if f < m.startup:
 		return "startup %d/%d" % [f + 1, m.startup]
-	var active: int = int(opts.hold) if k.contains("barrage") else m.active
+	var active: int = int(opts.hold) if k.contains("barrage") and not _is_finisher(k) else m.active
 	if f < m.startup + active:
 		return "active"
 	return "recovery"

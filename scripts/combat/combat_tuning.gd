@@ -17,6 +17,18 @@ extends Resource
 @export var barrage_max_frames: int = 90
 ## Frames before another barrage, counted from when it ends.
 @export var barrage_cooldown: int = 120
+## The last, harder punch that ends a barrage released (or held to its maximum length).
+## A barrage that runs out of stamina, or is cut short by a dash or a hit, has none.
+@export var barrage_finisher: MoveData
+## Knocked down (a move with knockdown): frames on the ground, getting up included. Hits
+## pass over a fighter who is down, and it can't be grabbed.
+@export var knockdown_frames: int = 60
+## The last frames of the knockdown, spent getting back up (drawing only).
+@export var knockdown_rise_frames: int = 20
+## Knocked down, the body flies back first (the move's knockback_up), barely slowing in
+## the air, then lands and stops quickly on its back. Slowdowns in m/s per second.
+@export var knockdown_air_friction: float = 3.0
+@export var knockdown_land_friction: float = 40.0
 
 ## Attack and dash presses are remembered this long (seconds), so a press during the
 ## previous move's recovery comes out the moment it can. Longer flows better.

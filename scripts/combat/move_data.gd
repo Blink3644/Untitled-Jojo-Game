@@ -25,6 +25,8 @@ extends Resource
 @export var blockstun: int = 10
 ## Breaks a guard instead of being blocked.
 @export var guard_break: bool = false
+## An unblocked hit knocks the target down (CombatTuning.knockdown_frames) instead of hitstun.
+@export var knockdown: bool = false
 ## Push on the target, in m/s, away from the attacker.
 @export var knockback: float = 3.0
 @export var knockback_up: float = 0.0
