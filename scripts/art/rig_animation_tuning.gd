@@ -304,6 +304,13 @@ extends Resource
 @export var stagger_push: Vector2 = Vector2(0.08, 0.03)
 ## Dash jab: a long lunging straight (right-hand pose, mirrored for the left).
 @export var dash_jab_pose: Dictionary = {}
+## Barrage finisher: a power straight (right-hand pose, mirrored), and its wind-up
+## (empty: the heavy's). Mockup options: tools/clip_moves/finisher_options.gd.
+@export var finisher_chamber_pose: Dictionary = {}
+@export var finisher_pose: Dictionary = {}
+## Knocked down and still flying back: how far the body leans back (degrees), before it
+## lands and falls flat.
+@export var knockdown_fly_lean: float = 35.0
 ## Flying knee: the rear knee drives up while the hands pull down; the body hops (m).
 @export var knee_chamber_pose: Dictionary = {}
 @export var knee_pose: Dictionary = {}

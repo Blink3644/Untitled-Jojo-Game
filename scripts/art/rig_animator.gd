@@ -290,7 +290,8 @@ func play_move(side: String, heavy: bool, startup: int, active: int, recovery: i
 	_move_kind = "heavy" if heavy else "jab"
 
 
-## Plays an attack by kind: "jab", "heavy", "dash_jab" (a long lunging straight) or
+## Plays an attack by kind: "jab", "heavy", "dash_jab" (a long lunging straight),
+## "finisher" (the barrage finisher's straight, finisher_pose) or
 ## "knee" (a flying knee with the rear leg). Unknown kinds play as a jab or heavy.
 func play_move_kind(side: String, kind: StringName, startup: int, active: int, recovery: int) -> void:
 	var k: String = String(kind)
@@ -973,6 +974,10 @@ func _apply_punch(pose: Dictionary) -> bool:
 	elif _move_kind == "knee" and not t.knee_pose.is_empty():
 		out_src = t.knee_pose
 		chamber_src = t.knee_chamber_pose
+	elif _move_kind == "finisher" and not t.finisher_pose.is_empty():
+		out_src = t.finisher_pose
+		if not t.finisher_chamber_pose.is_empty():
+			chamber_src = t.finisher_chamber_pose
 	var out: Dictionary = _side(out_src, _punch_side)
 	var chamber: Dictionary = _side(chamber_src, _punch_side)
 	var keys: Dictionary = {}
@@ -999,7 +1004,8 @@ func _apply_punch(pose: Dictionary) -> bool:
 			# share the return (back_*_lag) so the fist retraces its line to the guard
 			# instead of drifting on past the target or looping up.
 			var back: bool = _punch_t + lead >= float(_p_startup + _p_active + _follow_frames())
-			var lag_out: float = t.elbow_lag if _punch_heavy else t.jab_elbow_lag
+			# A straight (the barrage finisher) travels on a line like a jab, not a heavy's arc.
+			var lag_out: float = t.elbow_lag if _punch_heavy and _move_kind != "finisher" else t.jab_elbow_lag
 			var lag_fore: float = t.back_fore_lag if back else lag_out
 			var lag_arm: float = t.back_arm_lag if back else 1.0 / sqrt(lag_out)
 			if key == "forearm_" + _punch_side:

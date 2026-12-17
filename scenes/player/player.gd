@@ -242,8 +242,11 @@ func _simulate(f: NetCodec.InputFrame) -> FighterSim.StepResult:
 		var accel: float = movement.ground_accel if _grounded else movement.air_accel
 		horizontal = horizontal.move_toward(dir * speed, accel * fdt)
 	else:
-		# Knocked back or knocked out: slide to a stop.
-		horizontal = horizontal.move_toward(Vector3.ZERO, combat.knockback_friction * fdt)
+		# Knocked back or knocked out: slide to a stop. Knocked down: fly, then land and stop.
+		var friction: float = combat.knockback_friction
+		if fight.action == FighterState.Action.KNOCKDOWN:
+			friction = combat.knockdown_land_friction if _grounded else combat.knockdown_air_friction
+		horizontal = horizontal.move_toward(Vector3.ZERO, friction * fdt)
 	horizontal = _keep_apart(horizontal)
 	velocity.x = horizontal.x
 	velocity.z = horizontal.z
@@ -864,10 +867,23 @@ func _animate(delta: float) -> void:
 	_animator.set_world_velocity(Vector3.ZERO if down else _draw_vel)
 	_animator.set_airborne(_draw_air, _draw_vy)
 	_update_look(s)
-	# A knockout or a knockdown lays the body down on its back; a knockdown stands back up
-	# over its last knockdown_rise_frames.
+	# A knockout or a knockdown lays the body down on its back; a knockdown flies back
+	# leaning away first, falls flat when it lands, and stands back up over its last
+	# knockdown_rise_frames.
 	var lie: float = PI * 0.5 if down else 0.0
+	if s.action != A.KNOCKDOWN:
+		_kd_flew = false
+	elif _draw_air:
+		_kd_flew = true
+	if down and s.action == A.KNOCKDOWN and (_draw_air or not _kd_flew) and s.frame < KNOCKDOWN_FALL_BY:
+		lie = deg_to_rad(_animator.tuning.knockdown_fly_lean)
 	_visual.rotation.x = lerpf(_visual.rotation.x, lie, 1.0 - exp(-8.0 * delta))
+
+
+## A knockdown falls flat once it lands from its flight, or by this frame if it never
+## leaves the ground (knocked into a wall).
+const KNOCKDOWN_FALL_BY: int = 40
+var _kd_flew: bool = false
 
 
 ## Knocked down and not yet getting up.
@@ -956,7 +972,7 @@ func _start_animation(s: FighterState) -> void:
 		A.BARRAGE_FINISHER:
 			# The barrage's last punch: a long rear-hand straight on the finisher's timing.
 			var bf: MoveData = combat.barrage_finisher
-			if not _anim_call(&"play_move_kind", ["r", &"dash_jab", bf.startup, bf.active, bf.recovery]):
+			if not _anim_call(&"play_move_kind", ["r", &"finisher", bf.startup, bf.active, bf.recovery]):
 				_animator.play_move("r", true, bf.startup, bf.active, bf.recovery)
 		A.HAMON_STRIKE, A.HAMON_SPECIAL:
 			var hm: MoveData = FighterSim.move_of(s, combat)
@@ -1147,7 +1163,7 @@ func _apply_hold(delta: float) -> void:
 ## Knocked out: the body is thrown up and lands with a small bounce (drawn only; the
 ## simulation's knockback still carries it back). Returns the height for this frame.
 func _ko_hop(delta: float) -> float:
-	var knocked: bool = display_fight.action == A.KO or display_fight.action == A.KNOCKDOWN
+	var knocked: bool = display_fight.action == A.KO
 	if knocked and not _ko_seen:
 		_ko_t = 0.0
 	_ko_seen = knocked

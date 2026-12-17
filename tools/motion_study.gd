@@ -93,7 +93,10 @@ func _start_move() -> void:
 		"barrage_finisher":
 			# The game's frame data for the barrage's last punch (data/combat/).
 			var bf: MoveData = (load("res://data/combat/combat_tuning.tres") as CombatTuning).barrage_finisher
-			anim.play_move_kind(side, &"dash_jab", bf.startup, bf.active, bf.recovery)
+			# FINISHER picks a punch option (tools/clip_moves/finisher_options.gd).
+			if OS.get_environment("FINISHER") != "":
+				preload("res://tools/clip_moves/finisher_options.gd").apply(anim, OS.get_environment("FINISHER"))
+			anim.play_move_kind(side, &"finisher", bf.startup, bf.active, bf.recovery)
 			phases = {"startup": bf.startup, "active": bf.active, "recovery": bf.recovery}
 		"barrage", "clash":
 			anim.start_barrage()
