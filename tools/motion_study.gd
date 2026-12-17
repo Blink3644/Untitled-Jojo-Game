@@ -128,7 +128,7 @@ func _process(_delta: float) -> bool:
 	if move == "barrage_hit" and frame >= PRE and frame < PRE + 40:
 		var bm: MoveData = (load("res://data/combat/combat_tuning.tres") as CombatTuning).barrage
 		if (frame - PRE) % bm.hit_interval == 0:
-			anim.hit_by(true, false, &"mixed")
+			anim.hit_by(true, false, bm.zone_for_hit((frame - PRE) / bm.hit_interval))
 			anim.freeze(bm.hitstop)
 	if (move == "barrage" or move == "clash") and frame == PRE + 40:
 		anim.stop_barrage()

@@ -36,6 +36,7 @@ var _spawn: PauseMenu.SlantButton
 var _back: PauseMenu.SlantButton
 var _rows: Array[DummyRow] = []
 var _char_row: DummyRow
+var _spots_row: DummyRow
 ## Model ids behind the character row's names.
 var _char_ids: PackedStringArray = []
 var _note: Label
@@ -86,6 +87,11 @@ func _build() -> void:
 		r.changed.connect(func(key: StringName, value: int) -> void: setting_changed.emit(key, value))
 		box.add_child(r)
 		_rows.append(r)
+	# Not a dummy setting: a debug view for anyone, host or not.
+	_spots_row = DummyRow.new(&"hit_spots", "HIT SPOTS", ["Off", "On"])
+	_spots_row.tooltip_text = "Shows a dot where each hit lands, named head, chest or gut.\nThe zone picks how the one hit flinches."
+	_spots_row.changed.connect(func(key: StringName, value: int) -> void: setting_changed.emit(key, value))
+	box.add_child(_spots_row)
 	var gap2 := Control.new()
 	gap2.custom_minimum_size = Vector2(0, 4)
 	box.add_child(gap2)
@@ -110,6 +116,12 @@ func set_values(values: Dictionary) -> void:
 	for r: DummyRow in _rows:
 		r.index = int(values.get(r.key, 0))
 		r.queue_redraw()
+
+
+## Shows whether the hit spot view is on.
+func set_hit_spots(on: bool) -> void:
+	_spots_row.index = 1 if on else 0
+	_spots_row.queue_redraw()
 
 
 ## Fills the character row with `ids` (shown by display name) and selects `current`.

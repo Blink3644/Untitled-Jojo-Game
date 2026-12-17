@@ -4,8 +4,7 @@
 
 [resource]
 script = ExtResource("1")
-strike_parts = PackedStringArray("head")
-aim_height = 1.55
+hit_zones = Array[StringName]([&"head"])
 startup = 0
 active = 1
 recovery = 0

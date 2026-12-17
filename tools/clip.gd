@@ -401,13 +401,12 @@ func _tick_move() -> void:
 			a_anim.stop_barrage()
 			_caption("barrage ends", 20)
 		elif f >= m.startup and f < m.startup + int(opts.hold) and m.hits_on_frame(f):
-			_land(m, &"mixed", "")
+			_land(m, m.zone_for_hit(m.hit_index(f)), "")
 		return
 	if k == "dash":
 		return
 	if f == m.startup:
-		var zone: StringName = &"body" if (k == "heavy" or k == "knee" or k == "dash_heavy" or k == "hamon_special" or _is_finisher(k)) else &"head"
-		_land(m, zone, "")
+		_land(m, m.zone_for_hit(0), "")
 
 
 ## The hit lands (or is blocked, deflected or dodged), as Player.show_hit shows it.
@@ -453,10 +452,10 @@ func _land(m: MoveData, zone: StringName, label: String) -> void:
 			label = "KNOCKDOWN" if label == "" else label
 			pending_keys.append([frame + int(m.hitstop * 60.0) + combat.knockdown_frames - combat.knockdown_rise_frames, "gets up"])
 		_fx(point, HitFx.Kind.HEAVY if heavy else HitFx.Kind.LIGHT)
-		_caption(label if label != "" else ("HIT  (hitstop %.2f s)" % m.hitstop), 30)
+		_caption(label if label != "" else ("HIT %s  (hitstop %.2f s)" % [String(zone).to_upper(), m.hitstop]), 30)
 	_freeze(m.hitstop)
 	if m.hit_interval <= 0 or hits == 1 or hits % 4 == 0:
-		_key("contact" if m.hit_interval <= 0 else "hit %d" % hits)
+		_key(("contact" if m.hit_interval <= 0 else "hit %d" % hits) + ": " + String(zone))
 	if m.hit_interval <= 0:
 		pending_keys.append([frame + int(m.hitstop * 60.0) + 10, "reaction"])
 

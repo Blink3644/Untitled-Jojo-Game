@@ -38,6 +38,7 @@ func _init() -> void:
 	test_hit_shows_during_hitstop()
 	test_body_hit_folds_forward()
 	test_barrage_hits_throw_back()
+	test_hit_takes_vary()
 	test_barrage_punches_spread()
 	test_fists_close_to_fight()
 	test_hit_squashes_torso()
@@ -299,20 +300,41 @@ func test_body_hit_folds_forward() -> void:
 	check(_rot(b, "head").x > guard_torso.x, "a head hit snaps the head back")
 
 
-## Barrage hits alternate head and chest, and every one throws the chest and head back
-## (+X), never forward into the attacker (which read as a headbutt).
+## Barrage hits land where the barrage's data says (head and chest), and every one throws
+## the chest and head back (+X), never forward into the attacker (which read as a headbutt).
 func test_barrage_hits_throw_back() -> void:
+	var bm: MoveData = (load("res://data/combat/combat_tuning.tres") as CombatTuning).barrage
 	var a := _make()
 	a.set_guard(true)
 	_run(a, 1.0)
 	var torso0: Vector3 = _rot(a, "torso")
 	var head0: Vector3 = _rot(a, "head")
-	for i: int in 4:
-		a.hit_by(true, false, &"mixed")
+	for i: int in 6:
+		a.hit_by(true, false, bm.zone_for_hit(i))
 		a.step(FRAME)
 		check(_rot(a, "torso").x > torso0.x and _rot(a, "head").x > head0.x - 0.5,
-			"barrage hit %d throws the chest and head back (torso %.1f, head %.1f)" % [i + 1, _rot(a, "torso").x - torso0.x, _rot(a, "head").x - head0.x])
+			"barrage hit %d (%s) throws the chest and head back (torso %.1f, head %.1f)" % [i + 1, bm.zone_for_hit(i), _rot(a, "torso").x - torso0.x, _rot(a, "head").x - head0.x])
 		_run(a, 0.1)
+
+
+## The same zone hit three times in a row plays three different takes: straight, turned
+## one way, turned the other.
+func test_hit_takes_vary() -> void:
+	var yaws: Array[float] = []
+	for i: int in 3:
+		var a := _make()
+		a.set_guard(true)
+		_run(a, 1.0)
+		var y0: float = _rot(a, "torso").y
+		for j: int in i:
+			a.hit_by(true, false, &"chest")
+			_run(a, 1.0)
+		y0 = _rot(a, "torso").y
+		a.hit_by(true, false, &"chest")
+		_run(a, 0.05)
+		yaws.append(_rot(a, "torso").y - y0)
+	check(absf(yaws[0]) < 2.0 and yaws[1] > 3.0 and yaws[2] < -3.0,
+		"three chest hits turn the chest 0, one way, then the other (%.1f, %.1f, %.1f)" % yaws)
 
 
 func test_hit_shows_during_hitstop() -> void:

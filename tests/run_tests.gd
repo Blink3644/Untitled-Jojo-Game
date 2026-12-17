@@ -30,6 +30,7 @@ func _initialize() -> void:
 	_test_barrage_clash()
 	_test_grab()
 	_test_hit_geometry()
+	_test_hit_zones()
 	_test_barrage_hold()
 	_test_model_ids()
 	_test_pause_menu()
@@ -53,6 +54,36 @@ func _check(condition: bool, label: String) -> void:
 	if not condition:
 		_failures += 1
 		printerr("FAIL: " + label)
+
+
+func _test_hit_zones() -> void:
+	var t: CombatTuning = load("res://data/combat/combat_tuning.tres")
+	var moves: Array[MoveData] = t.jabs.duplicate()
+	moves.append_array([t.heavy, t.dash_jab, t.dash_heavy, t.barrage, t.dash_barrage,
+		t.barrage_finisher, t.hamon_strike, t.hamon_special, t.throw_knee, t.throw_finish, t.clash_finisher])
+	for m: MoveData in moves:
+		_check(m != null and not m.hit_zones.is_empty(), "every move says where it lands")
+		if m != null:
+			for z: StringName in m.hit_zones:
+				_check(MoveData.ZONES.has(z), "%s lands on a known zone (%s)" % [m.resource_path.get_file(), z])
+	_check(t.heavy.zone_for_hit(0) == &"gut" and t.dash_heavy.zone_for_hit(0) == &"gut", "heavies and the knee go to the gut")
+	_check(t.jabs[0].zone_for_hit(0) == &"head", "the first jab goes to the head")
+	var b: MoveData = t.barrage
+	_check(b.hit_index(b.startup) == 0 and b.hit_index(b.startup + b.hit_interval * 3) == 3, "barrage hits count up by hit_interval")
+	_check(b.zone_for_hit(b.hit_zones.size()) == b.zone_for_hit(0), "a barrage starts its zone list over")
+	var zs: Dictionary = {}
+	for i: int in b.hit_zones.size():
+		zs[b.zone_for_hit(i)] = true
+		_check(b.zone_for_hit(i) != &"gut", "barrage hits never fold forward (read as a headbutt)")
+	_check(zs.size() >= 2, "a barrage lands on more than one zone")
+	var odd := MoveData.new()
+	odd.hit_zones = [&"elbow"]
+	_check(odd.zone_for_hit(0) == &"head", "an unknown zone falls back to the head")
+	odd.hit_zones = []
+	_check(odd.zone_for_hit(5) == &"head", "an empty list falls back to the head")
+	_check(MoveData.zone_from_index(2) == &"gut", "a hit message's zone index reads back")
+	_check(MoveData.zone_from_index(99) == &"gut", "a zone past the end is clamped")
+	_check(MoveData.zone_from_index("x") == &"head", "a malformed zone is the head")
 
 
 func _test_input_roundtrip() -> void:

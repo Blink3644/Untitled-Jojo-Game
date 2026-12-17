@@ -4,6 +4,7 @@
 
 [resource]
 script = ExtResource("1")
+hit_zones = Array[StringName]([&"chest", &"head", &"chest", &"chest", &"head"])
 startup = 6
 active = 200
 recovery = 0

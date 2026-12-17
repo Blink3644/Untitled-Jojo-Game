@@ -37,7 +37,7 @@ Every record starts with its type, `ms` (since this side started recording) and 
 | `C` | client | ack, replayed, diverge (prediction for the acked input vs host, -1 if unknown), error (correction the player sees), ex, ey, ez, host x, host z, host action, predicted action, differing fight fields (`name:predicted>host`). Only when the client rewinds. |
 | `V` | client | peer, ack, x, y, z, action, frame, serial. A host state for another player arrived. |
 | `L` | host | attacker, target, attacker action, rewind s, seen x, seen z, now x, now z, gap m, reached 0/1. Lag compensation per swing check. |
-| `H` / `h` | host / client | Arena hit args: attacker, target, result, damage, hp, from_front, hitstop, swing key, and on the host the move name. `h` = received on the client. |
+| `H` / `h` | host / client | Arena hit args: attacker, target, result, damage, hp, from_front, hitstop, swing key, zone (0 head, 1 chest, 2 gut: where it landed, MoveData.hit_zones), and on the host the move name. `h` = received on the client. |
 | `N` | both | ms, tick, peer, round trip ms. |
 | `F` | both | frames last second, physics ticks last second, process ms, physics ms. |
 | `E` | both | free text: round, ko, clash, slow time, end. |

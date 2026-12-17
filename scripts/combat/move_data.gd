@@ -43,11 +43,10 @@ extends Resource
 ## Frames the lunge is spread over, from the start. 0: the startup (the step lands with the
 ## hit). Longer, for a move that keeps driving forward while it hits (dash barrage).
 @export var lunge_frames: int = 0
-## The limbs that land the blow (CharacterModel part names). The one nearest the victim
-## when the hit is confirmed is where it lands (HitSpot), which picks the flinch.
-@export var strike_parts: PackedStringArray = PackedStringArray(["hand_l", "hand_r"])
-## Height of the blow above the attacker's feet (metres), for models without parts.
-@export var aim_height: float = 1.35
+## Where the hit lands on the victim, which picks its flinch: &"head" (snaps back),
+## &"chest" (rocks back) or &"gut" (folds over). A move that hits more than once (a
+## barrage) goes through the list hit by hit and starts over.
+@export var hit_zones: Array[StringName] = [&"head"]
 ## Movement speed while doing the move, as a fraction of walk speed.
 @export var move_speed_scale: float = 0.2
 ## Seconds the hit freezes both fighters' animations (hitstop).
@@ -70,3 +69,30 @@ func hits_on_frame(frame: int) -> bool:
 	if hit_interval <= 0:
 		return frame == startup
 	return (frame - startup) % hit_interval == 0
+
+
+## Zones a hit can be tagged with, in the order hit messages send them (index).
+const ZONES: Array[StringName] = [&"head", &"chest", &"gut"]
+
+
+## Which hit of the move lands on this frame (0 = the first; see hits_on_frame).
+func hit_index(frame: int) -> int:
+	if hit_interval <= 0:
+		return 0
+	return maxi(0, frame - startup) / hit_interval
+
+
+## Where hit number `index` lands (see hit_zones); the head if the list is empty or holds
+## something other than a zone.
+func zone_for_hit(index: int) -> StringName:
+	if hit_zones.is_empty():
+		return &"head"
+	var z: StringName = hit_zones[posmod(index, hit_zones.size())]
+	return z if ZONES.has(z) else &"head"
+
+
+## The zone a hit message sends as `index` (see ZONES); the head if it's malformed, and
+## clamped into range.
+static func zone_from_index(index: Variant) -> StringName:
+	var i: int = int(index) if (index is int or index is float) else 0
+	return ZONES[clampi(i, 0, ZONES.size() - 1)]
