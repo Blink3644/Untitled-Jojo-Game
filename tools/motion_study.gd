@@ -7,7 +7,7 @@ extends SceneTree
 ##   MOVE=heavy xvfb-run -a godot --rendering-method gl_compatibility --resolution 960x720 \
 ##     --fixed-fps 60 --write-movie out/f.png --script res://tools/motion_study.gd
 ##   python3 tools/motion_study.py out
-## MOVE: jab, heavy, dash_jab, knee, deflect, stagger, hit, heavy_hit, body_hit, barrage, clash.
+## MOVE: jab, heavy, barrage_finisher, dash_jab, knee, deflect, stagger, hit, heavy_hit, body_hit, barrage, clash.
 ## MODEL picks the character (default josuke). SIDE=r|l picks the striking side.
 
 const PRE: int = 20
@@ -90,6 +90,11 @@ func _start_move() -> void:
 			anim.freeze(0.08 if move == "hit" else 0.12)
 			var n: int = t.hit_frames if move == "hit" else t.hit_heavy_frames
 			phases = {"startup": 0, "active": t.hit_hold_frames, "recovery": n}
+		"barrage_finisher":
+			# The game's frame data for the barrage's last punch (data/combat/).
+			var bf: MoveData = (load("res://data/combat/combat_tuning.tres") as CombatTuning).barrage_finisher
+			anim.play_move(side, true, bf.startup, bf.active, bf.recovery)
+			phases = {"startup": bf.startup, "active": bf.active, "recovery": bf.recovery}
 		"barrage", "clash":
 			anim.start_barrage()
 			if move == "clash":

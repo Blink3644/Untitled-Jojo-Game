@@ -3,7 +3,7 @@ extends SceneTree
 ## Use tools/clip.sh, which runs this, then tools/clip.py (full- and half-speed mp4 plus a
 ## storyboard PNG). Arguments come after `--` as key=value:
 ##   move=   heavy | jab | jab1 | jab2 | jab3 | jabs (all three) | hamon_strike | hamon_special
-##           | dash_jab | knee | barrage | dash_barrage | clash | dash, chained with commas
+##           | dash_jab | knee | barrage | barrage_finisher | dash_barrage | clash | dash, chained with commas
 ##           (move=jabs,heavy), or a res:// path to a mockup move (tools/clip_move.gd).
 ##   a=      attacker model id (default josuke)       b= defender model id (default dio)
 ##   react=  hit | block | perfect | dash | none (what the defender does; default hit)
@@ -238,6 +238,8 @@ func _move_data(n: String, index: int) -> MoveData:
 			return combat.barrage
 		"dash_barrage":
 			return combat.dash_barrage
+		"barrage_finisher", "finisher":
+			return combat.barrage_finisher
 		"clash":
 			return combat.barrage
 	return null
@@ -269,6 +271,10 @@ func _default_title() -> String:
 	return "%s%s    %s (right) on %s (left)" % [" > ".join(parts), react, opts.a, opts.b]
 
 
+func _is_finisher(k: String) -> bool:
+	return k == "barrage_finisher" or k == "finisher"
+
+
 func _is_dash_attack(k: String) -> bool:
 	return k == "dash_jab" or k == "knee" or k == "dash_heavy" or k == "dash_barrage"
 
@@ -285,7 +291,10 @@ func _length_of(i: int) -> int:
 		return combat.clash_frames + 30
 	var m: MoveData = c.move
 	var lead: int = combat.dash_attack_from if _is_dash_attack(k) else 0
-	if k.contains("barrage"):
+	if k.contains("barrage") and not _is_finisher(k):
+		# Let go: in the game the finisher starts on the next frame.
+		if i + 1 < chain.size() and _is_finisher(str(chain[i + 1].kind)):
+			return lead + m.startup + int(opts.hold)
 		return lead + m.startup + int(opts.hold) + 12
 	# A jab into another jab cancels at the combo cancel frame, as in the game.
 	if k.begins_with("jab") and i + 1 < chain.size() and str(chain[i + 1].kind).begins_with("jab"):
@@ -315,13 +324,13 @@ func _animate_start(k: String, m: MoveData) -> void:
 		var side: String = "l" if combo % 2 == 0 else "r"
 		a_anim.play_move(side, combo >= 2, m.startup, m.active, m.recovery)
 		combo += 1
-	elif k == "heavy":
+	elif k == "heavy" or _is_finisher(k):
 		a_anim.play_move("r", true, m.startup, m.active, m.recovery)
 	elif k == "hamon_strike" or k == "hamon_special":
 		a_anim.play_move("r" if k == "hamon_special" else "l", true, m.startup, m.active, m.recovery)
 	elif k == "dash_jab" or k == "knee" or k == "dash_heavy":
 		a_anim.play_move_kind("r", &"knee" if k != "dash_jab" else &"dash_jab", m.startup, m.active, m.recovery)
-	elif k.contains("barrage"):
+	elif k.contains("barrage") and not _is_finisher(k):
 		a_anim.cancel_moves()
 		a_anim.start_barrage()
 	elif k == "clash":
@@ -364,7 +373,7 @@ func _tick_move() -> void:
 			if f == 45:
 				_key("clash")
 		return
-	if k.contains("barrage"):
+	if k.contains("barrage") and not _is_finisher(k):
 		if f == m.startup + int(opts.hold):
 			a_anim.stop_barrage()
 			_caption("barrage ends", 20)
@@ -374,7 +383,7 @@ func _tick_move() -> void:
 	if k == "dash":
 		return
 	if f == m.startup:
-		var zone: StringName = &"body" if (k == "heavy" or k == "knee" or k == "dash_heavy" or k == "hamon_special") else &"head"
+		var zone: StringName = &"body" if (k == "heavy" or k == "knee" or k == "dash_heavy" or k == "hamon_special" or _is_finisher(k)) else &"head"
 		_land(m, zone, "")
 
 
@@ -640,7 +649,7 @@ func _phase() -> String:
 		return "hitstop"
 	if f < m.startup:
 		return "startup %d/%d" % [f + 1, m.startup]
-	var active: int = int(opts.hold) if k.contains("barrage") else m.active
+	var active: int = int(opts.hold) if k.contains("barrage") and not _is_finisher(k) else m.active
 	if f < m.startup + active:
 		return "active"
 	return "recovery"
