@@ -66,15 +66,20 @@ extends Resource
 ## A hit only starts a sag when at least this many links yield (the weight of a whole
 ## part moved); fewer, and they snap the old way (load shifting around a hole).
 @export var sag_min_links: int = 24
-## How far the sagging part dips at its last stage (m), deepest over the lost support.
-## When it gives way it breaks in half there and each half folds down from its far end.
+## How far the sagging part dips at its last stage (m) when it is fully overloaded,
+## deepest where the load is worst. When it gives way it breaks in half there and each
+## half folds down from the nearest support still standing.
 @export var sag_depth: float = 0.3
+## How overloaded the yielded links must be (mean of ln(load / capacity)) for the full
+## sag_depth. Less overloaded parts dip less, down to sag_depth_min_share of it.
+@export var sag_overload_full: float = 0.75
+@export var sag_depth_min_share: float = 0.35
 ## The dip reaches this far (m) past the furthest yielded link from the lost support;
 ## hits inside the dip, above the stump, count toward bringing it down.
 @export var sag_zone_margin: float = 0.6
 ## Share of the voxels on a yielded link's face that crack, at the last stage.
 @export var sag_crack_fraction: float = 0.5
-## When a sag breaks in half, the halves keep hanging from their far ends (leaning into
+## When a sag breaks in half, the halves keep hanging from their supports (leaning into
 ## a V) until they come to rest, instead of letting go after hinge_release_deg.
 @export var sag_halves_hang: bool = true
 ## The dip springs to each stage's depth: frequency (Hz) and damping (0..1; low bounces).

@@ -72,10 +72,12 @@ var _pending_shapes: Dictionary = {}
 ## touches these while a command runs.
 var sag_stage: int = 0
 var _sag_zone := AABB()
-var _sag_center := Vector3.ZERO    # xz: the lost support; y: where the dip starts
+var _sag_center := Vector3.ZERO    # xz: where the load is worst; y: where the dip starts
 var _sag_span: float = 1.0
+var _sag_share: float = 1.0        # how overloaded it was when it started (0..1 of sag_depth)
 ## The dip as drawn (local, cosmetic): a spring toward the stage's depth.
 var _sag_draw := Vector3.ZERO      # centre of the dip being drawn
+var _sag_draw_to := Vector3.ZERO   # where that centre is heading (it eases, never jumps)
 var _sag_draw_span: float = 1.0
 var _sag_depth: float = 0.0
 var _sag_vel: float = 0.0
@@ -778,7 +780,9 @@ func _halves(comp: PackedInt32Array) -> Array:
 			var l: int = strain.cell_coords(ci)[axis]
 			if (l < cut) != (side == 0):
 				continue
-			if pivot >= 0 and (l - pivot) * dir > 0:
+			# The line it breaks along crushes and drops as rubble, so the halves swing
+			# down past each other instead of jamming at the crack and bouncing back up.
+			if (pivot >= 0 and (l - pivot) * dir > 0) or (l == cut and pivot != cut):
 				beyond.push_back(ci)
 			else:
 				span.push_back(ci)
@@ -1208,7 +1212,7 @@ func _sag_settle(policy: Dictionary, center: Vector3, radius: float, job: Dictio
 	var bonds: PackedInt32Array = strain.yielded_bonds()
 	if bonds.is_empty():
 		if sag_stage > 0 and policy.deeper:
-			job.sag = {"stage": sag_stage, "zone": _sag_zone, "center": _sag_center, "span": _sag_span, "points": []}
+			job.sag = {"stage": sag_stage, "zone": _sag_zone, "center": _sag_center, "span": _sag_span, "share": _sag_share, "points": []}
 		return
 	var started: bool = sag_stage == 0
 	if started:
@@ -1216,6 +1220,29 @@ func _sag_settle(policy: Dictionary, center: Vector3, radius: float, job: Dictio
 		_sag_center = Vector3(center.x, center.y + radius, center.z)
 	if not started and not policy.deeper and strain.last_yielded.is_empty():
 		return
+	# Where it bends and will crack: the middle of the yielded links, each weighted by
+	# how overloaded it is (log, so one extreme link can't drag it), snapped to voxels.
+	# Hits that weaken one side pull it that way.
+	var wsum: float = 0.0
+	var wx: float = 0.0
+	var wz: float = 0.0
+	var lsum: float = 0.0
+	for b: int in bonds:
+		var r: float = strain.ratio[b]
+		var p: Vector3 = strain.bond_point(b)
+		var w: float = log(1.0 + maxf(r, 0.0))
+		wx += p.x * w
+		wz += p.z * w
+		wsum += w
+		lsum += log(maxf(r, 1.0))
+	if wsum > 0.0:
+		var vs: float = grid.voxel_size
+		_sag_center.x = roundf(wx / wsum / vs) * vs
+		_sag_center.z = roundf(wz / wsum / vs) * vs
+	if started:
+		# How hard the weight that moved overloads what is left decides how far it bows.
+		_sag_share = clampf(lsum / bonds.size() / maxf(tuning.sag_overload_full, 0.001),
+			tuning.sag_depth_min_share, 1.0)
 	var zone := AABB(_sag_center, Vector3.ZERO)
 	var span: float = 0.0
 	for b: int in bonds:
@@ -1234,7 +1261,7 @@ func _sag_settle(policy: Dictionary, center: Vector3, radius: float, job: Dictio
 	var points: Array = []
 	for k: int in 3:
 		points.append(strain.bond_point(bonds[int((k + 0.5) * bonds.size() / 3.0)]))
-	job.sag = {"stage": sag_stage, "zone": _sag_zone, "center": _sag_center, "span": _sag_span, "points": points}
+	job.sag = {"stage": sag_stage, "zone": _sag_zone, "center": _sag_center, "span": _sag_span, "share": _sag_share, "points": points}
 
 
 ## Marks voxels on both sides of each yielded link's face as cracked (darker), more of
@@ -1329,9 +1356,11 @@ func _sag_show(sag: Dictionary, quiet: bool) -> void:
 		_sag_step(0.0)
 		_sag_meshes.clear()
 		return
-	_sag_draw = sag.center
+	_sag_draw_to = sag.center
+	if _sag_target <= 0.0:
+		_sag_draw = sag.center
 	_sag_draw_span = float(sag.span)
-	_sag_target = tuning.sag_depth * stage / float(hits)
+	_sag_target = tuning.sag_depth * float(sag.get("share", 1.0)) * stage / float(hits)
 	var zone: AABB = sag.zone
 	_sag_meshes.clear()
 	var csz: float = CHUNK * grid.voxel_size
@@ -1342,6 +1371,7 @@ func _sag_show(sag: Dictionary, quiet: bool) -> void:
 	if quiet:
 		_sag_depth = _sag_target
 		_sag_vel = 0.0
+		_sag_draw = _sag_draw_to
 	else:
 		# It gives: a quick drop past the new depth, then a bounce that settles.
 		_sag_vel = maxf(_sag_vel, tuning.sag_depth * tuning.sag_jolt)
@@ -1363,6 +1393,11 @@ func _sag_step(delta: float) -> void:
 			_sag_vel += (-w * w * (_sag_depth - _sag_target) - 2.0 * tuning.sag_spring_damp * w * _sag_vel) * h
 			_sag_depth += _sag_vel * h
 			t += h
+		# The bend's centre slides to where the load is now worst at the spring's pace.
+		var moved: bool = not _sag_draw.is_equal_approx(_sag_draw_to)
+		_sag_draw = _sag_draw.lerp(_sag_draw_to, 1.0 - exp(-w * delta))
+		if moved:
+			_sag_drawn = INF
 	if absf(_sag_depth - _sag_drawn) < 0.0002:
 		return
 	_sag_drawn = _sag_depth
