@@ -603,6 +603,9 @@ func _follow(pose: Dictionary, snap: bool, dt: float, gait: float) -> void:
 	var t: RigAnimationTuning = tuning
 	var leg_rate: float = lerpf(t.smooth_rate, t.leg_rate, gait)
 	var big_step: bool = dt > 0.1  # a hitch or a test's long frame: land on the pose
+	# A kicking leg is the strike: it follows its pose as tightly as a walking leg does,
+	# not with the standing legs' slower settle (which made the kick land late and low).
+	var kick_suffix: String = ("_" + _punch_side) if _is_kick() and _punch_side != "" else ""
 	for key: String in rig:
 		if not is_instance_valid(rig[key]):
 			continue  # the model reloaded and setup() wasn't called again
@@ -631,7 +634,8 @@ func _follow(pose: Dictionary, snap: bool, dt: float, gait: float) -> void:
 				cur.x = minf(goal.x, 0.0)
 				vel.x = 0.0
 		elif key in LEGS:
-			cur = cur.lerp(goal, minf(leg_rate * dt, 1.0))
+			var rate: float = t.leg_rate if kick_suffix != "" and key.ends_with(kick_suffix) else leg_rate
+			cur = cur.lerp(goal, minf(rate * dt, 1.0))
 			vel = Vector3.ZERO
 		else:
 			var f: float = t.trail_freq if key in TRAILING else t.spring_freq

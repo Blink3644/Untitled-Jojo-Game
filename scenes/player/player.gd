@@ -381,6 +381,10 @@ func _bot_input(f: NetCodec.InputFrame) -> void:
 		f.move = toward
 	if beat == 10 or beat == 22 or beat == 34:
 		_light_buffer = movement.input_buffer_time
+	elif beat == 64 and cycle % 2 == 0:
+		# Kicks on even cycles (no grab then): a front kick, or every other time a low kick
+		# with the stick pulled back. The heavy at 80 waits for the kick to end.
+		_kick_buffer = movement.input_buffer_time
 	elif beat == 80:
 		_heavy_buffer = movement.input_buffer_time
 	elif beat == 60 and cycle % 2 == 1 and Vector2(to.x, to.z).length() < 1.3:
@@ -393,6 +397,8 @@ func _bot_input(f: NetCodec.InputFrame) -> void:
 			_light_buffer = movement.input_buffer_time
 		else:
 			_heavy_buffer = movement.input_buffer_time
+	if beat >= 64 and beat < 68 and cycle % 4 == 2:
+		f.move = Vector2(0.0, 1.0)
 	f.guard = beat >= 120 and beat < 150
 	f.barrage = beat >= 160 and beat < 190 and cycle % 2 == 1
 	# Every other cycle: breathe instead of barraging, let go (the meter banks), then

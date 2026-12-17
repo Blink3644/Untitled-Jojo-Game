@@ -7,7 +7,7 @@ extends SceneTree
 ##   MOVE=heavy xvfb-run -a godot --rendering-method gl_compatibility --resolution 960x720 \
 ##     --fixed-fps 60 --write-movie out/f.png --script res://tools/motion_study.gd
 ##   python3 tools/motion_study.py out
-## MOVE: jab, heavy, barrage_finisher, barrage_hit (taking a barrage), dash_jab, knee, deflect, stagger, hit, heavy_hit, body_hit, barrage, clash.
+## MOVE: jab, heavy, barrage_finisher, barrage_hit (taking a barrage), dash_jab, knee, front_kick, low_kick, deflect, stagger, hit, heavy_hit, body_hit, legs_hit, barrage, clash.
 ## AIM=head|gut aims a jab or heavy there (RigAnimator.play_move). MODEL picks the character (default josuke). SIDE=r|l picks the striking side.
 
 const PRE: int = 20
@@ -77,6 +77,11 @@ func _start_move() -> void:
 		"knee":
 			anim.play_move_kind(side, &"knee", 14, 4, 26)
 			phases = {"startup": 14, "active": 4, "recovery": 26}
+		"front_kick", "low_kick":
+			# The game's frame data for the kick (data/combat/).
+			var km: MoveData = load("res://data/combat/%s.tres" % move) as MoveData
+			anim.play_move_kind(side, StringName(move), km.startup, km.active, km.recovery)
+			phases = {"startup": km.startup, "active": km.active, "recovery": km.recovery}
 		"deflect":
 			anim.perfect_block()
 			anim.freeze(0.08)
@@ -85,8 +90,9 @@ func _start_move() -> void:
 			anim.stagger(40)
 			anim.freeze(0.08)
 			phases = {"startup": 0, "active": t.stagger_hold_frames, "recovery": 40}
-		"hit", "heavy_hit", "body_hit":
-			anim.hit_by(true, move != "hit", &"body" if move == "body_hit" else &"head")
+		"hit", "heavy_hit", "body_hit", "legs_hit":
+			var zone: StringName = &"gut" if move == "body_hit" else (&"legs" if move == "legs_hit" else &"head")
+			anim.hit_by(true, move != "hit" and move != "legs_hit", zone)
 			anim.freeze(0.08 if move == "hit" else 0.12)
 			var n: int = t.hit_frames if move == "hit" else t.hit_heavy_frames
 			phases = {"startup": 0, "active": t.hit_hold_frames, "recovery": n}

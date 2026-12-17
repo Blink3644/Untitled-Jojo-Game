@@ -471,10 +471,10 @@ front_kick_pose = {
 "head": Vector3(-10, 0, 0),
 "hips": Vector3(0, -5, 0),
 "leg_l": Vector3(5, 0, 0),
-"leg_r": Vector3(85, 0, 0),
+"leg_r": Vector3(105, 0, 0),
 "shin_l": Vector3(-15, 0, 0),
 "shin_r": Vector3(-8, 0, 0),
-"torso": Vector3(14, 0, 0)
+"torso": Vector3(18, 0, 0)
 }
 low_kick_chamber_pose = {
 "arm_l": Vector3(60, 0, -15),
@@ -493,11 +493,11 @@ low_kick_pose = {
 "foot_r": Vector3(-30, 0, 0),
 "forearm_l": Vector3(100, 0, 0),
 "forearm_r": Vector3(70, 0, 0),
-"hips": Vector3(0, 45, 0),
-"leg_r": Vector3(45, 0, 35),
+"hips": Vector3(0, 60, 0),
+"leg_r": Vector3(70, 0, 45),
 "shin_l": Vector3(-20, 0, 0),
 "shin_r": Vector3(-10, 0, 0),
-"torso": Vector3(8, -25, 0)
+"torso": Vector3(10, -35, 0)
 }
 kick_body_shift = Vector2(0.06, 0)
 clash_pose = {
