@@ -36,6 +36,13 @@ instance uniform float tint_amount = 0.0;
 instance uniform float fresh_amount = 0.0;
 instance uniform float rim_amount = 0.0;
 
+// Sag (VoxelStructure, layer 2): a part that lost a support dips in a smooth bowl,
+// deepest over the lost support at xz = sag.xz, fading to nothing `sag_span` metres
+// away; only what is above sag.y dips (the stump of the support stays put). w = depth
+// in metres. The pattern stays glued to the undisplaced position.
+instance uniform vec4 sag = vec4(0.0);
+instance uniform float sag_span = 1.0;
+
 varying vec3 world_pos;
 varying vec3 world_nrm;
 
@@ -52,6 +59,12 @@ void vertex() {
 	} else {
 		world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 		world_nrm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+		if (sag.w > 0.0) {
+			float d = length(world_pos.xz - sag.xz) / max(sag_span, 0.01);
+			float bowl = d < 1.0 ? 0.5 + 0.5 * cos(d * PI) : 0.0;
+			float above = smoothstep(sag.y - 0.1, sag.y + 0.2, world_pos.y);
+			VERTEX.y -= sag.w * bowl * above;
+		}
 	}
 }
 

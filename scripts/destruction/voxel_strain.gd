@@ -65,6 +65,15 @@ var _sxy: int = 0
 var _dirty := PackedInt32Array()       # cells changed since the last update
 var _dirty_mark := PackedByteArray()
 var _over := PackedInt32Array()        # bonds set over 1.0 by the last update
+## Layer 2 (gradual), yielding: while yield_enabled, a link pushed past its strength only
+## because weight moved onto it (it isn't next to where the hit changed the structure)
+## yields instead of snapping. It keeps carrying its load, cracked and bent, until
+## release_yield(). VoxelStructure decides when (its sag stages).
+var yield_enabled: bool = false
+var yielded := PackedByteArray()       # per bond: 1 = bent past its strength, still holding
+var last_yielded := PackedInt32Array() # bonds that yielded in the last solve(), in order
+var _direct := PackedInt32Array()      # per cell: stamp of the last solve's changed cells
+var _direct_n: int = 0
 var _density := PackedFloat32Array()   # by material id
 var _strength := PackedFloat32Array()
 ## Scratch, sized once: stamps instead of clearing per update.
@@ -95,6 +104,8 @@ func _init(p_grid: VoxelGrid, p_tuning: VoxelDestructionTuning) -> void:
 	anchored.resize(ccount)
 	contact.resize(ccount * 3)
 	broken.resize(ccount * 3)
+	yielded.resize(ccount * 3)
+	_direct.resize(ccount)
 	boost.resize(ccount * 3)
 	boost.fill(1.0)
 	boost_t.resize(ccount * 3)
@@ -335,6 +346,7 @@ func _max_filter(need: PackedFloat32Array, spread: int) -> PackedFloat32Array:
 func solve() -> Array:
 	var snapped: Array = []
 	solve_stats = {"rounds": 0, "recost": 0, "reload": 0, "us": 0}
+	last_yielded.clear()
 	for rnd: int in maxi(1, tuning.max_strain_rounds):
 		var t0: int = Time.get_ticks_usec()
 		update()
@@ -345,17 +357,71 @@ func solve() -> Array:
 		if _over.is_empty():
 			break
 		_over.sort()
+		var n_snapped: int = 0
 		for b: int in _over:
 			if broken[b] != 0 or ratio[b] <= 1.0:
 				continue
+			var a: int = b / 3
+			var axis: int = b % 3
+			var other: int = a + (1 if axis == 0 else (_sx if axis == 1 else _sxy))
+			if yield_enabled and _direct[a] != _direct_n and _direct[other] != _direct_n:
+				if yielded[b] == 0:
+					yielded[b] = 1
+					last_yielded.push_back(b)
+				continue
 			snapped.append([b, ratio[b], rnd])
+			n_snapped += 1
 			broken[b] = 1
+			yielded[b] = 0
 			_open[b] = 0
+			_mark_dirty(a)
+			_mark_dirty(other)
+		if n_snapped == 0:
+			break
+	return snapped
+
+
+## Call when a hit has changed the grid (after refresh(), before the first solve() for
+## it): links within `rings` cells of what it changed are where the hit tears the
+## structure, and snap. Whatever the snapping overloads further away, in this and later
+## solves for the same hit, is weight moving onto it, and yields while yield_enabled.
+func begin_hit(rings: int = 1) -> void:
+	_direct_n += 1
+	var front := PackedInt32Array()
+	for ci: int in _dirty:
+		if _direct[ci] != _direct_n:
+			_direct[ci] = _direct_n
+			front.push_back(ci)
+	for ring: int in maxi(0, rings):
+		var next := PackedInt32Array()
+		for ci: int in front:
+			for k: int in 6:
+				var n: int = _nbr[ci * 6 + k]
+				if n >= 0 and _direct[n] != _direct_n:
+					_direct[n] = _direct_n
+					next.push_back(n)
+		front = next
+
+
+## Every yielded link, in order.
+func yielded_bonds() -> PackedInt32Array:
+	var out := PackedInt32Array()
+	for b: int in yielded.size():
+		if yielded[b] != 0:
+			out.push_back(b)
+	return out
+
+
+## The yielded links stop holding on: the next solve() (with yield_enabled off) snaps the
+## ones still overloaded, which brings down what they held.
+func release_yield() -> void:
+	for b: int in yielded.size():
+		if yielded[b] != 0:
+			yielded[b] = 0
 			var a: int = b / 3
 			var axis: int = b % 3
 			_mark_dirty(a)
 			_mark_dirty(a + (1 if axis == 0 else (_sx if axis == 1 else _sxy)))
-	return snapped
 
 
 ## Cells cut off since the last call, in a fixed order (and forgets them).

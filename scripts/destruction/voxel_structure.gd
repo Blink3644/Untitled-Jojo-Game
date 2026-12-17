@@ -4,7 +4,9 @@ extends Node3D
 ## Finals' three layers on top:
 ##   damage    hits carve ragged holes and throw chips (CMD_CARVE)
 ##   strain    weight is traced to the world; overloaded links snap (VoxelStrain)
-##   gradual   barely-failing parts hang from a hinge and swing before letting go
+##   gradual   a part that loses a support bows and cracks instead of falling (sag
+##             stages, see _sag_policy()); barely-failing parts that do come loose
+##             hang from a hinge and swing before letting go
 ##   physics   loose parts fall as rigid bodies, crumble on landing and carve
 ##             whatever standing structure they hit (VoxelPiece)
 ##
@@ -65,6 +67,21 @@ var _group: int = -1
 ## trimesh is the costly part of a commit, and collision can trail the picture by a
 ## frame or two.
 var _pending_shapes: Dictionary = {}
+## Sag (layer 2): how many stages the part that lost a support has bowed (0 = none), and
+## where. Worked out from the commands alone, so every peer agrees. Only the worker
+## touches these while a command runs.
+var sag_stage: int = 0
+var _sag_zone := AABB()
+var _sag_center := Vector3.ZERO    # xz: the lost support; y: where the dip starts
+var _sag_span: float = 1.0
+## The dip as drawn (local, cosmetic): a spring toward the stage's depth.
+var _sag_draw := Vector3.ZERO      # centre of the dip being drawn
+var _sag_draw_span: float = 1.0
+var _sag_depth: float = 0.0
+var _sag_vel: float = 0.0
+var _sag_target: float = 0.0
+var _sag_drawn: float = 0.0
+var _sag_meshes: Array = []        # chunk MeshInstance3Ds inside the dip
 
 
 ## Call once after filling `g` (fill_box / anchor_box) and before adding pieces.
@@ -156,9 +173,10 @@ func flush() -> void:
 	_apply_shapes(-1)
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	_pump(false)
 	_apply_shapes(2000)
+	_sag_step(delta)
 
 
 ## Rebuilds pending chunk collision for up to budget_us microseconds (all if < 0).
@@ -276,11 +294,26 @@ func _carve_work(job: Dictionary) -> void:
 	stats.strain_ms = 0.0
 	stats.islands_ms = 0.0
 	var count: int = 0
+	strain.begin_hit(ceili(tuning.sag_tear_radius / (strain.cs * grid.voxel_size)))
+	var policy: Dictionary = _sag_policy(center)
 	# Snap, cut loose, and look again: removing a piece can leave what is left
 	# overloaded (a beam that was resting on it), up to a few passes per hit.
 	for pass_i: int in 4:
 		var t1: int = Time.get_ticks_usec()
 		var snapped: Array = strain.solve()
+		if policy.second_support and not strain.last_yielded.is_empty():
+			# Another support gave way under the part that was already sagging.
+			policy.collapse = true
+			strain.yield_enabled = false
+			strain.release_yield()
+			snapped.append_array(strain.solve())
+		elif sag_stage == 0 and strain.yield_enabled and not strain.last_yielded.is_empty() \
+				and strain.last_yielded.size() < tuning.sag_min_links:
+			# Only a little load moved (around a hole, not off a lost support): it gives
+			# the old way.
+			strain.yield_enabled = false
+			strain.release_yield()
+			snapped.append_array(strain.solve())
 		stats.strain_ms += (Time.get_ticks_usec() - t1) / 1000.0
 		stats.snapped += snapped.size()
 		stats["solve%d" % pass_i] = strain.solve_stats
@@ -312,6 +345,8 @@ func _carve_work(job: Dictionary) -> void:
 			else:
 				strain.refresh(isl.lo, isl.hi)
 		stats.take_ms = stats.get("take_ms", 0.0) + (Time.get_ticks_usec() - t3) / 1000.0
+	_sag_settle(policy, center, float(cmd[2]), job, chunk_set)
+	stats.sag_stage = sag_stage
 	# Chunks left with nothing in them need no meshing, just clearing.
 	var keys: Array = chunk_set.keys()
 	keys.sort()
@@ -555,6 +590,8 @@ func _commit() -> void:
 		elif simulate:
 			p.linear_velocity = np.lin
 			p.angular_velocity = np.ang
+	if job.has("sag"):
+		_sag_show(job.sag, quiet)
 	if job.has("dust") and not quiet:
 		var gsz: Vector3 = Vector3((job.piece_grid as VoxelGrid).size) * grid.voxel_size
 		_spawn_dust(job.dust, gsz.length() * 0.35, int(job.get("dust_voxels", 400)))
@@ -617,7 +654,7 @@ func follow_snapshots(now: float, delay: float) -> void:
 func checksum() -> int:
 	var ids: Array = pieces.keys()
 	ids.sort()
-	var h: int = grid.checksum()
+	var h: int = hash([grid.checksum(), sag_stage])
 	for id: int in ids:
 		h = hash([h, id, (pieces[id] as VoxelPiece).grid.checksum()])
 	return h
@@ -992,6 +1029,13 @@ func _rebuild_all() -> void:
 	_chunks.clear()
 	strain = VoxelStrain.new(grid, tuning)
 	strain.calibrate(tuning.design_margin)
+	sag_stage = 0
+	_sag_zone = AABB()
+	_sag_meshes.clear()
+	_sag_depth = 0.0
+	_sag_vel = 0.0
+	_sag_target = 0.0
+	_sag_drawn = 0.0
 	_chunk_dims = Vector3i(ceili(grid.size.x / float(CHUNK)), ceili(grid.size.y / float(CHUNK)), ceili(grid.size.z / float(CHUNK)))
 	# Every chunk, meshed in parallel like a hit's changed chunks.
 	var all: Array = []
@@ -1033,6 +1077,165 @@ func _set_chunk(c: Vector3i, mesh: ArrayMesh, faces: PackedVector3Array) -> void
 		_chunks[c] = e
 	(e.mesh as MeshInstance3D).mesh = mesh
 	_pending_shapes[c] = faces
+
+
+# ------------------------------------------------------------------ sag (layer 2)
+
+## Decides, before a carve's strain solve, how the structure may give (worker thread).
+## Losing a support (links overloaded only because weight moved onto them) makes what it
+## held bow instead of falling: those links yield (VoxelStrain.yield_enabled). A hit
+## inside the sagging part (above where the dip starts) bows it one stage deeper; sag_hits_to_fall such hits bring it
+## down. A second support giving way elsewhere brings it down at once.
+func _sag_policy(center: Vector3) -> Dictionary:
+	var out := {"collapse": false, "second_support": false, "deeper": false}
+	var hits: int = tuning.sag_hits_to_fall
+	if hits <= 0:
+		strain.yield_enabled = false
+		return out
+	strain.yield_enabled = true
+	if sag_stage == 0:
+		return out
+	if _in_sag(center):
+		sag_stage += 1
+		out.deeper = true
+		if sag_stage > hits:
+			out.collapse = true
+			strain.yield_enabled = false
+			strain.release_yield()
+	else:
+		out.second_support = true
+	return out
+
+
+## Is this point on the part that sags? Within the dip (sag_span around the lost
+## support) and above where it starts, so not the stump left below it.
+func _in_sag(p: Vector3) -> bool:
+	return sag_stage > 0 and p.y >= _sag_center.y - 0.2 and p.y <= _sag_zone.end.y \
+		and Vector2(p.x - _sag_center.x, p.z - _sag_center.z).length() <= _sag_span
+
+
+## After the solve (worker thread): starts, deepens or ends the sag, cracks the yielded
+## links' faces and leaves what the main thread should draw in job.sag.
+func _sag_settle(policy: Dictionary, center: Vector3, radius: float, job: Dictionary, chunk_set: Dictionary) -> void:
+	if policy.collapse:
+		sag_stage = 0
+		_sag_zone = AABB()
+		job.sag = {"stage": 0}
+		return
+	if tuning.sag_hits_to_fall <= 0:
+		return
+	var bonds: PackedInt32Array = strain.yielded_bonds()
+	if bonds.is_empty():
+		if sag_stage > 0 and policy.deeper:
+			job.sag = {"stage": sag_stage, "zone": _sag_zone, "center": _sag_center, "span": _sag_span, "points": []}
+		return
+	var started: bool = sag_stage == 0
+	if started:
+		sag_stage = 1
+		_sag_center = Vector3(center.x, center.y + radius, center.z)
+	if not started and not policy.deeper and strain.last_yielded.is_empty():
+		return
+	var zone := AABB(_sag_center, Vector3.ZERO)
+	var span: float = 0.0
+	for b: int in bonds:
+		var p: Vector3 = strain.bond_point(b)
+		zone = zone.expand(p)
+		span = maxf(span, Vector2(p.x - _sag_center.x, p.z - _sag_center.z).length())
+	_sag_span = span + tuning.sag_zone_margin
+	# Everything the dip can move: around the lost support out to the span, from where
+	# it starts up to the top of the yielded links.
+	zone = zone.merge(AABB(Vector3(_sag_center.x - _sag_span, _sag_center.y - 0.2, _sag_center.z - _sag_span),
+		Vector3(_sag_span * 2.0, 0.0, _sag_span * 2.0)))
+	_sag_zone = zone.grow(tuning.sag_zone_margin)
+	_crack_faces(bonds, chunk_set)
+	# A few points along the yielded links for dust: first, middle, last.
+	var points: Array = []
+	for k: int in 3:
+		points.append(strain.bond_point(bonds[int((k + 0.5) * bonds.size() / 3.0)]))
+	job.sag = {"stage": sag_stage, "zone": _sag_zone, "center": _sag_center, "span": _sag_span, "points": points}
+
+
+## Marks voxels on both sides of each yielded link's face as cracked (darker), more of
+## them each stage, in a fixed pattern per link so a crack only ever grows.
+func _crack_faces(bonds: PackedInt32Array, chunk_set: Dictionary) -> void:
+	var share: int = clampi(roundi(1024.0 * tuning.sag_crack_fraction * sag_stage / float(maxi(1, tuning.sag_hits_to_fall))), 0, 1024)
+	var cs: int = strain.cs
+	for b: int in bonds:
+		var axis: int = b % 3
+		var c: Vector3i = strain.cell_coords(b / 3)
+		var lo: Vector3i = c * cs
+		var hi: Vector3i = lo + Vector3i.ONE * (cs - 1)
+		# The two voxel layers that meet at the face to the +axis neighbour.
+		lo[axis] = lo[axis] + cs - 1
+		hi[axis] = lo[axis] + 1
+		lo = lo.clamp(Vector3i.ZERO, grid.size - Vector3i.ONE)
+		hi = hi.clamp(Vector3i.ZERO, grid.size - Vector3i.ONE)
+		for z: int in range(lo.z, hi.z + 1):
+			for y: int in range(lo.y, hi.y + 1):
+				for x: int in range(lo.x, hi.x + 1):
+					var i: int = grid.index(x, y, z)
+					var by: int = grid.data[i]
+					if by & VoxelGrid.MAT_MASK == 0 or by & VoxelGrid.CRACKED != 0:
+						continue
+					if ((i * 73856093) ^ (b * 19349663)) & 1023 < share:
+						grid.data[i] = by | VoxelGrid.CRACKED
+		_add_chunks(chunk_set, lo - Vector3i.ONE, hi + Vector3i.ONE)
+
+
+## Main thread, after a command: aim the drawn dip at the new stage, with a jolt and
+## dust when it gives (none when replaying for a late joiner).
+func _sag_show(sag: Dictionary, quiet: bool) -> void:
+	var stage: int = int(sag.stage)
+	var hits: int = maxi(1, tuning.sag_hits_to_fall)
+	if stage == 0:
+		_sag_target = 0.0
+		_sag_vel = 0.0
+		_sag_depth = 0.0
+		_sag_step(0.0)
+		_sag_meshes.clear()
+		return
+	_sag_draw = sag.center
+	_sag_draw_span = float(sag.span)
+	_sag_target = tuning.sag_depth * stage / float(hits)
+	var zone: AABB = sag.zone
+	_sag_meshes.clear()
+	var csz: float = CHUNK * grid.voxel_size
+	for c: Vector3i in _chunks.keys():
+		var box := AABB(grid.origin + Vector3(c) * csz, Vector3.ONE * csz)
+		if box.intersects(zone):
+			_sag_meshes.append(_chunks[c].mesh)
+	if quiet:
+		_sag_depth = _sag_target
+		_sag_vel = 0.0
+	else:
+		# It gives: a quick drop past the new depth, then a bounce that settles.
+		_sag_vel = maxf(_sag_vel, tuning.sag_depth * tuning.sag_jolt)
+		for p: Vector3 in sag.points:
+			_spawn_dust(p, 0.5, 300)
+	_sag_drawn = INF
+	_sag_step(0.0)
+
+
+## Springs the drawn dip toward its target and hands it to the chunk shaders.
+func _sag_step(delta: float) -> void:
+	if delta > 0.0:
+		var w: float = TAU * tuning.sag_spring_hz
+		var step: float = minf(delta, 1.0 / 30.0)
+		var t: float = 0.0
+		while t < delta - 0.00001:
+			var h: float = minf(step, delta - t)
+			# Depth in metres down, velocity in m/s down (semi-implicit Euler).
+			_sag_vel += (-w * w * (_sag_depth - _sag_target) - 2.0 * tuning.sag_spring_damp * w * _sag_vel) * h
+			_sag_depth += _sag_vel * h
+			t += h
+	if absf(_sag_depth - _sag_drawn) < 0.0002:
+		return
+	_sag_drawn = _sag_depth
+	var v := Vector4(_sag_draw.x, _sag_draw.y, _sag_draw.z, maxf(_sag_depth, 0.0) if _sag_target > 0.0 else 0.0)
+	for mi: MeshInstance3D in _sag_meshes:
+		if is_instance_valid(mi):
+			mi.set_instance_shader_parameter("sag", v)
+			mi.set_instance_shader_parameter("sag_span", _sag_draw_span)
 
 
 # ------------------------------------------------------------------ effects

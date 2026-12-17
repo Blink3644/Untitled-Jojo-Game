@@ -54,6 +54,31 @@ extends Resource
 ## Hinge friction (0 swings freely).
 @export var hinge_damp: float = 0.35
 
+## Losing a support makes the part it held bow and crack instead of falling: links
+## overloaded only because the weight moved onto them yield (keep holding, cracked).
+## Each further hit inside the sagging part bows it one stage deeper, and this many
+## such hits bring it down. A second support giving way brings it down at once.
+## 0 = no sagging: a part falls the moment it loses its support.
+@export var sag_hits_to_fall: int = 2
+## Links this close to where a hit carved (m) tear like before; only links further away
+## yield. Keeps a support being chewed through giving way near the hole.
+@export var sag_tear_radius: float = 0.8
+## A hit only starts a sag when at least this many links yield (the weight of a whole
+## part moved); fewer, and they snap the old way (load shifting around a hole).
+@export var sag_min_links: int = 24
+## How far the sagging part dips at its last stage (m), deepest over the lost support.
+@export var sag_depth: float = 0.12
+## The dip reaches this far (m) past the furthest yielded link from the lost support;
+## hits inside the dip, above the stump, count toward bringing it down.
+@export var sag_zone_margin: float = 0.6
+## Share of the voxels on a yielded link's face that crack, at the last stage.
+@export var sag_crack_fraction: float = 0.5
+## The dip springs to each stage's depth: frequency (Hz) and damping (0..1; low bounces).
+@export var sag_spring_hz: float = 2.2
+@export var sag_spring_damp: float = 0.35
+## How hard it gives at each stage: starting speed of the dip, in sag_depth per second.
+@export var sag_jolt: float = 6.0
+
 @export_group("Physics")
 ## Loose parts smaller than this many voxels turn into debris instead of bodies.
 @export var min_body_voxels: int = 60
