@@ -120,7 +120,7 @@ func _process(delta: float) -> void:
 	_show_fighter(0, me)
 	_show_fighter(1, other)
 	_lock_dot.target_point = Vector2.INF
-	if me != null and me.lock_target != null and is_instance_valid(me.lock_target):
+	if me != null and me.lock_target != null and is_instance_valid(me.lock_target) and not Lobby.film_donut:
 		var cam: Camera3D = get_viewport().get_camera_3d()
 		var chest: Vector3 = me.lock_target.get_node(^"Visual").global_position + Vector3.UP * LOCK_HEIGHT
 		if cam != null and not cam.is_position_behind(chest):

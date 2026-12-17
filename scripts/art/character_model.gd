@@ -77,7 +77,7 @@ func reload() -> void:
 ## Meshes a hole was carved into, and their whole meshes (to put back).
 var _hole_backup: Dictionary = {}
 ## Colour of the wound's rim, and how many voxels wide it is.
-const HOLE_RIM_COLOR: Color = Color(0.32, 0.03, 0.04)
+const HOLE_RIM_COLOR: Color = Color(0.62, 0.04, 0.05)
 const HOLE_RIM: float = 1.6
 
 
@@ -100,7 +100,10 @@ func punch_hole(height: float, radius: float) -> void:
 	# The hole's centre line comes from the chest (or whole model): it stays in one place
 	# however the parts split.
 	var src: String = String(targets[0].get_meta(&"vox_path", loaded_path)) if not targets.is_empty() else ""
-	var line: Vector2 = _hole_line(VoxLoader.read_vox(src), height) if src != "" else Vector2(-1, -1)
+	var src_model: Dictionary = VoxLoader.read_vox(src) if src != "" else {}
+	if not src_model.is_empty():
+		src_model["body_top"] = _top_of(VoxLoader.read_vox(loaded_path))
+	var line: Vector2 = _hole_line(src_model, height) if not src_model.is_empty() else Vector2(-1, -1)
 	if line.x < 0.0:
 		return
 	var r: float = radius / size
@@ -126,7 +129,8 @@ func has_hole() -> bool:
 	return not _hole_backup.is_empty()
 
 
-## Where a front-to-back hole `height` (fraction of the grid's height) up a model goes:
+## Where a front-to-back hole `height` (fraction of the body's height: the top voxel) up a
+## model goes:
 ## (side-to-side, up) in voxels, MagicaVoxel axes (y, z), centred on the body at that
 ## height. (-1, -1) if there's no body there.
 static func _hole_line(model: Dictionary, height: float) -> Vector2:
@@ -134,7 +138,12 @@ static func _hole_line(model: Dictionary, height: float) -> Vector2:
 		return Vector2(-1, -1)
 	var grid: Vector3i = model["size"]
 	var voxels: PackedByteArray = model["voxels"]
-	var z: float = height * grid.z
+	var top: int = 0
+	for i: int in voxels.size() / 4:
+		top = maxi(top, voxels[i * 4 + 2] + 1)
+	# A split part (the chest) has only its own voxels: measure the whole body instead.
+	top = maxi(top, int(model.get("body_top", 0)))
+	var z: float = height * top
 	var sum: float = 0.0
 	var n: int = 0
 	for i: int in voxels.size() / 4:
@@ -144,6 +153,17 @@ static func _hole_line(model: Dictionary, height: float) -> Vector2:
 	if n == 0:
 		return Vector2(-1, -1)
 	return Vector2(sum / n, z)
+
+
+## One past the highest voxel of a model (its height in voxels), 0 if empty.
+static func _top_of(model: Dictionary) -> int:
+	if model.is_empty():
+		return 0
+	var voxels: PackedByteArray = model["voxels"]
+	var top: int = 0
+	for i: int in voxels.size() / 4:
+		top = maxi(top, voxels[i * 4 + 2] + 1)
+	return top
 
 
 ## A copy of a VoxLoader model with a front-to-back (MagicaVoxel x) hole through it:

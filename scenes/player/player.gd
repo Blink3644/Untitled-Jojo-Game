@@ -419,6 +419,12 @@ func _bot_donut_demo(f: NetCodec.InputFrame) -> void:
 		return
 	var to: Vector3 = lock_target.global_position - global_position
 	var cam_yaw: float = _camera_rig.yaw if _camera_rig != null else 0.0
+	# --film-donut: first walk out to the open middle of the arena (a chasing dummy
+	# follows), so the close camera behind the victim isn't in a wall.
+	if Lobby.film_donut and _seq < 150 and Vector2(global_position.x, global_position.z).length() > 1.0:
+		var centre: Vector3 = Basis(Vector3.UP, -cam_yaw) * Vector3(-global_position.x, 0.0, -global_position.z)
+		f.move = Vector2(centre.x, centre.z).normalized()
+		return
 	var local: Vector3 = Basis(Vector3.UP, -cam_yaw) * Vector3(to.x, 0.0, to.z)
 	var d: float = Vector2(to.x, to.z).length()
 	if d > 1.5 and fight.action == A.NONE:
@@ -959,6 +965,7 @@ func donut_hole_height_m() -> float:
 ## and sprays out of the back.
 func show_donut_hole() -> void:
 	_model.punch_hole(combat.donut_hole_height, combat.donut_hole_radius)
+	print("[fx] Donut hole in %s: %s" % [display_name, "carved" if _model.has_hole() else "no model to carve"])
 	var back: Vector3 = Basis(Vector3.UP, _visual.global_rotation.y) * Vector3.BACK
 	var at: Vector3 = _visual.global_position + Vector3.UP * donut_hole_height_m() + back * 0.18
 	if _arena() != null:

@@ -195,10 +195,10 @@ extends Resource
 @export var donut_rip: MoveData
 ## Metres between centres while the victim hangs on the arm (the fist out their back).
 @export var donut_hold_distance: float = 0.55
-## The hole left in the victim's body (metres): radius, and height above the feet as a
-## fraction of the body (0.5 = the middle of the torso on a 1.9 m model is about 0.55).
+## The hole left in the victim's body: radius in metres, and its centre's height above
+## the feet as a fraction of the body's height (0.7: the abs, above the belt).
 @export var donut_hole_radius: float = 0.11
-@export var donut_hole_height: float = 0.56
+@export var donut_hole_height: float = 0.7
 
 @export_group("Netcode")
 ## Host hit checks rewind the target to where the attacker saw it: the attacker's round

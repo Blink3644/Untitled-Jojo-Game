@@ -54,7 +54,7 @@ func _process(_delta: float) -> bool:
 			_model.clear_hole()
 		var yaw: float = deg_to_rad(float(s[1]))
 		var h: float = Combat.donut_hole_height * 1.9
-		_cam.position = Vector3(sin(yaw), 0.0, -cos(yaw)) * 3.2 + Vector3.UP * h
+		_cam.position = Vector3(sin(yaw), 0.0, -cos(yaw)) * 6.5 + Vector3.UP * h
 		_cam.look_at(Vector3.UP * h, Vector3.UP)
 		return false
 	if _frame % 6 == 5 and i < _shots.size():

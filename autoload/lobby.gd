@@ -29,6 +29,9 @@ var sim_latency_ms: int = 0
 var bot_mode: bool = false
 ## --bot-focus=grab: the bots stage one mechanic for demo videos (see Player._bot_input).
 var bot_focus: String = ""
+## Dev (--film-donut): the camera films the locked-on target close up from behind its
+## shoulder, so Donut's fist out of the back and the hole show; no lock-on dot.
+var film_donut: bool = false
 ## --net-debug: print details of every prediction correction over 10 cm.
 var net_debug: bool = false
 ## Shown on the main menu after a session ends.
@@ -74,6 +77,7 @@ func _ready() -> void:
 		Engine.time_scale = 1.0 / n
 		Engine.physics_ticks_per_second = FighterSim.TICK_RATE / n
 	film_side = args.has("record-side")
+	film_donut = args.has("film-donut")
 	# --record-side=1 / -1 keeps the camera on one side (default: the roomier side).
 	film_side_fixed = signi(args.get("record-side", "0").to_int())
 	if args.has("record"):

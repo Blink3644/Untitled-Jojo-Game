@@ -344,7 +344,7 @@ extends Resource
 ## The impaled fighter from the catch: doubled over the arm, hanging, then torn off.
 @export var impaled_track: Array = []
 ## Impaled, the fist sticks this far out of the victim's back (metres past the hole).
-@export var impale_fist_out: float = 0.2
+@export var impale_fist_out: float = 0.35
 ## Body height (metres) the Donut hole's height fraction is taken of.
 @export var impale_body_height: float = 1.9
 
