@@ -197,6 +197,7 @@ func _pump(block: bool) -> void:
 
 func _start(cmd: Array, quiet: bool) -> void:
 	_job = {"cmd": cmd, "quiet": quiet, "t0": Time.get_ticks_usec(), "chunks": [], "new_pieces": [],
+		"seam_removed": PackedInt32Array(), "seam_old": PackedByteArray(),
 		"stats": {"cmd": "carve" if int(cmd[0]) == CMD_CARVE else "crumble"}}
 	_stage = 1
 	match int(cmd[0]):
@@ -272,8 +273,9 @@ func _carve_work(job: Dictionary) -> void:
 			break
 		for isl: Dictionary in loose:
 			if isl.has("cells"):
+				_roughen_breaks(isl, int(cmd[4]), job)
 				for box: Array in isl.boxes:
-					_add_chunks(chunk_set, box[0] - Vector3i.ONE, box[1])
+					_add_chunks(chunk_set, box[0] - Vector3i.ONE - Vector3i.ONE * strain.cs, box[1] + Vector3i.ONE * strain.cs)
 			else:
 				_add_chunks(chunk_set, isl.lo - Vector3i.ONE, isl.hi + Vector3i.ONE)
 			var np: Dictionary = _take_island(isl, push, count)
@@ -299,6 +301,32 @@ func _carve_work(job: Dictionary) -> void:
 	job.chunks = full
 	job.empty_chunks = empty
 	stats.data_ms = (Time.get_ticks_usec() - t0) / 1000.0
+
+
+## Ragged break lines: every face where a loose part still touches material (where it
+## snapped off, or where it was split into sections) loses voxels on both sides.
+func _roughen_breaks(isl: Dictionary, seed: int, job: Dictionary) -> void:
+	var depth: float = tuning.seam_depth / grid.voxel_size
+	if depth <= 0.0:
+		return
+	var inpart: Dictionary = {}
+	for ci: int in isl.cells:
+		inpart[ci] = true
+	var cs: int = strain.cs
+	var removed: PackedInt32Array = job.seam_removed
+	var old: PackedByteArray = job.seam_old
+	for ci: int in isl.cells:
+		for k: int in 6:
+			var n: int = strain._nbr[ci * 6 + k]
+			if n < 0 or inpart.has(n) or strain.contact[strain._bnd[ci * 6 + k]] == 0:
+				continue
+			var axis: int = k >> 1
+			var c0: Vector3i = strain.cell_coords(ci) * cs
+			var c1: Vector3i = (c0 + Vector3i.ONE * cs).min(grid.size)
+			var plane: int = c1[axis] if (k & 1) == 0 else c0[axis]
+			grid.roughen(axis, plane, c0, c1, depth, seed + ci * 6 + k, removed, old)
+	job.seam_removed = removed
+	job.seam_old = old
 
 
 ## True when every strain cell in chunk c is empty (needs chunks made of whole cells).
@@ -462,6 +490,8 @@ func _commit() -> void:
 	var push: Vector3 = cmd[3] if int(cmd[0]) == CMD_CARVE else Vector3.ZERO
 	if int(cmd[0]) == CMD_CARVE and not quiet and job.has("removed") and not (job.removed as PackedInt32Array).is_empty():
 		_spawn_chips(job.removed, job.old, push, int(cmd[4]))
+	if not quiet and not (job.seam_removed as PackedInt32Array).is_empty():
+		_spawn_chips(job.seam_removed, job.seam_old, Vector3.DOWN, int(cmd[4]) + 1)
 	var nps: Array = job.new_pieces
 	var moved := Transform3D()
 	if job.has("remove_piece"):

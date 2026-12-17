@@ -145,6 +145,44 @@ func carve(center: Vector3, radius: float, jag: float, band: float, seed: int, t
 	return {"indices": removed, "old": old, "lo": lo, "hi": hi}
 
 
+## Breaks a flat face: the plane at voxel coordinate `plane` along `axis` (between
+## plane - 1 and plane), over the box lo..hi (exclusive) on the other two axes. Voxels on
+## both sides go as deep as smooth noise says (up to `depth` voxels), the next layer
+## cracks, so a break line is ragged instead of a straight cut. Appends what it removes.
+func roughen(axis: int, plane: int, lo: Vector3i, hi: Vector3i, depth: float, seed: int, removed: PackedInt32Array, old: PackedByteArray) -> void:
+	var u: int = (axis + 1) % 3
+	var v: int = (axis + 2) % 3
+	var strides := Vector3i(1, size.x, size.x * size.y)
+	var sa: int = strides[axis]
+	var na: int = size[axis]
+	var dm: int = ceili(depth)
+	var p := Vector3i.ZERO
+	p[axis] = plane
+	for b: int in range(maxi(lo[v], 0), mini(hi[v], size[v])):
+		p[v] = b
+		for a: int in range(maxi(lo[u], 0), mini(hi[u], size[u])):
+			p[u] = a
+			var base: int = p.x * strides.x + p.y * strides.y + p.z * strides.z
+			# One depth per column and side, from smooth noise across the face.
+			for side: int in 2:
+				var cut: float = depth * _noise(p.x, p.y, p.z, seed + side * 7919)
+				for d: int in dm + 1:
+					var c: int = plane + d if side == 0 else plane - 1 - d
+					if c < 0 or c >= na:
+						break
+					var i: int = base + (c - plane) * sa
+					var by: int = data[i]
+					if by == 0:
+						continue
+					if d + 0.5 < cut:
+						removed.push_back(i)
+						old.push_back(by)
+						data[i] = 0
+					else:
+						data[i] = by | CRACKED
+						break
+
+
 ## Smooth deterministic noise in 0..1: trilinear value noise on a 3-voxel lattice plus
 ## a little per-voxel grain, so hole edges are ragged but not speckled.
 static func _noise(x: int, y: int, z: int, seed: int) -> float:

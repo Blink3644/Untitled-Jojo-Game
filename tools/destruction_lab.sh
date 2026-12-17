@@ -15,13 +15,16 @@ RUN=(godot --rendering-method forward_plus --resolution 1280x720 --fixed-fps 30
 	--script res://tools/destruction_lab.gd -- --out="$OUT" --record "$@")
 if [ -z "${DISPLAY:-}" ]; then
 	[ -f /opt/lavapipe/lvp_icd.json ] && export VK_ICD_FILENAMES=/opt/lavapipe/lvp_icd.json
-	xvfb-run -a -s "-screen 0 1280x720x24" "${RUN[@]}" 2>&1 | grep -E "^\[lab\]|SCRIPT ERROR" | head -20 || true
+	xvfb-run -a -s "-screen 0 1280x720x24" "${RUN[@]}" > "$OUT/lab.log" 2>&1 || true
 else
-	"${RUN[@]}" 2>&1 | grep -E "^\[lab\]|SCRIPT ERROR" | head -20 || true
+	"${RUN[@]}" > "$OUT/lab.log" 2>&1 || true
 fi
+# Full log (every command's stats) stays in lab.log; show the build line and errors.
+grep -E "^\[lab\] bay|SCRIPT ERROR" "$OUT/lab.log" | tail -20 || true
 ffmpeg -y -loglevel error -framerate 30 -i "$OUT/frames/f%05d.jpg" -c:v libx264 -pix_fmt yuv420p -crf 20 "$OUT/collapse.mp4"
 N=$(ls "$OUT/frames" | wc -l)
 ffmpeg -y -loglevel error -framerate 30 -i "$OUT/frames/f%05d.jpg" -vf "select=not(mod(n\,$(( N / 6 > 0 ? N / 6 : 1 )))),scale=640:-1,tile=3x2" -frames:v 1 "$OUT/sheet.jpg"
 echo "clip: $OUT/collapse.mp4"
 echo "sheet: $OUT/sheet.jpg"
 echo "perf: $OUT/perf.json"
+echo "log: $OUT/lab.log"

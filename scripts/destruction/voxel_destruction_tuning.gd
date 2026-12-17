@@ -57,6 +57,9 @@ extends Resource
 @export_group("Physics")
 ## Loose parts smaller than this many voxels turn into debris instead of bodies.
 @export var min_body_voxels: int = 60
+## Where a part breaks off (or breaks into sections), both sides lose up to this much
+## material (metres) along the break, by noise: ragged edges and a burst of chips.
+@export var seam_depth: float = 0.12
 ## A part that comes loose bigger than this (voxels) breaks into slab-sized pieces
 ## along its length as it goes, like a floor giving way in sections.
 @export var max_piece_voxels: int = 12000
