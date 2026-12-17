@@ -94,6 +94,7 @@ func shots() -> Dictionary:
 		"stairs": {"pos": Vector3(8.2, 7.0, 8.0), "look": Vector3(-1.5, 3.2, -8.5), "fov": 60.0},
 		"collapse": {"pos": Vector3(3.4, 1.8, 9.4), "look": Vector3(8.6, 1.9, 2.4), "fov": 56.0, "state": "collapsed",
 			"fighters": [["dio", Vector3(5.2, 0, 6.9), Vector3(3.4, 0, 9.4)]]},
+		"rug": {"pos": Vector3(0.8, 1.6, 6.0), "look": Vector3(0.0, 0.3, -2.0), "fov": 60.0},
 		"moon": {"pos": Vector3(0.6, 1.7, 3.0), "look": Vector3(0.0, 6.4, -11.5), "fov": 60.0},
 		"plan": {"pos": Vector3(0, 40, 0), "look": Vector3(0, 0, 0), "ortho": 25.5, "hide": ["Ceiling"], "no_fog": true, "exposure": 2.2},
 	}
@@ -283,8 +284,11 @@ func _build_staircase() -> void:
 	for i: int in 10:
 		var top: float = 0.25 * (i + 1)
 		var zc: float = -3.0 - 0.5 * (i + 0.5)
-		k.box(&"rug", Vector3(0, top + 0.02, zc), Vector3(2.6, 0.05, 0.5), false)
-		k.box(&"rug", Vector3(0, top - 0.11, zc + 0.24), Vector3(2.6, 0.25, 0.05), false)
+		# Tread on top of the step, riser in front of its face: neither shares a face
+		# with the stone (shared faces z-fight and flicker).
+		var front: float = -3.0 - 0.5 * i
+		k.span(&"rug", Vector3(-1.3, top, front - 0.5), Vector3(1.3, top + 0.05, front + 0.05), false)
+		k.span(&"rug", Vector3(-1.3, top - 0.25, front), Vector3(1.3, top, front + 0.05), false)
 	# Landing.
 	k.span(&"stone", Vector3(-3.5, 0, -HALF_Z), Vector3(3.5, 2.5, -8.0))
 	k.span(&"rug", Vector3(-1.3, 2.5, -HALF_Z + 0.3), Vector3(1.3, 2.55, -8.0), false)
@@ -416,8 +420,12 @@ func _build_ceiling() -> void:
 func _build_decor() -> void:
 	var k := _static
 	# Crimson runner from the doors to the stairs, with a gold border.
-	k.span(&"rug_gold", Vector3(-1.75, 0.0, -3.0), Vector3(1.75, 0.04, HALF_Z - 0.3), false)
+	# Border strips beside the runner, not under it: boxes snap to the 5 cm grid, so a
+	# border 4 cm thick under the runner ended up level with it and flickered.
 	k.span(&"rug", Vector3(-1.55, 0.0, -3.0), Vector3(1.55, 0.05, HALF_Z - 0.5), false)
+	for sx: float in [-1.0, 1.0]:
+		k.span(&"rug_gold", Vector3(sx * 1.55, 0.0, -3.0), Vector3(sx * 1.75, 0.05, HALF_Z - 0.3), false)
+	k.span(&"rug_gold", Vector3(-1.55, 0.0, HALF_Z - 0.5), Vector3(1.55, 0.05, HALF_Z - 0.3), false)
 	# Under the galleries: portraits and wall sconces on the side walls.
 	for sx: float in [-1.0, 1.0]:
 		var wx := sx * (HALF_X - 0.05)
