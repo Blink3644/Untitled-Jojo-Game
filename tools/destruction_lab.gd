@@ -122,6 +122,16 @@ func _build_schedule(kind: String) -> void:
 	var col := Vector3(9.4, 0, 2.5)
 	var push := Vector3(1, 0, -0.15).normalized()
 	var t: float = 1.0
+	if kind == "all_columns":
+		# Cut every column under the east gallery, one after another: only then does the
+		# floor have nothing but the wall (and its own stiffness) to hang from.
+		for cz: float in [2.5, -2.0, 7.0, -6.5]:
+			var c := Vector3(9.4, 0, cz)
+			for k: int in 9:
+				_schedule.append([t, c + Vector3(-0.3 + (k % 3) * 0.3, 1.1 + (k / 3) * 0.3, (k % 2) * 0.2 - 0.1), 35.0, push])
+				t += 0.5
+			t += 3.0
+		return
 	if kind == "chip":
 		for i: int in 12:
 			_schedule.append([t, col + Vector3(-0.35, 1.0 + (i % 4) * 0.3, (i % 3 - 1) * 0.2), 9.0, push])
