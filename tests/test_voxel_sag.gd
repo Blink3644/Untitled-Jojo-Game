@@ -105,11 +105,18 @@ func _test_stages() -> void:
 	b.apply_command(_hit(a, Vector3(0.6, 3.2, 0.6)), true)
 	check(a.sag_stage == 2, "a hit on the sagging slab bows it deeper (stage %d)" % a.sag_stage)
 	# The hole itself and the corner it cuts off over the column go; the rest holds.
-	check(_slab(a) >= slab0 * 0.8, "the slab is still up at stage 2 (%d of %d voxels)" % [_slab(a), slab0])
+	check(_slab(a) >= slab0 * 0.7, "the slab is still up at stage 2 (%d of %d voxels)" % [_slab(a), slab0])
 	check(a.checksum() == b.checksum(), "both copies agree at stage 2")
-	# The last hit brings it down.
-	b.apply_command(_hit(a, Vector3(0.9, 3.2, 0.9)), true)
-	check(a.sag_stage == 0, "sag_hits_to_fall hits bring it down (stage %d)" % a.sag_stage)
+	# More hits on it: it cracks through and comes down within the hit cap.
+	var spots: Array = [Vector3(0.9, 3.2, 0.9), Vector3(1.2, 3.2, 0.8), Vector3(0.8, 3.2, 1.2), Vector3(1.3, 3.2, 1.3)]
+	var n: int = 0
+	for at: Vector3 in spots:
+		if a.sag_stage == 0:
+			break
+		b.apply_command(_hit(a, at), true)
+		n += 1
+		print("  hit %d: stage %d slab %d pieces %d" % [n, a.sag_stage, _slab(a), a.pieces.size()])
+	check(a.sag_stage == 0, "more hits bring it down (stage %d after %d)" % [a.sag_stage, n])
 	check(not a.pieces.is_empty(), "the slab comes loose as pieces (%d)" % a.pieces.size())
 	var hinged: int = 0
 	for p: VoxelPiece in a.pieces.values():

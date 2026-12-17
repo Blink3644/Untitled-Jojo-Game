@@ -27,11 +27,26 @@ extends Resource
 ## Load prefers to go straight down: a sideways step costs this many down steps when
 ## choosing where weight flows.
 @export var sideways_factor: float = 2.5
+## A link that has lost part of its contact (a hole at its edge) costs weight up to this
+## many times more to go through, so the load arches around the hole to the solid
+## material beside it, like a real wall over a gap, instead of crushing the sliver left.
+@export var detour_cap: int = 6
+## Hanging weight from the link above costs this many sideways steps when choosing where
+## it flows: above 1, the wall over a hole carries itself across to the solid wall beside
+## it (an arch) instead of hanging from what is above it.
+@export var hang_factor: float = 1.5
 ## Load carried sideways stresses a link this much more than load carried down (bending).
 @export var bend_factor: float = 1.6
 ## Bending grows with the lever arm: +this per metre walked sideways from the last
 ## support. A slab that loses its column suddenly spans much further and gives.
 @export var lever_per_metre: float = 1.75
+## Sideways links in a deep solid section (a wall over a doorway, a thick beam) hold
+## this power of the section's depth in cells more (a beam's strength grows with its
+## depth squared), counting at most section_cap cells of mostly full (section_fill)
+## cells straight up and down. A thin slab is one cell deep and gets nothing extra.
+@export var section_power: float = 2.0
+@export var section_cap: int = 8
+@export var section_fill: float = 0.4
 ## Load hanging from a link above (tension) stresses it this much more: stone and
 ## mortar barely hold in tension, so a column cut through drops instead of dangling.
 @export var tension_factor: float = 6.0
@@ -41,6 +56,20 @@ extends Resource
 ## (weak spots are strengthened to it). Lower = sturdier; damage has to do more. Near
 ## 1, losing a column brings down the bay it held, as in The Finals.
 @export var design_margin: float = 0.8
+## The same for links carrying weight straight down (compression): stone holds far more
+## squeezed than bent, so these get this margin instead. A wall or column then carries
+## the weight of a hole next to it, and only goes once most of its section is gone.
+@export var compression_margin: float = 0.3
+## Sideways links are at least this share as strong as the links carrying weight down
+## through the same cells (calibrate): a wall built to carry itself can also carry
+## itself across a hole for a while.
+@export var bend_share: float = 0.15
+## ...in full in sections this many cells deep (walls, piers: they arch), less in
+## shallower ones, none in a one-cell slab (it has to bend).
+@export var bend_share_depth: int = 1
+## Each round only the links loaded at least this share of the round's worst snap; the
+## others wait to see if the load moves off them. 0 snaps every overloaded link at once.
+@export var snap_worst_share: float = 0.5
 ## Rounds of "snap the overloaded links, re-trace the load" per hit.
 @export var max_strain_rounds: int = 200
 
@@ -59,12 +88,14 @@ extends Resource
 ## moves on, and it comes down when what is left can't hold it. This is the most hits on
 ## the sagging part before it comes down anyway. 0 = no sagging: a part falls the moment
 ## it loses its support.
-@export var sag_hits_to_fall: int = 6
-## Wear per hit on the sagging part, per unit of ln(load / capacity). A link 1.8x over its
-## strength (ln 0.59) wears through in about two hits at 0.9.
-@export var sag_wear_rate: float = 0.9
+@export var sag_hits_to_fall: int = 4
+## Wear per hit on the sagging part, per unit of load past bow_floor of a bending link's
+## strength. A link loaded to its strength wears through in about three hits at 0.9.
+@export var sag_wear_rate: float = 0.5
 ## Hits elsewhere on the structure shake it too, at this share of sag_wear_rate.
 @export var sag_far_wear_share: float = 0.25
+## A link worn through keeps 1 - this of its strength (cracked stone holds little).
+@export var wear_weakens: float = 0.75
 ## Links this close to where a hit carved (m) tear like before; only links further away
 ## yield. Keeps a support being chewed through giving way near the hole.
 @export var sag_tear_radius: float = 0.8
@@ -75,10 +106,16 @@ extends Resource
 ## deepest where the load is worst. When it gives way it breaks in half there and each
 ## half folds down from the nearest support still standing.
 @export var sag_depth: float = 0.3
-## How overloaded the yielded links must be (mean of ln(load / capacity)) for the full
-## sag_depth. Less overloaded parts dip less, down to sag_depth_min_share of it.
-@export var sag_overload_full: float = 0.75
+## How loaded the bending links must be on average (load / capacity) for the full
+## sag_depth. Less loaded parts dip less, down to sag_depth_min_share of it.
+@export var sag_overload_full: float = 1.5
 @export var sag_depth_min_share: float = 0.35
+## A sideways link bends visibly (counts toward a sag) once weight that moved onto it
+## loads it at least bow_floor of its strength and bow_rise more than as built, even
+## before it yields. bow_min_links such links (away from the hit) start a sag.
+@export var bow_rise: float = 0.3
+@export var bow_floor: float = 0.6
+@export var bow_min_links: int = 8
 ## The dip reaches this far (m) past the furthest yielded link from the lost support;
 ## hits inside the dip, above the stump, count toward bringing it down.
 @export var sag_zone_margin: float = 0.6

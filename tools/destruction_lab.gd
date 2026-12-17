@@ -134,11 +134,15 @@ func _build_schedule(kind: String) -> void:
 		t += 0.55
 		_schedule.append([t, col + Vector3(-0.3 + k * 0.12, 1.25, (k % 2) * 0.2 - 0.1), 35.0, push])
 	if kind == "sag":
+		# Finish the column off higher up, so nothing of it carries the bay.
+		for k: int in 4:
+			t += 0.55
+			_schedule.append([t, col + Vector3(-0.3 + (k % 2) * 0.3, 1.65 + (k / 2) * 0.3, (k % 2) * 0.2 - 0.1), 35.0, push])
 		# The bay now sags on its neighbours: heavies on what is left of the column
-		# under the slab bow it deeper, until it comes down (sag_hits_to_fall).
-		for k: int in 3:
+		# under the slab wear the bent links, until they give and it comes down.
+		for k: int in 6:
 			t += 2.2
-			_schedule.append([t, col + Vector3(-0.32, 3.4 + k * 0.4, 0.0), 35.0, push])
+			_schedule.append([t, col + Vector3(-0.32 + (k / 3) * 0.2, 3.4 + (k % 3) * 0.4, (k % 2) * 0.3 - 0.15), 35.0, push])
 
 
 ## The most loaded links right now: where the structure would give next.

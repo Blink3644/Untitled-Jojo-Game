@@ -84,6 +84,11 @@ func _compare(s: VoxelStrain, g: VoxelGrid, tuning: VoxelDestructionTuning, labe
 	var r := VoxelStrain.new(g, tuning)
 	r.boost = s.boost.duplicate()
 	r.boost_t = s.boost_t.duplicate()
+	# History the solver keeps (contact as built, wear, section depth from built fill).
+	r._contact0 = s._contact0.duplicate()
+	r._solid0 = s._solid0.duplicate()
+	r.wear = s.wear.duplicate()
+	r._update_sections(0, r.cdim.x - 1, 0, r.cdim.z - 1)
 	r.broken = s.broken.duplicate()
 	r.full_trace()
 	var cost_bad: int = 0
