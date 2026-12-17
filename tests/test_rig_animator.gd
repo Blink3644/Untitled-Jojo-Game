@@ -300,7 +300,7 @@ func test_body_hit_folds_forward() -> void:
 	check(_rot(b, "head").x > guard_torso.x, "a head hit snaps the head back")
 
 
-## Barrage hits land where the barrage's data says (head and chest), and every one throws
+## Barrage hits land where the barrage's data says (the chest), and every one throws
 ## the chest and head back (+X), never forward into the attacker (which read as a headbutt).
 func test_barrage_hits_throw_back() -> void:
 	var bm: MoveData = (load("res://data/combat/combat_tuning.tres") as CombatTuning).barrage

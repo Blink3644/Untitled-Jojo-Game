@@ -66,8 +66,10 @@ func _test_hit_zones() -> void:
 		if m != null:
 			for z: StringName in m.hit_zones:
 				_check(MoveData.ZONES.has(z), "%s lands on a known zone (%s)" % [m.resource_path.get_file(), z])
-	_check(t.heavy.zone_for_hit(0) == &"gut" and t.dash_heavy.zone_for_hit(0) == &"gut", "heavies and the knee go to the gut")
-	_check(t.jabs[0].zone_for_hit(0) == &"head", "the first jab goes to the head")
+	# Tags follow where the limb really lands in the clip tool's [contact] log: every punch
+	# meets the chest (1.1-1.3 m on a 1.55 m neck, 0.95 m waist); the knee meets the gut.
+	_check(t.heavy.zone_for_hit(0) == &"chest", "the heavy lands on the chest, so it doesn't fold the body over")
+	_check(t.dash_heavy.zone_for_hit(0) == &"gut", "the knee goes to the gut")
 	var b: MoveData = t.barrage
 	_check(b.hit_index(b.startup) == 0 and b.hit_index(b.startup + b.hit_interval * 3) == 3, "barrage hits count up by hit_interval")
 	_check(b.zone_for_hit(b.hit_zones.size()) == b.zone_for_hit(0), "a barrage starts its zone list over")
@@ -75,7 +77,6 @@ func _test_hit_zones() -> void:
 	for i: int in b.hit_zones.size():
 		zs[b.zone_for_hit(i)] = true
 		_check(b.zone_for_hit(i) != &"gut", "barrage hits never fold forward (read as a headbutt)")
-	_check(zs.size() >= 2, "a barrage lands on more than one zone")
 	var odd := MoveData.new()
 	odd.hit_zones = [&"elbow"]
 	_check(odd.zone_for_hit(0) == &"head", "an unknown zone falls back to the head")
