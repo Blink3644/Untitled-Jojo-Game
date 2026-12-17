@@ -356,6 +356,16 @@ extends Resource
 ## Share of a kick's wind-up spent rising into the chamber (the rest is a slow creep).
 ## High, so the knee keeps travelling up instead of parking in the chamber.
 @export var kick_wind_share: float = 0.85
+## Keyframe tracks for the kicks (right leg; mirrored for the left). When set, the kick
+## plays this track instead of the chamber/strike/recoil poses: every part follows one
+## smooth curve through the keys and lands exactly on it. Each key: {"u": time (0..1
+## startup, 1..2 active + hold, 2..3 recovery), "pose": {part: degrees, absolute like
+## stance_pose}, "hips": Vector3 metres the hips move (x right, y up, z back), "heel":
+## 0..1 the support heel lifts, "turn": degrees the support foot turns out}.
+@export var front_kick_keys: Array = []
+@export var low_kick_keys: Array = []
+## Metres the support ankle rises at heel 1 (up onto the ball of the foot).
+@export var kick_heel_lift: float = 0.06
 ## Barrage clash: braced legs and a lean into the other barrage, laid over the barrage.
 @export var clash_pose: Dictionary = {}
 @export var clash_drop: float = 0.08

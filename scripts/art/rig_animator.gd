@@ -155,6 +155,12 @@ var _streak_done: int = 0
 ## The upper body follows the stiff wind-up spring this frame.
 var _punch_stiff: bool = false
 var _smear_side: String = ""
+## A kick played from its keyframe track (tuning.front_kick_keys / low_kick_keys): every
+## part lands exactly on the track (no springs), so the shape is the one authored. Also
+## the support foot's heel lift (0..1) and turn-out (degrees) from the track.
+var _kick_exact: bool = false
+var _kick_heel: float = 0.0
+var _kick_turn: float = 0.0
 var _smear_left: float = 0.0
 ## Per leg ("l"/"r"): planting and stepping state (see _feet).
 var _feet: Dictionary = {}
@@ -504,6 +510,9 @@ func step(dt: float) -> void:
 		_land_t += frames
 		if _land_t >= tuning.land_frames:
 			_land_t = -1.0
+	_kick_exact = false
+	_kick_heel = 0.0
+	_kick_turn = 0.0
 	if _punch_side != "":
 		# Advance first, so the pose shown after N frames is frame N of the move.
 		_punch_t += frames
@@ -619,7 +628,7 @@ func _follow(pose: Dictionary, snap: bool, dt: float, gait: float) -> void:
 			var bres: Array = _spring(cur, vel, goal, bf, t.whip_damping, dt)
 			cur = bres[0]
 			vel = bres[1]
-		elif big_step or (snap and not _whip):
+		elif big_step or (snap and not _whip) or _kick_exact:
 			cur = goal
 			vel = Vector3.ZERO
 		elif snap and not key in LEGS:
@@ -650,7 +659,7 @@ func _follow(pose: Dictionary, snap: bool, dt: float, gait: float) -> void:
 	if rig.has("hips") and is_instance_valid(rig["hips"]):
 		var hips: Node3D = rig["hips"]
 		var goal_pos: Vector3 = _hips_offset
-		if big_step or (snap and not _whip):
+		if big_step or (snap and not _whip) or _kick_exact:
 			_hips_pos = goal_pos
 			_hips_pos_vel = Vector3.ZERO
 		elif snap:
@@ -986,6 +995,10 @@ func _apply_dash(pose: Dictionary) -> void:
 ## when the pose should snap.
 func _apply_punch(pose: Dictionary) -> bool:
 	var t: RigAnimationTuning = tuning
+	var kick_keys: Array = _kick_keys()
+	if not kick_keys.is_empty():
+		_apply_kick_keys(pose, kick_keys)
+		return true
 	var out_src: Dictionary = t.heavy_pose if _punch_heavy else t.jab_pose
 	var chamber_src: Dictionary = t.heavy_chamber_pose if _punch_heavy else t.chamber_pose
 	if _move_kind == "dash_jab" and not t.dash_jab_pose.is_empty():
@@ -1141,6 +1154,95 @@ func _drop_streak() -> void:
 	if _streak_done < streaks and _punch_t > snap_start and _punch_t < float(_p_startup):
 		_spawn_afterimage(_punch_side)
 		_streak_done += 1
+
+
+## The keyframe track of the kick in progress, or [] (then the kick plays the punch way:
+## chamber, strike and recoil poses).
+func _kick_keys() -> Array:
+	if _move_kind == "front_kick":
+		return tuning.front_kick_keys
+	if _move_kind == "low_kick":
+		return tuning.low_kick_keys
+	return []
+
+
+## Track time u of punch frame f: 0..1 is the startup, 1..2 the active frames and the
+## hold after them (kick_follow_frames), 2..3 the rest of the recovery. So a track keeps
+## its shape when the move's frame data is tuned.
+func _kick_u(f: float) -> float:
+	var st: float = float(maxi(_p_startup, 1))
+	var hold: float = float(maxi(_p_active + _follow_frames(), 1))
+	var rest: float = maxf(float(_p_recovery - _follow_frames()), 1.0)
+	if f < st:
+		return f / st
+	if f < st + hold:
+		return 1.0 + (f - st) / hold
+	return minf(2.0 + (f - st - hold) / rest, 3.0)
+
+
+## Lays the kick's keyframe track over `pose` at the current frame. Each key is
+## {"u": track time, "pose": {part: degrees}, "hips": metres (x right, y up, z back),
+## "heel": 0..1, "turn": degrees}; a part or value a key leaves out is the stance there.
+## Between keys every value follows one smooth curve through all of them (a cubic with
+## Catmull-Rom tangents), so the knee and the shin move together instead of in steps.
+func _apply_kick_keys(pose: Dictionary, keys: Array) -> void:
+	_kick_exact = true
+	var u: float = _kick_u(_punch_t)
+	var times: PackedFloat32Array = []
+	for k: Dictionary in keys:
+		times.append(float(k.get("u", 0.0)))
+	var parts: Dictionary = {}
+	for k: Dictionary in keys:
+		for key: String in _side(k.get("pose", {}), _punch_side):
+			parts[key] = true
+	var base: Dictionary = pose.duplicate()
+	for key: String in parts:
+		var vals: Array = []
+		for k: Dictionary in keys:
+			vals.append(_side(k.get("pose", {}), _punch_side).get(key, base.get(key, Vector3.ZERO)))
+		pose[key] = _track_curve(times, vals, u)
+	var hips_vals: Array = []
+	var heel_vals: Array = []
+	var turn_vals: Array = []
+	var mirror: float = 1.0 if _punch_side == "r" else -1.0
+	for k: Dictionary in keys:
+		var h: Vector3 = k.get("hips", Vector3.ZERO)
+		hips_vals.append(Vector3(h.x * mirror, h.y, h.z))
+		heel_vals.append(Vector3(float(k.get("heel", 0.0)), 0, 0))
+		turn_vals.append(Vector3(float(k.get("turn", 0.0)), 0, 0))
+	_hips_offset += _track_curve(times, hips_vals, u) as Vector3
+	_kick_heel = clampf((_track_curve(times, heel_vals, u) as Vector3).x, 0.0, 1.0)
+	_kick_turn = (_track_curve(times, turn_vals, u) as Vector3).x * mirror
+
+
+## Value at time u of a smooth curve through vals at times (sorted): cubic Hermite with
+## Catmull-Rom tangents, flat at both ends; holds the end values outside.
+static func _track_curve(times: PackedFloat32Array, vals: Array, u: float) -> Vector3:
+	var n: int = times.size()
+	if n == 0:
+		return Vector3.ZERO
+	if u <= times[0]:
+		return vals[0]
+	if u >= times[n - 1]:
+		return vals[n - 1]
+	var i: int = 0
+	while i < n - 2 and u >= times[i + 1]:
+		i += 1
+	var t0: float = times[i]
+	var t1: float = times[i + 1]
+	var dt: float = maxf(t1 - t0, 0.0001)
+	var p0: Vector3 = vals[i]
+	var p1: Vector3 = vals[i + 1]
+	var m0: Vector3 = Vector3.ZERO
+	var m1: Vector3 = Vector3.ZERO
+	if i > 0:
+		m0 = ((vals[i + 1] as Vector3) - (vals[i - 1] as Vector3)) / maxf(t1 - times[i - 1], 0.0001)
+	if i + 2 < n:
+		m1 = ((vals[i + 2] as Vector3) - (vals[i] as Vector3)) / maxf(times[i + 2] - t0, 0.0001)
+	var s: float = (u - t0) / dt
+	var s2: float = s * s
+	var s3: float = s2 * s
+	return p0 * (2 * s3 - 3 * s2 + 1) + m0 * dt * (s3 - 2 * s2 + s) + p1 * (-2 * s3 + 3 * s2) + m1 * dt * (s3 - s2)
 
 
 ## How far a kick's recoil pose is laid on at punch frame f: rises over kick_recoil_frames
@@ -1708,13 +1810,15 @@ func _plant_feet(dt: float, gait: float) -> void:
 			w = maxf(0.0, w - t.release_rate * dt)
 			target = fk.lerp(ft["lock"] as Vector3, w)
 		elif standing:
-			var dragging: bool = side == drag_side
+			# A kick's support foot stays put (no stepping) and can rise onto its toes.
+			var support: bool = _kick_exact and _punch_side != "" and side != _punch_side
+			var dragging: bool = side == drag_side and not support
 			if not bool(ft["planted"]) or skid or dragging:
 				ft["planted"] = true
 				ft["lock"] = fk_ground
 				ft["yaw"] = fk_yaw
 			var st: float = float(ft["step"])
-			if st < 0.0 and stepping_side == "" and not skid and not dragging:
+			if st < 0.0 and stepping_side == "" and not skid and not dragging and not support:
 				var off: float = Vector2(fk.x - (ft["lock"] as Vector3).x, fk.z - (ft["lock"] as Vector3).z).length()
 				var turned: float = absf(rad_to_deg(wrapf(fk_yaw - float(ft["yaw"]), -PI, PI)))
 				var reach: float = t.step_distance * (0.6 if drag_side != "" else 1.0)
@@ -1746,6 +1850,9 @@ func _plant_feet(dt: float, gait: float) -> void:
 			w = minf(1.0, w + t.plant_rate * dt)
 			flat = 1.0
 			target = fk.lerp(target, w)
+			if support:
+				target.y += _kick_heel * t.kick_heel_lift * scale
+				flat = 1.0 - _kick_heel
 			if st < 0.0:
 				# A planted foot the body has lunged away from skids after it along the
 				# ground; it never hangs in the air on a straight leg (that leg pops bent
@@ -1776,7 +1883,10 @@ func _plant_feet(dt: float, gait: float) -> void:
 		ft["w"] = w
 		if w <= 0.0001 and flat <= 0.0:
 			continue
-		solves.append([side, to_rig * target, w * flat, float(ft["yaw"]) - root_yaw, w if flat > 0.0 else 0.0])
+		var yaw_out: float = float(ft["yaw"]) - root_yaw
+		if _kick_exact and _punch_side != "" and side != _punch_side:
+			yaw_out += deg_to_rad(_kick_turn)
+		solves.append([side, to_rig * target, w * flat, yaw_out, w if flat > 0.0 else 0.0])
 	_drop_pelvis(solves, dt)
 	for sv: Array in solves:
 		_solve_leg(sv[0], sv[1], sv[2], sv[3])

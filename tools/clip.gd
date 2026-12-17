@@ -12,6 +12,7 @@ extends SceneTree
 ##   fx=     1 | 0, hit sparks (default 1)            title= text for the top label
 ##   finisher= a punch option for the barrage finisher (tools/clip_moves/finisher_options.gd)
 ##   kick=     a front kick option (tools/clip_moves/kick_options.gd)
+##   view=   camera angle in degrees from the side view toward the defender (default 0; 35 = 3/4)
 ##   out=    folder for the frames' log (clip.json)
 ## Frame data comes from data/combat/ and data/animation/, and each move is started the way
 ## Player._start_animation and Player.show_hit start it, so the clip shows what the game
@@ -705,7 +706,10 @@ func _place_camera(ease_k: float) -> void:
 	var span: float = absf(b_pivot.position.x - a_pivot.position.x)
 	# 38 deg vertical fov: 2.7 m of height needs 3.9 m; width needs (span + 1.6) / 1.22.
 	var dist: float = maxf(3.9, (span + 1.6) / 1.22)
-	cam.position = cam_mid + Vector3(-0.3, 1.35, -dist)
+	# view= degrees round toward the defender's side (0: square side view), so a 3/4 view
+	# shows the attacker's front.
+	var ang: float = deg_to_rad(float(opts.get("view", "0")))
+	cam.position = cam_mid + Vector3(-0.3 + dist * sin(ang), 1.35, -dist * cos(ang))
 	cam.look_at(cam_mid + Vector3(0, 1.0, 0), Vector3.UP)
 
 
