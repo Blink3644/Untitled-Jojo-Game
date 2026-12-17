@@ -9,7 +9,7 @@ extends RefCounted
 ## data/combat/barrage_finisher.tres).
 
 const OPTIONS: Dictionary = {
-	# A: the dash jab's long straight off a jab wind-up (what the game plays now).
+	# A: the dash jab's long straight off a jab wind-up (the first version).
 	"lunge": {
 		"title": "A  lunge straight",
 		"lunge": 0.4,
@@ -45,8 +45,8 @@ const OPTIONS: Dictionary = {
 			"shin_l": Vector3(-28, 0, 0), "shin_r": Vector3(-4, 0, 0),
 		},
 	},
-	# C: a drive-through. Sinks low and leans back to load, then throws the whole body in on
-	# a deep front knee, chest over the fist, with a bigger step.
+	# C (in the game, picked 2026-12-17): a drive-through. Sinks low and leans back to
+	# load, then throws the whole body in on a deep front knee, chest over the fist, with a bigger step.
 	"drive": {
 		"title": "C  drive-through",
 		"lunge": 0.8,
