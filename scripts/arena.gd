@@ -50,6 +50,8 @@ var _holds: Dictionary = {}
 @onready var _spawn_points: Node3D = $SpawnPoints
 
 
+## CPU opponent (host): its brain outlives it, so the difficulty is kept between spawns.
+var _cpu_brain := CpuBrain.new()
 ## Training dummy (host): the brain's settings outlive the dummy, so a respawn keeps them.
 var _dummy_brain := DummyBrain.new()
 ## Host: the dummy's look picked on the Dummy page ("" = pick one automatically).
@@ -76,6 +78,12 @@ func _ready() -> void:
 		multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 		ready_peers.append(1)
 		_server_spawn(1)
+		if Lobby.bot_cpu >= 0:
+			get_player(1).brain = CpuBrain.new(Lobby.bot_cpu)
+		if Lobby.start_cpu >= 0:
+			_cpu_brain.set_difficulty(Lobby.start_cpu)
+			Lobby.start_cpu = -1
+			spawn_cpu()
 	else:
 		Lobby.send(self, 1, &"_client_ready")
 
@@ -100,6 +108,10 @@ func _add_pause_menu() -> void:
 		mine = Player.HOST_MODEL_ID if multiplayer.is_server() else Player.CLIENT_MODEL_ID
 	menu.dummy_page.set_characters(CharacterModel.animated_models(), _dummy_model(mine))
 	menu.dummy_page.character_picked.connect(set_dummy_character)
+	menu.dummy_page.set_cpu_difficulty(_cpu_brain.difficulty)
+	menu.dummy_page.cpu_spawn_pressed.connect(spawn_cpu)
+	menu.dummy_page.cpu_remove_pressed.connect(remove_cpu)
+	menu.dummy_page.cpu_difficulty_changed.connect(set_cpu_difficulty)
 	menu.setup(CharacterModel.list_models(), mine, multiplayer.is_server())
 	menu.character_picked.connect(_on_character_picked)
 	menu.feedback_sent.connect(func(note: String, include_log: bool) -> void:
@@ -136,6 +148,11 @@ func _demo_step(menu: PauseMenu, what: String) -> void:
 	elif what == "dummy":
 		menu.open()
 		menu.open_dummy()
+	elif what == "spawn_cpu":
+		spawn_cpu()
+	elif what.begins_with("cpu_difficulty="):
+		set_cpu_difficulty(what.trim_prefix("cpu_difficulty=").to_int())
+		menu.dummy_page.set_cpu_difficulty(_cpu_brain.difficulty)
 	elif what == "spawn_dummy":
 		spawn_dummy()
 	elif what.begins_with("dummy_character="):
@@ -193,7 +210,7 @@ func _server_set_character(peer: int, id: String) -> void:
 @rpc("authority", "call_remote", "reliable")
 func _character_changed(peer: int, id: String) -> void:
 	var clean: String = NetCodec.sanitize_model_id(id)
-	if peer != Player.DUMMY_ID:
+	if peer != Player.DUMMY_ID and peer != Player.CPU_ID:
 		Lobby.characters[peer] = clean
 	_set_character_local(peer, clean)
 
@@ -298,7 +315,7 @@ func _on_peer_disconnected(id: int) -> void:
 ## top of that it draws others interpolation_delay in the past. Hits cap the round trip
 ## at lag_comp_max (`cap` false: no cap, for keeping bodies apart).
 func view_rewind(player: Player, cap: bool = true) -> float:
-	if player.peer_id == 1 or player.is_dummy():
+	if player.peer_id == 1 or player.is_bot():
 		return 0.0
 	var trip: float = Lobby.pings.get(player.peer_id, 0) / 1000.0
 	return (minf(trip, COMBAT.lag_comp_max) if cap else trip) + NET.interpolation_delay
@@ -395,7 +412,7 @@ func _try_grab(attacker: Player) -> void:
 		if not FighterSim.can_be_grabbed(target.fight, COMBAT):
 			continue
 		var late: int = 0
-		if target.peer_id != 1 and not target.is_dummy():
+		if target.peer_id != 1 and not target.is_bot():
 			late = FighterSim.slow_time_delay([Lobby.pings.get(target.peer_id, 0)], COMBAT)
 		FighterSim.start_throw(attacker.fight, target.fight, COMBAT, late)
 		_holds[attacker.peer_id] = target.peer_id
@@ -939,6 +956,52 @@ func _face_local_player() -> void:
 	var me: Player = get_player(multiplayer.get_unique_id())
 	if me != null:
 		me.face_spawn_direction()
+
+
+# --- CPU opponent (host decides; every peer sees it as a player) ----------------
+
+func get_cpu() -> Player:
+	return get_player(Player.CPU_ID)
+
+
+## Host: puts the CPU opponent on the next free spawn point, facing the centre. Unlike the
+## dummy it fights for real: its knockouts end rounds and score.
+func spawn_cpu() -> void:
+	if not multiplayer.is_server() or get_cpu() != null:
+		return
+	var points: Array[Node] = _spawn_points.get_children()
+	var point := points[ready_peers.size() % points.size()] as Node3D
+	var me: Player = get_player(1)
+	var model: String = _dummy_model(me.model_id if me != null else "")
+	var face: float = _face_centre(point.global_position)
+	var label: String = "CPU (%s)" % CpuBrain.DIFFICULTY_NAMES[_cpu_brain.difficulty]
+	_spawn_local(Player.CPU_ID, label, point.global_position, model, face)
+	get_cpu().brain = _cpu_brain
+	for peer: int in ready_peers:
+		if peer != 1:
+			Lobby.send(self, peer, &"_spawn_player", [Player.CPU_ID, label, point.global_position, model, face])
+	if _menu != null:
+		_menu.dummy_page.set_cpu_spawned(true)
+	print("[arena] CPU opponent spawned (%s)" % CpuBrain.DIFFICULTY_NAMES[_cpu_brain.difficulty])
+
+
+func remove_cpu() -> void:
+	if not multiplayer.is_server() or get_cpu() == null:
+		return
+	_despawn_local(Player.CPU_ID)
+	scores.erase(Player.CPU_ID)
+	for peer: int in ready_peers:
+		if peer != 1:
+			Lobby.send(self, peer, &"_despawn_player", [Player.CPU_ID])
+	_broadcast_round()
+	if _menu != null:
+		_menu.dummy_page.set_cpu_spawned(false)
+
+
+## Host: a new difficulty applies right away, and the CPU's name tag follows on its next spawn.
+func set_cpu_difficulty(level: int) -> void:
+	if multiplayer.is_server():
+		_cpu_brain.set_difficulty(level)
 
 
 # --- Training dummy (host decides; every peer sees it as a player) --------------
