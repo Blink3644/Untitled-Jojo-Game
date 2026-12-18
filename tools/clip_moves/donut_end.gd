@@ -16,11 +16,18 @@ const COMBAT: CombatTuning = preload("res://data/combat/combat_tuning.tres")
 
 ## Hold frames: the impale lands on CATCH, the ending starts on END.
 const CATCH: int = 8
-const END: int = 40
+const END: int = 30
 const GRAVITY: float = 16.0
 ## Wrist past the middle of the hole while hanging (the game uses impale_fist_out, 0.2):
 ## less puts the body farther out along the arm, away from the attacker.
 const FIST_OUT: float = 0.12
+## Where the hole ends up as the body slides off the end of the fist (past the knuckles).
+const FIST_CLEAR: float = -0.2
+## Springs that make the victim's limbs lag, overshoot and settle (per part, degrees).
+const LIMB_K: float = 70.0
+const LIMB_DAMP: float = 7.0
+const LIMB_K_GROUND: float = 140.0
+const LIMB_DAMP_GROUND: float = 13.0
 
 var ending: String = "kick"
 var a_layer: Node
@@ -37,7 +44,15 @@ var landed: bool = false
 var b_vel: Vector3 = Vector3.ZERO
 var b_prev: Vector3 = Vector3.ZERO
 var full_tilt: bool = false
-var lie: float = 0.0
+## Body turn onto its back (radians) and its speed, sprung so the fall rolls and settles.
+var roll: float = 0.0
+var roll_vel: float = 0.0
+var bounced: bool = false
+## Victim limb springs: part -> current degrees / degrees per second.
+var limb: Dictionary = {}
+var limb_vel: Dictionary = {}
+## The forearm direction last frame (for taking the slide's own speed out at release).
+var last_along: Vector3 = Vector3.RIGHT
 
 
 func p(name: String) -> Dictionary:
@@ -81,7 +96,7 @@ func start() -> void:
 func kick_chamber() -> Dictionary:
 	var d: Dictionary = p("donut_lift").duplicate()
 	d.merge({"hips": Vector3(0, 4, 0), "torso": Vector3(-8, 6, 2), "leg_r": Vector3(112, 0, 0), "shin_r": Vector3(-124, 0, 0),
-		"foot_r": Vector3(-30, 0, 0), "leg_l": Vector3(-4, 0, 0), "shin_l": Vector3(-24, 0, 0)}, true)
+		"foot_r": Vector3(-30, 0, 0), "leg_l": Vector3(14, 0, 0), "shin_l": Vector3(-36, 0, 0)}, true)
 	return d
 
 
@@ -129,7 +144,14 @@ func slam_up() -> Dictionary:
 func slam_down() -> Dictionary:
 	var d: Dictionary = p("donut_lift").duplicate()
 	d.merge({"torso": Vector3(-34, -8, 0), "head": Vector3(-20, 6, 0), "arm_r": Vector3(54, 0, -4), "forearm_r": Vector3(0, 0, 0),
-		"arm_l": Vector3(40, 0, -30), "leg_l": Vector3(50, 6, 0), "shin_l": Vector3(-56, 0, 0), "leg_r": Vector3(-40, 6, 0), "shin_r": Vector3(-6, 0, 0)}, true)
+		"arm_l": Vector3(40, 0, -30), "leg_l": Vector3(62, 6, 0), "shin_l": Vector3(-80, 0, 0), "leg_r": Vector3(-30, 6, 0), "shin_r": Vector3(-34, 0, 0)}, true)
+	return d
+
+
+# Tearing the arm back out: the donut_rip pose with the hips sat back and both knees bent.
+func rip_pull() -> Dictionary:
+	var d: Dictionary = p("donut_rip").duplicate()
+	d.merge({"torso": Vector3(18, -26, -4), "leg_l": Vector3(26, 0, -8), "shin_l": Vector3(-40, 0, 0), "leg_r": Vector3(-6, 0, 8), "shin_r": Vector3(-36, 0, 0)}, true)
 	return d
 
 
@@ -162,21 +184,47 @@ func a_track() -> Array:
 		[CATCH + 14, p("donut_lift"), false, 0.34, 0.0, 0.0], [END, p("donut_lift"), false, 0.34, 0.0, 0.0]]
 	match ending:
 		"kick":
-			return head + [[END + 14, kick_chamber(), false, 0.34, 0.0, 0.0], [END + 19, kick_out(), false, 0.34, 0.0, 0.0],
-				[END + 26, kick_out(), false, 0.34, 0.0, 0.0], [END + 34, kick_rechamber(), false, 0.3, 0.0, 0.0], [END + 50, STAND, false, 0.26, 0.0, 0.0]]
+			# Weight settles onto the front foot, the hip drives forward into the kick, then
+			# the kicking foot steps down ahead (mocap 135_04 ends a step forward).
+			return head + [[END + 10, kick_chamber(), false, 0.3, -0.03, 0.0], [END + 17, kick_out(), false, 0.42, 0.02, 0.0],
+				[END + 21, kick_out(), false, 0.48, 0.02, 0.0], [END + 30, kick_rechamber(), false, 0.5, 0.0, 0.0], [END + 44, STAND, false, 0.58, 0.0, 0.0]]
 		"sling":
-			return head + [[END + 22, sling_wind(), false, 0.34, 0.0, -70.0], [END + 33, sling_through(), false, 0.4, 0.0, 10.0],
-				[END + 38, sling_through(), false, 0.42, 0.0, 34.0], [END + 62, STAND, false, 0.42, 0.0, 0.0]]
+			# Sinks and loads the back leg on the wind-up, then steps through onto the front.
+			return head + [[END + 20, sling_wind(), false, 0.26, -0.05, -70.0], [END + 30, sling_through(), false, 0.46, -0.03, 10.0],
+				[END + 36, sling_through(), false, 0.54, -0.02, 34.0], [END + 58, STAND, false, 0.56, 0.0, 0.0]]
 		"rip":
-			return head + [[END + 6, p("donut_lift"), false, 0.34, 0.0, 0.0], [END + 12, p("donut_rip"), false, 0.3, 0.0, 0.0],
-				[END + 20, p("donut_rip"), false, 0.3, 0.0, 0.0], [END + 40, STAND, false, 0.28, 0.0, 0.0]]
+			# Sits back on the hips to tear the arm out, a half step back.
+			return head + [[END + 4, p("donut_lift"), false, 0.36, 0.0, 0.0], [END + 11, rip_pull(), false, 0.16, -0.04, 0.0],
+				[END + 20, rip_pull(), false, 0.12, -0.03, 0.0], [END + 40, STAND, false, 0.12, 0.0, 0.0]]
 		_:
-			return head + [[END + 26, slam_up(), false, 0.3, 0.0, 0.0], [END + 33, slam_down(), false, 0.46, 0.0, 0.0],
-				[END + 44, slam_down(), false, 0.46, 0.0, 0.0], [END + 66, STAND, false, 0.4, 0.0, 0.0]]
+			# Rises onto the toes lifting them, then drops into a deep lunge for the smash.
+			return head + [[END + 24, slam_up(), false, 0.28, 0.03, 0.0], [END + 32, slam_down(), false, 0.5, -0.1, 0.0],
+				[END + 44, slam_down(), false, 0.52, -0.1, 0.0], [END + 66, STAND, false, 0.46, 0.0, 0.0]]
 
 
 func b_track() -> Array:
-	return [[0, {}, false], [CATCH, p("caught"), false], [CATCH + 6, p("impaled"), true], [CATCH + 20, p("impaled_hang"), true], [END, p("impaled_hang"), true]]
+	return [[0, {}, false], [CATCH, p("caught"), false], [CATCH + 6, p("impaled"), true], [CATCH + 16, p("impaled_hang"), true], [END, p("impaled_hang"), true]]
+
+
+## The frames over which the body slides off the end of the fist before it comes free.
+func slide_frames() -> int:
+	match ending:
+		"kick":
+			return 4
+		"sling":
+			return 5
+		"rip":
+			return 7
+		_:
+			return 3
+
+
+## How far the fist is through the hole at frame f (FIST_OUT while hanging, FIST_CLEAR
+## once the body is off the knuckles), easing in so it starts slow and leaves fast.
+func fist_out(f: int) -> float:
+	var s0: int = release_frame() - slide_frames()
+	var u: float = clampf(float(f - s0) / float(slide_frames()), 0.0, 1.0)
+	return lerpf(FIST_OUT, FIST_CLEAR, u * u)
 
 
 ## When the body comes off the fist, and the push it gets (metres/s, x = away from the
@@ -184,25 +232,26 @@ func b_track() -> Array:
 func release_frame() -> int:
 	match ending:
 		"kick":
-			return END + 19
+			return END + 21
 		"sling":
 			return END + 30
 		"rip":
-			return END + 7
+			return END + 11
 		_:
-			return END + 31
+			return END + 30
 
 
 func release_push() -> Vector3:
 	match ending:
 		"kick":
-			return Vector3(7.0, 1.6, 0.0)
+			return Vector3(6.0, 1.6, 0.0)
 		"sling":
 			return Vector3(2.5, 1.4, 1.5)
 		"rip":
 			return Vector3(8.0, 2.4, 0.0)
 		_:
-			return Vector3(0.6, -6.0, 0.0)
+			# A little forward so they land clear of the attacker's feet (as far as the drop allows).
+			return Vector3(2.2, -6.0, 0.0)
 
 
 func tick(f: int) -> void:
@@ -211,8 +260,12 @@ func tick(f: int) -> void:
 	a_layer.apply(a)
 	clip.a_pivot.position = a_home + Vector3(a.forward, a.up, 0)
 	clip.a_pivot.rotation.y = -PI * 0.5 + deg_to_rad(a.pin)
-	if not released:
-		b_layer.apply(sample(b_track(), f))
+	_victim_pose(f)
+	if f == release_frame() - slide_frames():
+		var at0: Vector3 = clip.b_model.hole_world_position(COMBAT.donut_hole_height)
+		if at0 != Vector3.INF:
+			HitFx.blood(clip.world, at0 - Vector3(0.1, 0, 0), Vector3(-1, 0.2, 0), int(HitFx.tuning().blood_drops_rip * 0.5))
+		clip.key("fist slides out")
 	if f == CATCH:
 		pinned = true
 		clip.hitstop(0.28)
@@ -226,9 +279,9 @@ func tick(f: int) -> void:
 				HitFx.drip(anchor[0], anchor[1])
 		clip.caption("Impale: 30 damage", 40)
 		clip.key("impale")
-	if f == CATCH + 20:
+	if f == CATCH + 16:
 		clip.key("hanging on the arm")
-	if f == END + 4:
+	if f == END + 2:
 		clip.key("ending starts")
 	if f == release_frame():
 		_release()
@@ -240,17 +293,17 @@ func tick(f: int) -> void:
 func _ending_keys(f: int) -> void:
 	match ending:
 		"kick":
-			if f == END + 14:
+			if f == END + 10:
 				clip.key("knee chambered")
 				clip.caption("Rear knee comes up under them (mocap 135_04: thigh first, knee folded)", 40)
 		"sling":
-			if f == END + 22:
+			if f == END + 20:
 				clip.key("wound up")
 				clip.caption("Body winds back about 70 deg with them on the arm (mocap 111_33)", 40)
 		"rip":
 			pass
 		_:
-			if f == END + 26:
+			if f == END + 24:
 				clip.key("overhead")
 				clip.caption("Lifted overhead on the fist (mocap 113_24 wind-up)", 40)
 
@@ -258,15 +311,24 @@ func _ending_keys(f: int) -> void:
 func _release() -> void:
 	released = true
 	pinned = false
-	b_vel = (clip.b_pivot.position - b_prev) * 60.0 + release_push()
+	# The speed it had, less most of the slide along the arm (that only carries it off the
+	# knuckles; the push decides how far it goes).
+	var slide_v: float = (fist_out(f_now) - fist_out(f_now - 1)) * 60.0
+	b_vel = (clip.b_pivot.position - b_prev) * 60.0 + last_along * slide_v * 0.8 + release_push()
 	b_vel.y = maxf(b_vel.y, -12.0)
 	if ending == "slam":
 		# Smashed straight down: keep little of the swing's sideways speed, already flat.
-		b_vel.x *= 0.3
+		b_vel.x = b_vel.x * 0.3 + release_push().x * 0.7
 		b_vel.z *= 0.3
-		lie = 1.0
 		clip.b_pivot.rotation.z = 0.0
-	b_layer.apply(sample([[0, FLUNG, false]], 0))
+		roll = PI * 0.4
+		roll_vel = 3.0
+	else:
+		roll = clip.b_pivot.rotation.x
+		roll_vel = 5.5 if ending != "sling" else 3.5
+	# The limbs get left behind by the jolt and swing out (the springs bring them back).
+	_kick_limbs({"head": Vector3(-160, 40, 0), "torso": Vector3(-90, 0, 0), "arm_l": Vector3(-260, 0, -200), "arm_r": Vector3(-260, 0, 200),
+		"forearm_l": Vector3(220, 0, 0), "forearm_r": Vector3(220, 0, 0), "leg_l": Vector3(320, 0, 0), "leg_r": Vector3(200, 0, 0), "shin_l": Vector3(-300, 0, 0), "shin_r": Vector3(-200, 0, 0)})
 	var at: Vector3 = clip.b_model.hole_world_position(COMBAT.donut_hole_height)
 	if at != Vector3.INF:
 		HitFx.blood(clip.world, at - Vector3(0.15, 0, 0), Vector3(-1, 0.3, 0), HitFx.tuning().blood_drops_rip)
@@ -292,24 +354,107 @@ func _fly(dt: float) -> void:
 	if not landed:
 		b_vel.y -= GRAVITY * dt
 		pos += b_vel * dt
-		# Tumble a little while flying.
-		lie = minf(lie + dt * 4.0, 1.2)
+		# Keeps tumbling backwards at the speed it left with, pulled gently onto its back.
+		roll_vel += (PI * 0.5 - roll) * 8.0 * dt
 		if pos.y <= 0.0 and b_vel.y < 0.0:
 			pos.y = 0.0
-			landed = true
-			b_vel = Vector3(b_vel.x, 0, b_vel.z) * (0.08 if ending == "slam" else 0.45)
-			clip.impact(pos + Vector3.UP * 0.3, ending == "slam")
-			if ending == "slam":
-				clip.hitstop(0.12)
-			clip.key("lands")
-			b_layer.apply(sample([[0, LIMP, false]], 0))
+			var hard: bool = ending == "slam" or b_vel.y < -5.0
+			# One small bounce, the speed along the floor mostly lost to the hit.
+			b_vel = Vector3(b_vel.x, 0, b_vel.z) * (0.1 if ending == "slam" else 0.4)
+			if not bounced:
+				bounced = true
+				b_vel.y = 1.6 if hard else 1.1
+			else:
+				landed = true
+				b_vel.y = 0.0
+			clip.impact(pos + Vector3.UP * 0.3, hard and not landed)
+			if not landed:
+				if ending == "slam":
+					clip.hitstop(0.12)
+				clip.key("lands")
+				# Limbs slap the floor and rebound.
+				_kick_limbs({"head": Vector3(-220, 0, 60), "arm_l": Vector3(200, 0, -260), "arm_r": Vector3(200, 0, 260),
+					"leg_l": Vector3(-260, 0, 0), "leg_r": Vector3(-180, 0, 0), "shin_l": Vector3(240, 0, 0), "shin_r": Vector3(200, 0, 0)})
+				roll_vel = -roll_vel * 0.25
 	else:
 		b_vel = b_vel.move_toward(Vector3.ZERO, 9.0 * dt)
 		pos += b_vel * dt
-		lie = move_toward(lie, 1.0, dt * 6.0)
+		# Settles onto its back with a little rock.
+		roll_vel += ((PI * 0.5 - roll) * 90.0 - roll_vel * 10.0) * dt
+	roll = clampf(roll + roll_vel * dt, -0.3, PI * 0.5 + 0.06)
 	clip.b_pivot.position = pos
 	# On its back (as a knockout lies), the head away from the attacker.
-	clip.b_pivot.rotation.x = lerpf(clip.b_pivot.rotation.x, PI * 0.5 * clampf(lie, 0.0, 1.0), 0.6 if ending == "slam" else 0.25)
+	clip.b_pivot.rotation.x = roll
+
+
+## The victim's pose: the keyframed target (the hang, then flung, then limp) chased by a
+## damped spring per part, so limbs and head lag behind jolts, overshoot and settle.
+func _victim_pose(f: int) -> void:
+	var target: Dictionary
+	var k: float = LIMB_K
+	var damp: float = LIMB_DAMP
+	if not released:
+		var s: Dictionary = sample(b_track(), f)
+		target = s.pose.duplicate()
+		if f < CATCH:
+			b_layer.apply(s)
+			return
+		# Still alive on the arm: a slow sway and a few weak twitches, fading out.
+		if f > CATCH + 6:
+			var t: float = float(f - CATCH)
+			var fade: float = clampf(1.0 - (t - 6.0) / 40.0, 0.25, 1.0)
+			_add(target, "head", Vector3(5.0 * sin(t * 0.23), 4.0 * sin(t * 0.17), 3.0 * sin(t * 0.31)) * fade)
+			_add(target, "arm_l", Vector3(6.0 * sin(t * 0.19 + 1.0), 0, 4.0 * sin(t * 0.27)) * fade)
+			_add(target, "arm_r", Vector3(6.0 * sin(t * 0.21 + 2.0), 0, -4.0 * sin(t * 0.25)) * fade)
+			_add(target, "leg_l", Vector3(5.0 * sin(t * 0.18), 0, 0) * fade)
+			_add(target, "leg_r", Vector3(5.0 * sin(t * 0.16 + 1.5), 0, 0) * fade)
+		if f == CATCH:
+			# The punch whips the head forward and the legs back.
+			_seed_limbs(target)
+			_kick_limbs({"head": Vector3(400, 0, 0), "torso": Vector3(200, 0, 0), "leg_l": Vector3(-300, 0, 0), "leg_r": Vector3(-260, 0, 0),
+				"arm_l": Vector3(-200, 0, 120), "arm_r": Vector3(-200, 0, -120), "shin_l": Vector3(-200, 0, 0), "shin_r": Vector3(-160, 0, 0)})
+		if f == CATCH + 22 or f == CATCH + 35:
+			# A weak twitch of one leg.
+			_kick_limbs({"leg_r" if f == CATCH + 22 else "leg_l": Vector3(220, 0, 0), "shin_r" if f == CATCH + 22 else "shin_l": Vector3(-260, 0, 0)})
+		if ending == "sling" and f > END:
+			# Spun round on the arm: the legs swing out wide.
+			_add(target, "leg_l", Vector3(30, 0, 0))
+			_add(target, "leg_r", Vector3(24, 0, 0))
+	elif not landed and not bounced:
+		target = FLUNG
+	else:
+		target = LIMP
+		k = LIMB_K_GROUND
+		damp = LIMB_DAMP_GROUND
+	var dt: float = 1.0 / 60.0
+	var pose: Dictionary = {}
+	var weight: Dictionary = {}
+	for part: String in target:
+		var goal: Vector3 = target[part]
+		var cur: Vector3 = limb.get(part, goal)
+		var vel: Vector3 = limb_vel.get(part, Vector3.ZERO)
+		vel += ((goal - cur) * k - vel * damp) * dt
+		cur += vel * dt
+		limb[part] = cur
+		limb_vel[part] = vel
+		pose[part] = cur
+		weight[part] = 1.0
+	b_layer.apply({"pose": pose, "weight": weight, "open": true, "pin": 0.0})
+
+
+func _seed_limbs(pose: Dictionary) -> void:
+	for part: String in pose:
+		limb[part] = pose[part]
+		limb_vel[part] = Vector3.ZERO
+
+
+func _kick_limbs(spin: Dictionary) -> void:
+	for part: String in spin:
+		limb_vel[part] = limb_vel.get(part, Vector3.ZERO) + (spin[part] as Vector3)
+
+
+static func _add(pose: Dictionary, part: String, d: Vector3) -> void:
+	pose[part] = (pose.get(part, Vector3.ZERO) as Vector3) + d
 
 
 func phase(f: int) -> String:
@@ -339,6 +484,9 @@ class PinNode:
 			m.b_prev = c.b_pivot.position
 		if not m.pinned:
 			return
+		# Rip: the body stays where it is while the arm tears back out of it.
+		if m.ending == "rip" and m.f_now >= m.release_frame() - m.slide_frames():
+			return
 		var hand: Node3D = c.a_anim.rig.get("hand_r", null) as Node3D
 		var forearm: Node3D = c.a_anim.rig.get("forearm_r", null) as Node3D
 		var anchor: Array = c.b_model.hole_anchor(COMBAT.donut_hole_height)
@@ -353,5 +501,6 @@ class PinNode:
 			var tilt: float = PI * 0.5 if m.full_tilt else 0.0
 			c.b_pivot.rotation = Vector3(clampf(e.x, -tilt, tilt), e.y, clampf(e.z, -tilt, tilt) if m.full_tilt else 0.0)
 		var hole: Vector3 = (anchor[0] as Node3D).global_transform * (anchor[1] as Vector3)
-		var target: Vector3 = hand.global_position - along * FIST_OUT
+		m.last_along = along
+		var target: Vector3 = hand.global_position - along * m.fist_out(m.f_now)
 		c.b_pivot.global_position += target - hole
