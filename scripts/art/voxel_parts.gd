@@ -84,6 +84,9 @@ const CROTCH_MIN: float = 0.42
 const CROTCH_MAX: float = 0.52
 ## The hip joints sit this share of the height above the crotch.
 const HIP_ABOVE_CROTCH: float = 0.03
+## The shoulder joint sits this share of the height under the top of the shoulder (a real
+## one is 4-6 cm under it; CMU mocap puts it at 0.82-0.83 of the height).
+const SHOULDER_JOINT_BELOW_TOP: float = 0.03
 ## Longest an arm can be from the top of the shoulder to the fingertips (share of the
 ## height). Where the arm touches the body or a coat, it is followed down to here.
 const ARM_LENGTH: float = 0.42
@@ -564,17 +567,19 @@ static func _find_arm(grid: PackedByteArray, size: Vector3i, label: PackedByteAr
 		hi_y = maxi(hi_y, c.y)
 	width = maxf(hi_y - lo_y + 1, hi_x - lo_x + 1)
 
-	# 2. Shoulder: above the armpit, whatever lies outside the inner edge.
-	var shoulder_top: int = mini(head_cut - 1, armpit + int(width * 1.5) + 2)
+	# 2. Shoulder: above the armpit, whatever lies outside the inner edge, all the way up
+	#    to the top of the shoulder (the first slice with nothing out there). Stopping
+	#    short of it left the shoulder's top on the torso, so the arm swung from below it.
 	var arm_top: int = armpit
-	for z: int in range(armpit + 1, shoulder_top + 1):
+	for z: int in range(armpit + 1, head_cut):
 		var any: bool = false
 		for c: Vector2i in _cells(grid, size, z, label, 0):
 			if (c.y + 0.5 - mid_y) * side >= inner:
 				label[c.x + size.x * c.y + sxy * z] = part
 				any = true
-		if any:
-			arm_top = z
+		if not any:
+			break
+		arm_top = z
 	# 3. Down from the armpit: follow the arm's own piece. Where it meets the body or a
 	#    coat, carry on as a round limb: the cells within the arm's last free radius of a
 	#    line through its last free centres (it hangs at a slant), so the arm can't spread
@@ -638,8 +643,9 @@ static func _find_arm(grid: PackedByteArray, size: Vector3i, label: PackedByteAr
 		last = now
 		z2 -= 1
 
-	# Pivot: the middle of the arm, one half-width below its top.
-	var pz: float = arm_top + 1.0 - width * 0.5
+	# Pivot: the shoulder joint, in the middle of the arm, SHOULDER_JOINT_BELOW_TOP of the
+	# height under the top of the shoulder (no deeper than half the arm's width).
+	var pz: float = arm_top + 1.0 - minf(h * SHOULDER_JOINT_BELOW_TOP, width * 0.5)
 	var band: PackedVector2Array = []
 	for z: int in range(maxi(int(pz) - 1, 0), mini(int(pz) + 2, size.z)):
 		for c: Vector2i in _cells(grid, size, z, label, part):
