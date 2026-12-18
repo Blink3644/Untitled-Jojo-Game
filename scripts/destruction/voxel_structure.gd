@@ -116,6 +116,7 @@ func build(g: VoxelGrid, p_materials: Dictionary, p_tuning: VoxelDestructionTuni
 func repair() -> void:
 	_finish_in_flight()
 	_queue.clear()
+	_spawn_queue.clear()
 	_pending_shapes.clear()
 	grid.data = _source.duplicate()
 	grid.anchor = _source_anchor.duplicate()
@@ -210,6 +211,7 @@ func flush() -> void:
 
 
 func _process(delta: float) -> void:
+	_spawn_pending(tuning.spawn_per_frame)
 	_pump(false)
 	_apply_shapes(2000)
 	_sag_step(delta)
@@ -270,6 +272,8 @@ func _pump(block: bool) -> void:
 		if _queue.is_empty():
 			return
 		var e: Array = _queue.pop_front()
+		# A new command may act on any piece, so every queued one must exist first.
+		_spawn_pending(-1)
 		_start(e[0], e[1])
 
 
@@ -570,6 +574,8 @@ func _crumble_work(job: Dictionary) -> void:
 				bd = d
 				best = k
 		(groups[best] as PackedInt32Array).push_back(i)
+	if wander > 0.0:
+		groups = _fold_slivers(g, groups, tuning.sliver_voxels)
 	var xf: Transform3D = job.xf
 	var lin: Vector3 = job.lin
 	var ang: Vector3 = job.ang
@@ -644,6 +650,38 @@ func _mesh_item(i: int, job: Dictionary) -> void:
 # ------------------------------------------------------------------ commands: commit
 
 ## Main thread: swaps in the new chunk meshes, spawns pieces, chips and dust.
+## Loose pieces waiting to be added: [new-piece entry, prebuilt mesh+shapes, transform].
+var _spawn_queue: Array = []
+
+
+func _count_hinged(q: Array) -> int:
+	var n: int = 0
+	for e: Array in q:
+		if not ((e[0] as Dictionary).hinge as Dictionary).is_empty():
+			n += 1
+	return n
+
+
+## Adds up to budget queued pieces (all of them if budget < 0), in order, so ids stay
+## the same on host and client.
+func _spawn_pending(budget: int) -> void:
+	var done: int = 0
+	while not _spawn_queue.is_empty() and (budget < 0 or done < budget):
+		var e: Array = _spawn_queue.pop_front()
+		var np: Dictionary = e[0]
+		var h: Dictionary = np.hinge
+		var p: VoxelPiece = _spawn_piece(np.grid, e[2], np.pattern, e[1])
+		done += 1
+		if np.get("rubble", false):
+			p.make_rubble()
+		elif not h.is_empty():
+			p.keep_hinge = h.has("sag_reach") and tuning.sag_halves_hang
+			p.attach_hinge(h.point, h.axis)
+		elif simulate:
+			p.linear_velocity = np.lin
+			p.angular_velocity = np.ang
+
+
 func _commit() -> void:
 	var job: Dictionary = _job
 	_job = {}
@@ -689,20 +727,12 @@ func _commit() -> void:
 			if not quiet:
 				_chips_from_grid(g, moved * (np.xf as Transform3D), np.lin, int(np.chip_seed))
 			continue
-		var pre: Array = out[chunks.size() + k]
-		var h: Dictionary = np.hinge
 		var xf: Transform3D = moved * (np.xf as Transform3D)
-		if h.has("sag_reach"):
-			xf = _tilt_to_dip(xf, h, g)
-		var p: VoxelPiece = _spawn_piece(g, xf, np.pattern, pre)
-		if np.get("rubble", false):
-			p.make_rubble()
-		elif not h.is_empty():
-			p.keep_hinge = h.has("sag_reach") and tuning.sag_halves_hang
-			p.attach_hinge(h.point, h.axis)
-		elif simulate:
-			p.linear_velocity = np.lin
-			p.angular_velocity = np.ang
+		if (np.hinge as Dictionary).has("sag_reach"):
+			xf = _tilt_to_dip(xf, np.hinge, g)
+		_spawn_queue.append([np, out[chunks.size() + k], xf])
+	# Hinged halves first: they replace stone that was just removed, so they can't wait.
+	_spawn_pending(maxi(tuning.spawn_per_frame, _count_hinged(_spawn_queue)))
 	if job.has("sag"):
 		_sag_show(job.sag, quiet)
 	if job.has("dust") and not quiet:
@@ -765,6 +795,7 @@ func follow_snapshots(now: float, delay: float) -> void:
 
 ## Same bytes and same pieces -> same number on every peer.
 func checksum() -> int:
+	_spawn_pending(-1)
 	var ids: Array = pieces.keys()
 	ids.sort()
 	var h: int = hash([grid.checksum(), sag_stage])
@@ -1108,6 +1139,49 @@ func _flood(s: int, cap: int) -> Array:
 
 
 ## Splits a set of voxel indices into face-connected parts (in index order).
+## Noisy cuts leave thin bits; each bit under min_size voxels joins the group it touches
+## most, so a shatter makes a few solid chunks and not a cloud of slivers.
+func _fold_slivers(g: VoxelGrid, groups: Array, min_size: int) -> Array:
+	var label := PackedInt32Array()
+	label.resize(g.data.size())
+	label.fill(-1)
+	for k: int in groups.size():
+		for i: int in (groups[k] as PackedInt32Array):
+			label[i] = k
+	var sx: int = g.size.x
+	var sxy: int = sx * g.size.y
+	var n: int = label.size()
+	for k: int in groups.size():
+		for part: PackedInt32Array in _components(g, groups[k]):
+			if part.size() >= min_size:
+				continue
+			var touch := PackedInt32Array()
+			touch.resize(groups.size())
+			for i: int in part:
+				var x: int = i % sx
+				var y: int = (i / sx) % g.size.y
+				for j: int in [i - 1 if x > 0 else -1, i + 1 if x + 1 < sx else -1,
+						i - sx if y > 0 else -1, i + sx if y + 1 < g.size.y else -1, i - sxy, i + sxy]:
+					if j >= 0 and j < n and label[j] >= 0 and label[j] != k:
+						touch[label[j]] += 1
+			var best: int = -1
+			var most: int = 0
+			for m: int in touch.size():
+				if touch[m] > most:
+					most = touch[m]
+					best = m
+			if best >= 0:
+				for i: int in part:
+					label[i] = best
+	var out: Array = []
+	for k: int in groups.size():
+		out.append(PackedInt32Array())
+	for k: int in groups.size():
+		for i: int in (groups[k] as PackedInt32Array):
+			(out[label[i]] as PackedInt32Array).push_back(i)
+	return out
+
+
 func _components(g: VoxelGrid, idx: PackedInt32Array) -> Array:
 	# 1 = in the set and not yet taken; stamps on a grid-sized array, no Dictionary.
 	var inset := PackedByteArray()

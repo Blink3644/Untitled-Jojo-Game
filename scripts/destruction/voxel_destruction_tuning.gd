@@ -160,6 +160,11 @@ extends Resource
 @export var crack_wander: float = 0.4
 ## Size (m) of the crack's wiggles across the face.
 @export var crack_scale: float = 0.4
+## A shattered bit smaller than this many voxels (about a fist) joins the chunk it
+## touches most instead of flying off on its own.
+@export var sliver_voxels: int = 16
+## New loose pieces added per frame; the rest wait a frame, so a big break doesn't hitch.
+@export var spawn_per_frame: int = 6
 ## A part that comes loose bigger than this (voxels) breaks into slab-sized pieces
 ## along its length as it goes, like a floor giving way in sections.
 @export var max_piece_voxels: int = 12000
