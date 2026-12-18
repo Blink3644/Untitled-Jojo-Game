@@ -202,8 +202,16 @@ func a_track() -> Array:
 				[END + 44, slam_down(), false, 0.52, -0.1, 0.0], [END + 66, STAND, false, 0.46, 0.0, 0.0]]
 
 
+## The grab's "caught" pose with the left arm low (its 70 deg lift reads as the arm
+## flying over the head while the impale hitstop holds it, now that the shoulder sits higher).
+func impale_caught() -> Dictionary:
+	var d: Dictionary = p("caught").duplicate()
+	d.merge({"arm_l": Vector3(20, 0, 10), "forearm_l": Vector3(40, 0, 0)}, true)
+	return d
+
+
 func b_track() -> Array:
-	return [[0, {}, false], [CATCH, p("caught"), false], [CATCH + 6, p("impaled"), true], [CATCH + 16, p("impaled_hang"), true], [END, p("impaled_hang"), true]]
+	return [[0, {}, false], [CATCH, impale_caught(), false], [CATCH + 6, p("impaled"), true], [CATCH + 16, p("impaled_hang"), true], [END, p("impaled_hang"), true]]
 
 
 ## The frames over which the body slides off the end of the fist before it comes free.
