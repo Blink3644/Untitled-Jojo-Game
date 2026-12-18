@@ -1175,11 +1175,33 @@ func _kick_u(f: float) -> float:
 	var st: float = float(maxi(_p_startup, 1))
 	var hold: float = float(maxi(_p_active + _follow_frames(), 1))
 	var rest: float = maxf(float(_p_recovery - _follow_frames()), 1.0)
+	if _move_kind == "round_kick":
+		return _round_kick_u(f, st, hold, rest)
 	if f < st:
 		return f / st
 	if f < st + hold:
 		return 1.0 + (f - st) / hold
 	return minf(2.0 + (f - st - hold) / rest, 3.0)
+
+
+## The round kick's own speed curve (see round_kick_chamber_frames in the tuning):
+## slow wind-up, a held chamber, a fast whip into contact, a snap back, a slow settle.
+func _round_kick_u(f: float, st: float, hold: float, rest: float) -> float:
+	if f < st:
+		var c0: float = minf(float(tuning.round_kick_chamber_frames), st - 2.0)
+		var c1: float = minf(c0 + float(tuning.round_kick_chamber_hold), st - 1.0)
+		if f < c0:
+			return f / c0 * tuning.round_kick_chamber_u
+		if f < c1:
+			return lerpf(tuning.round_kick_chamber_u, tuning.round_kick_chamber_end_u, (f - c0) / (c1 - c0))
+		return lerpf(tuning.round_kick_chamber_end_u, 1.0, (f - c1) / (st - c1))
+	if f < st + hold:
+		return 1.0 + (f - st) / hold
+	var r: float = f - st - hold
+	var snap: float = minf(float(tuning.round_kick_snap_frames), rest - 1.0)
+	if r < snap:
+		return 2.0 + r / snap * tuning.round_kick_snap_u
+	return minf(2.0 + tuning.round_kick_snap_u + (r - snap) / (rest - snap) * (1.0 - tuning.round_kick_snap_u), 3.0)
 
 
 ## Lays the kick's keyframe track over `pose` at the current frame. Each key is
@@ -1284,6 +1306,8 @@ func _is_kick() -> bool:
 
 
 func _follow_frames() -> int:
+	if _move_kind == "round_kick":
+		return tuning.round_kick_follow_frames
 	if _is_kick():
 		return tuning.kick_follow_frames
 	return tuning.heavy_follow_frames if _punch_heavy else tuning.follow_frames

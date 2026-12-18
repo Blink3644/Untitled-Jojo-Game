@@ -68,3 +68,4 @@
 ## Known bugs
 - Not yet tested on two real machines or with a controller.
 - Lunging into someone at 200 ms gives small (0.1-0.24 m, smoothed) corrections, because the client sees the other fighter slightly in the past and stops its step at a different spot. Same kind as walking into them.
+- 2026-12-18 round kick speed curve (Elijah OK'd): slow wind-up to the chamber (14 f), 3 f chamber hold, 5 f whip into contact (foot ~11-17 m/s, mocap peak 8.8), no extra hold after contact (round_kick_follow_frames 0), 6 f snap back then a slow settle. Frame data unchanged (22/3/30). Tunables: round_kick_* in rig_animation_tuning.gd. Lint findings unchanged from before the curve (foot sinks into the defender's chest at contact, hand into own shin at full extension, sideways lean 54° from the mocap).

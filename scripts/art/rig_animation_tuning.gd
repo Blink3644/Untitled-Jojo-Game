@@ -353,6 +353,21 @@ extends Resource
 @export var kick_recoil_end: float = 0.75
 ## Frames a kick holds at full extension after its active frames (punches: follow_frames).
 @export var kick_follow_frames: int = 4
+## The round kick's speed curve (Elijah 2026-12-18: slow wind-up, readable chamber, fast
+## whip, snap back, heavy settle). Startup frames 0..chamber_frames carry the track from
+## u 0 to round_kick_chamber_u (wind-up), the knee then holds for chamber_hold frames
+## (to round_kick_chamber_end_u) and the rest of the startup whips to contact (u 1).
+## After the active frames the first round_kick_snap_frames of recovery cover
+## round_kick_snap_u of the track (the leg snapping off), the rest settles slowly.
+@export var round_kick_chamber_frames: int = 14
+@export var round_kick_chamber_hold: int = 3
+@export var round_kick_chamber_u: float = 0.55
+@export var round_kick_chamber_end_u: float = 0.6
+@export var round_kick_snap_frames: int = 6
+@export var round_kick_snap_u: float = 0.35
+## Frames the round kick holds at full extension after its active frames (kick_follow_frames
+## is the other kicks' value).
+@export var round_kick_follow_frames: int = 0
 ## Share of a kick's wind-up spent rising into the chamber (the rest is a slow creep).
 ## High, so the knee keeps travelling up instead of parking in the chamber.
 @export var kick_wind_share: float = 0.85
