@@ -76,7 +76,7 @@ func length() -> int:
 
 
 func start_gap() -> float:
-	return 1.35
+	return 0.86
 
 
 func begin() -> void:
@@ -163,6 +163,16 @@ func rip_pull() -> Dictionary:
 	return d
 
 
+# The thrust as the fist goes in, aimed at the hole (abs height, 1.11 m on Dio) so the
+# body needs no snap onto the fist. Lower than the game's donut_thrust (arm 80), which
+# with the shoulder fix arrives 17 cm above the hole. With the 12 cm sink in the track and
+# start_gap 0.86 the body moves 2.5 cm onto the fist (was 53 cm).
+func catch_thrust() -> Dictionary:
+	var d: Dictionary = p("donut_thrust").duplicate()
+	d.merge({"arm_r": Vector3(64, 0, -10), "leg_l": Vector3(40, 0, 0), "shin_l": Vector3(-50, 0, 0), "leg_r": Vector3(-14, 0, 0), "shin_r": Vector3(-44, 0, 0)}, true)
+	return d
+
+
 # Back to standing at the end (every part named, so nothing from the ending lingers).
 const STAND: Dictionary = {
 	"hips": Vector3(0, 0, 0), "torso": Vector3(0, 0, 0), "head": Vector3(0, 0, 0),
@@ -188,8 +198,8 @@ const LIMP: Dictionary = {
 
 ## [frame, pose, open, forward, up, yaw_deg] for the attacker.
 func a_track() -> Array:
-	var head: Array = [[0, {}, false, 0.0, 0.0, 0.0], [5, p("donut_thrust"), false, 0.3, 0.0, 0.0], [CATCH, p("donut_through"), false, 0.34, 0.0, 0.0],
-		[CATCH + 14, p("donut_lift"), false, 0.34, 0.0, 0.0], [END, p("donut_lift"), false, 0.34, 0.0, 0.0]]
+	var head: Array = [[0, {}, false, 0.0, 0.0, 0.0], [CATCH, catch_thrust(), false, 0.34, -0.12, 0.0], [CATCH + 6, p("donut_through"), false, 0.34, 0.0, 0.0],
+		[CATCH + 22, p("donut_lift"), false, 0.34, 0.0, 0.0], [END, p("donut_lift"), false, 0.34, 0.0, 0.0]]
 	match ending:
 		"kick":
 			# Weight settles onto the front foot, the hip drives forward into the kick, then
