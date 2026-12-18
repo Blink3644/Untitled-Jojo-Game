@@ -373,9 +373,14 @@ func _carve_work(job: Dictionary) -> void:
 		var t3: int = Time.get_ticks_usec()
 		if loose.is_empty():
 			break
+		var hinged_cells: Dictionary = {}
+		for isl: Dictionary in loose:
+			if isl.has("cells") and not (isl.get("hinge", {}) as Dictionary).is_empty():
+				for ci: int in isl.cells:
+					hinged_cells[ci] = true
 		for isl: Dictionary in loose:
 			if isl.has("cells"):
-				_roughen_breaks(isl, int(cmd[4]), job)
+				_roughen_breaks(isl, int(cmd[4]), job, hinged_cells)
 				for box: Array in isl.boxes:
 					_add_chunks(chunk_set, box[0] - Vector3i.ONE - Vector3i.ONE * strain.cs, box[1] + Vector3i.ONE * strain.cs)
 			else:
@@ -387,6 +392,8 @@ func _carve_work(job: Dictionary) -> void:
 				stats.pieces += 1
 			if isl.has("cells"):
 				strain.refresh_list(isl.cells)
+				if not (isl.get("touched", []) as Array).is_empty():
+					strain.refresh_list(PackedInt32Array(isl.touched))
 			else:
 				strain.refresh(isl.lo, isl.hi)
 		stats.take_ms = stats.get("take_ms", 0.0) + (Time.get_ticks_usec() - t3) / 1000.0
@@ -411,7 +418,8 @@ func _carve_work(job: Dictionary) -> void:
 
 ## Ragged break lines: every face where a loose part still touches material (where it
 ## snapped off, or where it was split into sections) loses voxels on both sides.
-func _roughen_breaks(isl: Dictionary, seed: int, job: Dictionary) -> void:
+## hinged: cells of pieces that will hang from a hinge (the crack doesn't bite into them).
+func _roughen_breaks(isl: Dictionary, seed: int, job: Dictionary, hinged: Dictionary = {}) -> void:
 	var depth: float = tuning.seam_depth / grid.voxel_size
 	if depth <= 0.0:
 		return
@@ -421,6 +429,11 @@ func _roughen_breaks(isl: Dictionary, seed: int, job: Dictionary) -> void:
 	var cs: int = strain.cs
 	var removed: PackedInt32Array = job.seam_removed
 	var old: PackedByteArray = job.seam_old
+	var take := PackedInt32Array()
+	var leave := PackedInt32Array()
+	var touched: Dictionary = {}
+	var crack: int = roundi(tuning.crack_wander / grid.voxel_size)
+	var crack_scale: int = maxi(2, roundi(tuning.crack_scale / grid.voxel_size))
 	for ci: int in isl.cells:
 		for k: int in 6:
 			var n: int = strain._nbr[ci * 6 + k]
@@ -430,9 +443,19 @@ func _roughen_breaks(isl: Dictionary, seed: int, job: Dictionary) -> void:
 			var c0: Vector3i = strain.cell_coords(ci) * cs
 			var c1: Vector3i = (c0 + Vector3i.ONE * cs).min(grid.size)
 			var plane: int = c1[axis] if (k & 1) == 0 else c0[axis]
+			if crack > 0 and not hinged.has(n):
+				# The same noise from both sides of a face (seeded by the plane, not the
+				# cell), so neighbouring pieces fit together like a real crack.
+				var fseed: int = seed + axis * 1000003 + plane * 7919
+				grid.interlock(axis, plane, c0, c1, crack, crack_scale, fseed, 1 if (k & 1) == 0 else 0, take, leave)
+				touched[n] = true
 			grid.roughen(axis, plane, c0, c1, depth, seed + ci * 6 + k, removed, old)
 	job.seam_removed = removed
 	job.seam_old = old
+	isl.take = take
+	isl.leave = leave
+	isl.touched = touched.keys()
+	isl.pad = crack
 
 
 ## True when every strain cell in chunk c is empty (needs chunks made of whole cells).
@@ -466,7 +489,37 @@ func _take_island(isl: Dictionary, push: Vector3, count: int, job_budget: int) -
 	if isl.has("cells"):
 		for ci: int in isl.cells:
 			n += strain.solid[ci]
-		sub = grid.take_boxes(isl.boxes, isl.lo, isl.hi)
+		var pad := Vector3i.ONE * int(isl.get("pad", 0))
+		var lo: Vector3i = (isl.lo - pad).max(Vector3i.ZERO)
+		var hi: Vector3i = (isl.hi + pad).min(grid.size - Vector3i.ONE)
+		sub = grid.take_boxes(isl.boxes, lo, hi)
+		# The crack wanders off the cell faces: some voxels beside the piece go with it,
+		# some of its own stay behind.
+		var gx: int = grid.size.x
+		var gxy: int = gx * grid.size.y
+		var sx: int = sub.size.x
+		var sxy: int = sx * sub.size.y
+		# A piece that hangs from a hinge keeps clean edges: one that bit into its support
+		# would jam against it.
+		var hinged: bool = not (isl.get("hinge", {}) as Dictionary).is_empty()
+		var leave: PackedInt32Array = PackedInt32Array() if hinged else isl.get("leave", PackedInt32Array())
+		var take: PackedInt32Array = PackedInt32Array() if hinged else isl.get("take", PackedInt32Array())
+		for i: int in leave:
+			var c := Vector3i(i % gx, (i / gx) % grid.size.y, i / gxy) - lo
+			var j: int = c.x + c.y * sx + c.z * sxy
+			if sub.data[j] != 0:
+				grid.data[i] = sub.data[j]
+				sub.data[j] = 0
+				n -= 1
+		for i: int in take:
+			if grid.data[i] == 0:
+				continue
+			var c := Vector3i(i % gx, (i / gx) % grid.size.y, i / gxy) - lo
+			if c.x < 0 or c.y < 0 or c.z < 0 or c.x >= sub.size.x or c.y >= sub.size.y or c.z >= sub.size.z:
+				continue
+			sub.data[c.x + c.y * sx + c.z * sxy] = grid.data[i]
+			grid.data[i] = 0
+			n += 1
 	else:
 		var idx: PackedInt32Array = isl.idx
 		n = idx.size()
@@ -499,12 +552,20 @@ func _crumble_work(job: Dictionary) -> void:
 	var groups: Array = []
 	for k: int in n_parts:
 		groups.append(PackedInt32Array())
+	# Noisy cells, not flat cuts: each voxel's distance to every seed gets its own smooth
+	# noise, so the bits come out with rough, wandering edges.
+	var wander: float = tuning.crack_wander / g.voxel_size * 0.6
+	var nscale: int = maxi(2, roundi(tuning.crack_scale / g.voxel_size))
+	var cseed: int = int(cmd[2])
 	for i: int in solid:
-		var v := Vector3(g.coords(i))
+		var cv: Vector3i = g.coords(i)
+		var v := Vector3(cv)
 		var best: int = 0
 		var bd: float = INF
 		for k: int in n_parts:
-			var d: float = v.distance_squared_to(seeds[k])
+			var d: float = v.distance_to(seeds[k])
+			if wander > 0.0:
+				d += wander * VoxelGrid.noise_at(cv.x, cv.y, cv.z, cseed + k * 104729, nscale)
 			if d < bd:
 				bd = d
 				best = k

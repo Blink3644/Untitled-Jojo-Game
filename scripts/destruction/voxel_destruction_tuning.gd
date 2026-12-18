@@ -155,6 +155,11 @@ extends Resource
 ## Where a part breaks off (or breaks into sections), both sides lose up to this much
 ## material (metres) along the break, by noise: ragged edges and a burst of chips.
 @export var seam_depth: float = 0.12
+## Where a part breaks off, the crack wanders up to this far (m) either side of the cell
+## grid's face, so pieces come out as irregular chunks, not blocks. 0 = straight faces.
+@export var crack_wander: float = 0.4
+## Size (m) of the crack's wiggles across the face.
+@export var crack_scale: float = 0.4
 ## A part that comes loose bigger than this (voxels) breaks into slab-sized pieces
 ## along its length as it goes, like a floor giving way in sections.
 @export var max_piece_voxels: int = 12000
