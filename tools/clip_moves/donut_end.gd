@@ -76,7 +76,7 @@ func length() -> int:
 
 
 func start_gap() -> float:
-	return float(clip.opts.get("gap", "1.1"))
+	return float(clip.opts.get("gap", "1.03" if str(clip.opts.get("drop", "dip")) == "dip" else "1.1"))
 
 
 func begin() -> void:
@@ -170,8 +170,10 @@ func rip_pull() -> Dictionary:
 ## How the body drops to the hole's height at the catch (drop= legs|mixed|waist): sink (m),
 ## torso lean, head (kept up on the target), front and back leg bends. The arm stays near
 ## level (80, the game's thrust) in all three. At start_gap 1.1 each lands within 5 cm of
-## the hole. Elijah's pick pending; legs read best to me (upright, grounded).
+## the hole. Elijah (2026-12-18) on legs: too much lean, not enough knee dip -> dip (default,
+## lean 10, sink 24 cm, start_gap 1.03, 2 cm snap).
 const DROPS: Dictionary = {
+	"dip": [-0.24, -10.0, -6.0, Vector2(78, -110), Vector2(-14, -84)],
 	"legs": [-0.14, -20.0, -14.0, Vector2(50, -66), Vector2(-20, -50)],
 	"mixed": [-0.05, -26.0, -20.0, Vector2(44, -48), Vector2(-30, -16)],
 	"waist": [0.0, -29.0, -22.0, Vector2(40, -36), Vector2(-38, 0)],
@@ -179,7 +181,7 @@ const DROPS: Dictionary = {
 
 
 func drop() -> Array:
-	return DROPS.get(str(clip.opts.get("drop", "legs")), DROPS["legs"])
+	return DROPS.get(str(clip.opts.get("drop", "dip")), DROPS["dip"])
 
 
 func catch_thrust() -> Dictionary:
