@@ -19,7 +19,7 @@ const CAMS: Dictionary = {
 	"bay": {"pos": Vector3(4.6, 2.6, 8.4), "look": Vector3(9.6, 2.6, 2.4), "fov": 62.0},
 	"wide": {"pos": Vector3(2.0, 3.4, 10.0), "look": Vector3(9.4, 2.5, 1.8), "fov": 66.0},
 	"close": {"pos": Vector3(7.0, 1.6, 4.6), "look": Vector3(9.4, 1.4, 2.5), "fov": 58.0},
-	"wall": {"pos": Vector3(6.0, 1.7, 4.5), "look": Vector3(12.3, 1.4, 0.0), "fov": 64.0},
+	"wall": {"pos": Vector3(4.0, 1.6, 0.4), "look": Vector3(12.3, 1.4, 0.0), "fov": 55.0},
 	"gallery": {"pos": Vector3(0.5, 3.2, 0.0), "look": Vector3(10.0, 3.6, 0.0), "fov": 82.0},
 }
 const SNAP_HZ: float = 20.0

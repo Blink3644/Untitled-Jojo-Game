@@ -50,6 +50,7 @@ var boost_t := PackedFloat32Array()
 var icost := PackedInt32Array()
 var load := PackedFloat32Array()
 var run := PackedInt32Array()
+var wall_hung := PackedByteArray()  # per cell: its sideways run starts at a wall (not a beam or column)
 var ratio := PackedFloat32Array()
 ## Cells cut off from the world since the last take_disconnected().
 var disconnected := PackedInt32Array()
@@ -138,6 +139,7 @@ func _init(p_grid: VoxelGrid, p_tuning: VoxelDestructionTuning) -> void:
 	icost.fill(INF_COST)
 	load.resize(ccount)
 	run.resize(ccount)
+	wall_hung.resize(ccount)
 	ratio.resize(ccount * 3)
 	_dirty_mark.resize(ccount)
 	_stamp.resize(ccount)
@@ -452,6 +454,25 @@ func calibrate(margin: float, spread: int = 2) -> float:
 	return worst
 
 
+## Is this cell part of a wall (not a beam or a column)? Deep non-timber section, and
+## the cell under it runs on both sides along x or z (a column is too narrow).
+func _is_wall(m: int) -> bool:
+	if is_timber(m) or section[m] < tuning.arch_depth:
+		return false
+	var b: int = m - _sx if m >= _sx and solid[m - _sx] > 0 else m
+	for step: int in [1, _sxy]:
+		var l: int = b - step
+		var r: int = b + step
+		if l >= 0 and r < ccount and solid[l] > 0 and solid[r] > 0 and not is_timber(l) and not is_timber(r):
+			return true
+	return false
+
+
+## Is this cell timber (most of its voxels bend, see bend_reserve)?
+func is_timber(ci: int) -> bool:
+	return solid[ci] > 0 and bendm_sum[ci] > solid[ci] * 1.5
+
+
 ## Separable max filter of a per-bond array, per bond axis: along x, then y, then z.
 func _max_filter(need: PackedFloat32Array, spread: int) -> PackedFloat32Array:
 	var strides: Array[int] = [1, cdim.x, cdim.x * cdim.y]
@@ -583,9 +604,9 @@ func wear_bent(bonds: PackedInt32Array, rate: float, floor: float) -> int:
 	return through
 
 
-## How much faster a link cracks for hanging out past hang_reach from what holds it
-## up: (distance / hang_reach)^2, at least 1. A long overhang lets go quickly, a short
-## one hangs on.
+## How much faster a link cracks for hanging out past hang_reach from a wall that holds
+## it up: (distance / hang_reach)^2, at least 1. Joists in wall pockets carry weight
+## but not a long overhang; a beam over columns can, so those don't count.
 func reach_factor(bond: int) -> float:
 	if tuning.hang_reach <= 0.0:
 		return 1.0
@@ -593,6 +614,8 @@ func reach_factor(bond: int) -> float:
 	var axis: int = bond % 3
 	var o: int = a + (1 if axis == 0 else (_sx if axis == 1 else _sxy))
 	if o >= ccount:
+		return 1.0
+	if wall_hung[a] == 0 and wall_hung[o] == 0:
 		return 1.0
 	var d: float = mini(run[a], run[o]) * cs * grid.voxel_size / tuning.hang_reach
 	return maxf(1.0, d * d)
@@ -762,6 +785,7 @@ func full_trace() -> void:
 	ratio.fill(0.0)
 	icost.fill(INF_COST)
 	run.fill(0)
+	wall_hung.fill(0)
 	var heap := PackedInt64Array()
 	for ci: int in ccount:
 		if solid[ci] > 0 and anchored[ci]:
@@ -1058,11 +1082,15 @@ func update() -> void:
 
 ## Lever arm of a cell, independent of visit order: the shortest sideways run over all
 ## of its cheapest supports (0 if one of them is straight below... or above).
+## Also sets wall_hung[x]: the run started where load went sideways into a wall (deep
+## non-timber section) or into the fixed world, so the part hangs off a wall.
 func _canonical_run(x: int) -> int:
 	var cx: int = icost[x]
 	if cx == 0 or cx >= INF_COST:
+		wall_hung[x] = 1 if cx == 0 else 0
 		return 0
 	var best: int = 0x7FFFFFFF
+	var hung: int = 0
 	for k: int in 6:
 		var m: int = _nbr[x * 6 + k]
 		if m < 0:
@@ -1070,7 +1098,15 @@ func _canonical_run(x: int) -> int:
 		var bond: int = _bnd[x * 6 + k]
 		if (_open[bond] != 0) and icost[m] + _ecb(bond, k) == cx:
 			var r: int = run[m] + 1 if (k >> 1) != 1 else 0
-			best = mini(best, r)
+			var h: int = 0
+			if (k >> 1) != 1:
+				h = wall_hung[m]
+				if run[m] == 0 and _is_wall(m):
+					h = 1
+			if r < best or (r == best and h > hung):
+				best = r
+				hung = h
+	wall_hung[x] = hung
 	return best if best != 0x7FFFFFFF else 0
 
 

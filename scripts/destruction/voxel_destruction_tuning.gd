@@ -43,7 +43,7 @@ extends Resource
 ## A bent link hanging out further than this (m, sideways from the support carrying it)
 ## cracks faster under its load, by (distance / hang_reach)^2: a floor cut free of its
 ## columns hangs off a wall only briefly, a short overhang hangs on. 0 = off.
-@export var hang_reach: float = 0.0
+@export var hang_reach: float = 1.5
 ## Sideways links in a deep solid section (a wall over a doorway, a thick beam) hold
 ## this power of the section's depth in cells more (a beam's strength grows with its
 ## depth squared), counting at most section_cap cells of mostly full (section_fill)
