@@ -216,10 +216,11 @@ func _test_crash_reporter() -> void:
 	_check(Reporter.newest_rotated_log("user://no_such_dir") == "", "no log dir gives no log")
 	var tail: String = Reporter.read_log_tail(dir.path_join("godot2026-12-14T12.04.10.log"), 6)
 	_check(tail == "4.10.log".right(6), "reads only the end of a long log")
-	var body: String = Reporter.build_multipart("B", "{}", "crash.log", "hello").get_string_from_utf8()
-	_check(body.begins_with("--B\r\n") and body.contains("filename=\"crash.log\"") and body.contains("hello") and body.ends_with("--B--\r\n"), "multipart body has both parts")
-	var bare: String = Reporter.build_multipart("B", "{}", "", "").get_string_from_utf8()
-	_check(not bare.contains("filename") and bare.ends_with("--B--\r\n"), "multipart without a log has only the message")
+	var saved: String = Reporter.save_local_copy("hello note", "log line", false)
+	_check(not saved.is_empty() and FileAccess.get_file_as_string(saved).contains("hello note") and saved.ends_with("_feedback.txt"), "feedback is saved locally before sending")
+	if not saved.is_empty():
+		DirAccess.remove_absolute(saved)
+	_check(not Reporter.relay_url().begins_with("http://"), "relay url is https or empty")
 	var helper: PackedStringArray = Reporter._helper_args(PackedStringArray(["--headless"]), "--crash-watch=42")
 	_check(helper[0] == "--headless" and helper[1] == "--log-file" and helper[2].ends_with("crash_helper.log") \
 		and helper[helper.size() - 2] == "--" and helper[helper.size() - 1] == "--crash-watch=42", "crash helpers log to their own file")

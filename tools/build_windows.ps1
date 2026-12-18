@@ -202,7 +202,7 @@ Copy-Item -LiteralPath (Join-Path $Root "tools\safe_mode.bat") -Destination (Joi
 $crashCfg = Join-Path $Root "crash_report.cfg"
 if (Test-Path -LiteralPath $crashCfg) {
 	Copy-Item -LiteralPath $crashCfg -Destination (Join-Path $out "crash_report.cfg")
-	Write-Host "== Crash reports go to the webhook in crash_report.cfg"
+	Write-Host "== Crash reports use the relay in crash_report.cfg"
 }
 # Release builds carry their tag, which turns on auto-update; local builds carry the commit.
 $versionText = $commit
