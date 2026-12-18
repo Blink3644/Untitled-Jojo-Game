@@ -9,6 +9,9 @@
 #   to=        output folder (default /mnt/project-files/art/previews/clips, else build/clips)
 #   renderer=  compat (default, fast) | forward (Forward+ on lavapipe: glow/HDR FX, slower)
 #   keep=1     keep the PNG frames (printed path)
+#   lint=1     check every frame for broken poses (tools/anim_lint.gd) and also write
+#              <name>_lint.png (phone-sized report) and <name>_lint.json. Flagged voxels
+#              show as red cubes in the clip (lint_mark=0 turns them off).
 # Runs in the cloud container or Git Bash on Windows (no xvfb needed there; a GPU renders
 # faster). Needs: Godot 4.8 (GODOT=path, `godot` on PATH, or downloaded to ~/.cache), xvfb-run,
 # ffmpeg, python3 + Pillow, and the character models in user://characters (copied from
@@ -16,7 +19,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-name="" to="" renderer="compat" keep=0 move="heavy" a="josuke" b="dio"
+name="" to="" renderer="compat" keep=0 move="heavy" a="josuke" b="dio" lint=0 mark=""
 pass=()
 for arg in "$@"; do
 	case "$arg" in
@@ -25,7 +28,8 @@ for arg in "$@"; do
 		renderer=*) renderer="${arg#renderer=}" ;;
 		keep=*) keep="${arg#keep=}" ;;
 		*=*)
-			case "$arg" in move=*) move="${arg#move=}" ;; a=*) a="${arg#a=}" ;; b=*) b="${arg#b=}" ;; esac
+			case "$arg" in move=*) move="${arg#move=}" ;; a=*) a="${arg#a=}" ;; b=*) b="${arg#b=}" ;;
+				lint=*) lint="${arg#lint=}" ;; lint_mark=*) mark="${arg#lint_mark=}" ;; esac
 			pass+=("$arg") ;;
 		*) echo "clip.sh: arguments are key=value, got '$arg'" >&2; exit 2 ;;
 	esac
@@ -66,6 +70,7 @@ if [ ! -f "$cache" ] || [ -n "$(find . -name '*.gd' -newer "$cache" -not -path '
 	touch "$cache"
 fi
 
+[ "$lint" = "1" ] && [ -z "$mark" ] && pass+=("lint_mark=1")
 frames="$(mktemp -d)"
 # Movie Maker records at the project window size (1280x720) whatever --resolution says.
 args=(--fixed-fps 60 --write-movie "$frames/f.png")
@@ -87,4 +92,8 @@ grep -E "^(SCRIPT )?ERROR" "$frames/godot.log" | sort -u | head -5 >&2 || true
 # Where each hit really landed against its hit_zones tag (the contact-point check, CLAUDE.md).
 grep "^\[contact\]" "$frames/godot.log" >&2 || true
 python3 tools/clip.py "$frames" "$to" "$name"
+if [ "$lint" = "1" ]; then
+	grep "^\[lint\]" "$frames/godot.log" >&2 || true
+	python3 tools/anim_report.py "$frames" "$to" "$name"
+fi
 if [ "$keep" = "1" ]; then echo "frames: $frames"; else rm -rf "$frames"; fi
