@@ -789,6 +789,8 @@ func _commit() -> void:
 		for k: int in clouds:
 			var at: Vector3 = grid.voxel_center(grid.coords(seams[int((k + 0.5) * seams.size() / clouds)]))
 			_spawn_dust(at, 0.6, seams.size() / clouds)
+	var t_fx: int = Time.get_ticks_usec()
+	stats.commit_fx_ms = (t_fx - t0) / 1000.0 - float(stats.commit_chunks_ms)
 	var nps: Array = job.new_pieces
 	var moved := Transform3D()
 	if job.has("remove_piece"):
@@ -809,14 +811,20 @@ func _commit() -> void:
 		if (np.hinge as Dictionary).has("sag_reach"):
 			xf = _tilt_to_dip(xf, np.hinge, g)
 		_spawn_queue.append([np, out[chunks.size() + k], xf])
+	var t_pc: int = Time.get_ticks_usec()
+	stats.commit_piece_chips_ms = (t_pc - t_fx) / 1000.0
 	# Hinged halves first: they replace stone that was just removed, so they can't wait.
 	_spawn_pending(maxi(tuning.spawn_per_frame, _count_hinged(_spawn_queue)))
+	var t_sp: int = Time.get_ticks_usec()
+	stats.commit_spawn_ms = (t_sp - t_pc) / 1000.0
+	stats.commit_spawned = mini(maxi(tuning.spawn_per_frame, 0), nps.size())
 	if job.has("sag"):
 		_sag_show(job.sag, quiet)
 	if job.has("dust") and not quiet:
 		var gsz: Vector3 = Vector3((job.piece_grid as VoxelGrid).size) * grid.voxel_size
 		_spawn_dust(job.dust, gsz.length() * 0.35, int(job.get("dust_voxels", 400)))
 	var now: int = Time.get_ticks_usec()
+	stats.commit_sag_dust_ms = (now - t_sp) / 1000.0
 	stats.mesh_ms = (t0 - int(job.get("t_mesh", t0))) / 1000.0
 	stats.commit_ms = (now - t0) / 1000.0
 	stats.chunks = chunks.size()
