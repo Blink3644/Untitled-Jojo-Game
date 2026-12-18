@@ -1,0 +1,299 @@
+{
+ "licenses": {
+  "cmu": {
+   "name": "CMU Graphics Lab Motion Capture Database: free for research and commercial use",
+   "credit": "The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.",
+   "url": "http://mocap.cs.cmu.edu/faqs.php"
+  }
+ },
+ "sources": {
+  "cmu": {
+   "repo": "https://github.com/sfd158/cmu-mocap",
+   "path": "data/{dir}/{take}.bvh",
+   "note": "BVH conversion of the CMU database mirrored on GitHub (mocap.cs.cmu.edu is not reachable from the cloud). 120 fps, Y up."
+  }
+ },
+ "clips": [
+  {
+   "name": "jab_144_13",
+   "category": "punches",
+   "take": "144_13",
+   "description": "Left jab from a boxing guard, the first of a sequence. Mirrored to the right hand.",
+   "frames": [
+    820,
+    854,
+    858,
+    887
+   ],
+   "side": "l",
+   "facing": "target:hand_r",
+   "move": "jab_1",
+   "license": "cmu"
+  },
+  {
+   "name": "straight_144_20",
+   "category": "punches",
+   "take": "144_20",
+   "description": "Right straight (cross) from a boxing guard.",
+   "frames": [
+    1078,
+    1105,
+    1109,
+    1146
+   ],
+   "side": "r",
+   "facing": "target:hand_r",
+   "move": "jab_1",
+   "license": "cmu"
+  },
+  {
+   "name": "big_punch_02_05",
+   "category": "punches",
+   "take": "02_05",
+   "description": "Big wound-up right punch with a step in. Slow and heavy: a heavy-attack reference.",
+   "frames": [
+    1328,
+    1389,
+    1400,
+    1472
+   ],
+   "side": "r",
+   "facing": "target:hand_r",
+   "move": "heavy",
+   "license": "cmu"
+  },
+  {
+   "name": "hook_143_23",
+   "category": "punches",
+   "take": "143_23",
+   "description": "Left punch with a long wind-up (hook-like arc). Mirrored to the right hand.",
+   "frames": [
+    168,
+    226,
+    229,
+    259
+   ],
+   "side": "l",
+   "facing": "target:hand_r",
+   "move": "heavy",
+   "license": "cmu"
+  },
+  {
+   "name": "front_kick_135_04",
+   "category": "kicks",
+   "take": "135_04",
+   "license": "cmu",
+   "description": "Front kick (mae-geri), right leg, head high. The source of the current front kick.",
+   "frames": [
+    750,
+    810,
+    816,
+    875
+   ],
+   "side": "r",
+   "support": "l",
+   "facing": "target:foot_r",
+   "move": "front_kick"
+  },
+  {
+   "name": "round_kick_135_07",
+   "category": "kicks",
+   "take": "135_07",
+   "description": "Round kick (mawashi-geri), right leg, steps through and lands forward.",
+   "frames": [
+    66,
+    116,
+    122,
+    180
+   ],
+   "side": "r",
+   "support": "l",
+   "facing": "target:foot_r",
+   "move": "low_kick",
+   "license": "cmu"
+  },
+  {
+   "name": "side_kick_135_11",
+   "category": "kicks",
+   "take": "135_11",
+   "description": "Side kick (yoko-geri), right leg, head high.",
+   "frames": [
+    312,
+    343,
+    349,
+    390
+   ],
+   "side": "r",
+   "support": "l",
+   "facing": "target:foot_r",
+   "license": "cmu"
+  },
+  {
+   "name": "knee_86_06",
+   "category": "kicks",
+   "take": "86_06",
+   "description": "Right knee strike.",
+   "frames": [
+    7066,
+    7126,
+    7145,
+    7185
+   ],
+   "side": "r",
+   "support": "l",
+   "facing": "pelvis",
+   "license": "cmu"
+  },
+  {
+   "name": "throw_113_24",
+   "category": "throws",
+   "take": "113_24",
+   "description": "Overhand throw with the right arm (object throw; a reference for a throw follow-through).",
+   "frames": [
+    338,
+    366,
+    372,
+    438
+   ],
+   "side": "r",
+   "facing": "target:hand_r",
+   "license": "cmu"
+  },
+  {
+   "name": "shove_81_05",
+   "category": "throws",
+   "take": "81_05",
+   "description": "Two-handed push of a heavy object: lean in, drive with the legs. A shove reference.",
+   "frames": [
+    120,
+    181,
+    190,
+    239
+   ],
+   "side": "r",
+   "facing": "pelvis",
+   "license": "cmu"
+  },
+  {
+   "name": "slap_throw_141_28",
+   "category": "throws",
+   "take": "141_28",
+   "description": "Slap hands then throw back (a quick one-arm push-off at a partner).",
+   "frames": [
+    111,
+    150,
+    158,
+    187
+   ],
+   "side": "r",
+   "facing": "target:hand_r",
+   "license": "cmu"
+  },
+  {
+   "name": "duck_77_09",
+   "category": "reactions",
+   "take": "77_09",
+   "description": "Duck under a flying object: drop the hips and cover, then rise. The closest CMU has to a flinch; use for a heavy hit or a dodge.",
+   "frames": [
+    222,
+    260,
+    340,
+    420
+   ],
+   "side": "r",
+   "facing": "pelvis",
+   "license": "cmu",
+   "max_keys": 40
+  },
+  {
+   "name": "fall_back_90_18",
+   "category": "knockdowns",
+   "take": "90_18",
+   "description": "Feet pulled out (rug pull): falls flat on the back. Contact = hips hit the floor.",
+   "frames": [
+    76,
+    128,
+    140,
+    200
+   ],
+   "side": "r",
+   "facing": "pelvis",
+   "ends": "start",
+   "travel": 1.0,
+   "license": "cmu",
+   "max_keys": 40
+  },
+  {
+   "name": "fall_forward_90_16",
+   "category": "knockdowns",
+   "take": "90_16",
+   "description": "Falls forward onto the hands and face. Contact = hands hit the floor.",
+   "frames": [
+    376,
+    430,
+    450,
+    520
+   ],
+   "side": "r",
+   "facing": "pelvis",
+   "ends": "start",
+   "travel": 1.0,
+   "license": "cmu",
+   "max_keys": 40
+  },
+  {
+   "name": "getup_back_140_08",
+   "category": "getups",
+   "take": "140_08",
+   "description": "Gets up from lying on the back: sits up, rolls to a knee, stands. Contact = weight onto the feet.",
+   "frames": [
+    200,
+    480,
+    540,
+    650
+   ],
+   "side": "r",
+   "facing": "pelvis",
+   "ends": "end",
+   "travel": 1.0,
+   "license": "cmu",
+   "max_keys": 40
+  },
+  {
+   "name": "getup_front_140_01",
+   "category": "getups",
+   "take": "140_01",
+   "description": "Gets up from lying face down: push up, knee under, stand. Contact = hands leave the floor.",
+   "frames": [
+    210,
+    330,
+    360,
+    560
+   ],
+   "side": "r",
+   "facing": "pelvis",
+   "ends": "end",
+   "travel": 1.0,
+   "license": "cmu",
+   "max_keys": 40
+  },
+  {
+   "name": "getup_quick_139_16",
+   "category": "getups",
+   "take": "139_16",
+   "description": "Quicker get-up from the ground.",
+   "frames": [
+    190,
+    270,
+    300,
+    440
+   ],
+   "side": "r",
+   "facing": "pelvis",
+   "ends": "end",
+   "travel": 1.0,
+   "license": "cmu",
+   "max_keys": 40
+  }
+ ]
+}
