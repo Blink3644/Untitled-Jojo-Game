@@ -76,7 +76,7 @@ func length() -> int:
 
 
 func start_gap() -> float:
-	return 0.86
+	return float(clip.opts.get("gap", "1.1"))
 
 
 func begin() -> void:
@@ -167,9 +167,28 @@ func rip_pull() -> Dictionary:
 # body needs no snap onto the fist. Lower than the game's donut_thrust (arm 80), which
 # with the shoulder fix arrives 17 cm above the hole. With the 12 cm sink in the track and
 # start_gap 0.86 the body moves 2.5 cm onto the fist (was 53 cm).
+## How the body drops to the hole's height at the catch (drop= legs|mixed|waist): sink (m),
+## torso lean, head (kept up on the target), front and back leg bends. The arm stays near
+## level (80, the game's thrust) in all three. At start_gap 1.1 each lands within 5 cm of
+## the hole. Elijah's pick pending; legs read best to me (upright, grounded).
+const DROPS: Dictionary = {
+	"legs": [-0.14, -20.0, -14.0, Vector2(50, -66), Vector2(-20, -50)],
+	"mixed": [-0.05, -26.0, -20.0, Vector2(44, -48), Vector2(-30, -16)],
+	"waist": [0.0, -29.0, -22.0, Vector2(40, -36), Vector2(-38, 0)],
+}
+
+
+func drop() -> Array:
+	return DROPS.get(str(clip.opts.get("drop", "legs")), DROPS["legs"])
+
+
 func catch_thrust() -> Dictionary:
+	var dr: Array = drop()
+	var front: Vector2 = dr[3]
+	var back: Vector2 = dr[4]
 	var d: Dictionary = p("donut_thrust").duplicate()
-	d.merge({"arm_r": Vector3(64, 0, -10), "leg_l": Vector3(40, 0, 0), "shin_l": Vector3(-50, 0, 0), "leg_r": Vector3(-14, 0, 0), "shin_r": Vector3(-44, 0, 0)}, true)
+	d.merge({"arm_r": Vector3(80, 0, -10), "torso": Vector3(dr[1], 8, 4), "head": Vector3(dr[2], -24, -8),
+		"leg_l": Vector3(front.x, -20, 0), "shin_l": Vector3(front.y, 0, 0), "leg_r": Vector3(back.x, -20, 0), "shin_r": Vector3(back.y, 0, 0)}, true)
 	return d
 
 
@@ -205,7 +224,7 @@ const LIMP: Dictionary = {
 ## [frame, pose, open, forward, up, yaw_deg] for the attacker.
 func a_track() -> Array:
 	# Cocks the arm back for 4 frames, then the fist speeds up all the way into the hole.
-	var head: Array = [[0, {}, false, 0.0, 0.0, 0.0], [4, donut_windup(), false, -0.04, -0.04, 0.0], [CATCH, catch_thrust(), false, 0.34, -0.12, 0.0, "in"], [CATCH + 6, p("donut_through"), false, 0.34, 0.0, 0.0],
+	var head: Array = [[0, {}, false, 0.0, 0.0, 0.0], [4, donut_windup(), false, -0.04, -0.04, 0.0], [CATCH, catch_thrust(), false, 0.34, float(drop()[0]), 0.0, "in"], [CATCH + 6, p("donut_through"), false, 0.34, 0.0, 0.0],
 		[CATCH + 22, p("donut_lift"), false, 0.34, 0.0, 0.0], [END, p("donut_lift"), false, 0.34, 0.0, 0.0]]
 	match ending:
 		"kick":
