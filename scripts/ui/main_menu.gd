@@ -1,12 +1,17 @@
 extends Control
 ## Host or join from a name and an IP.
-## Command line (after "--"): --host, --join=IP, --name=NAME, --sim-latency=MS, --bot
+## Play opens Host / Join / Test range / Vs CPU.
+## Command line (after "--"): --host, --join=IP, --name=NAME, --sim-latency=MS, --bot, --range, --cpu=N
 
 @onready var _name_edit: LineEdit = %NameEdit
 @onready var _address_edit: LineEdit = %AddressEdit
 @onready var _host_button: Button = %HostButton
 @onready var _cpu_button: Button = %CpuButton
 @onready var _cpu_difficulty: OptionButton = %CpuDifficulty
+@onready var _play_button: Button = %PlayButton
+@onready var _play_box: VBoxContainer = %PlayBox
+@onready var _range_button: Button = %RangeButton
+@onready var _back_button: Button = %BackButton
 @onready var _join_button: Button = %JoinButton
 @onready var _status_label: Label = %StatusLabel
 @onready var _host_ip_label: Label = %HostIpLabel
@@ -51,6 +56,9 @@ func _ready() -> void:
 		_cpu_difficulty.add_item(level_name)
 	_cpu_difficulty.select(clampi(_settings.cpu_difficulty, 0, CpuBrain.DIFFICULTY_NAMES.size() - 1))
 	_cpu_button.pressed.connect(_on_cpu_pressed)
+	_range_button.pressed.connect(_on_range_pressed)
+	_play_button.pressed.connect(_show_play_box.bind(true))
+	_back_button.pressed.connect(_show_play_box.bind(false))
 	_join_button.pressed.connect(_on_join_pressed)
 	Lobby.join_failed.connect(_on_join_failed)
 	CrashReporter.report_sent.connect(_on_crash_report_sent)
@@ -63,8 +71,8 @@ func _ready() -> void:
 	if Lobby.auto_start_pending:
 		Lobby.auto_start_pending = false
 		var args: Dictionary[String, String] = NetCodec.parse_user_args(OS.get_cmdline_user_args())
-		_auto_started = args.has("host") or args.has("join")
-		if args.has("host"):
+		_auto_started = args.has("host") or args.has("join") or args.has("range")
+		if args.has("host") or args.has("range"):
 			_on_host_pressed.call_deferred()
 		elif args.has("join"):
 			_address_edit.text = args["join"] if not args["join"].is_empty() else "127.0.0.1"
@@ -115,6 +123,21 @@ func _on_cpu_pressed() -> void:
 		Lobby.start_cpu = -1
 
 
+## Test range: hosts as usual, and the arena starts with a training dummy in it.
+func _on_range_pressed() -> void:
+	Lobby.start_dummy = true
+	_on_host_pressed()
+	if not Lobby.is_online():
+		Lobby.start_dummy = false
+
+
+## Play opens the mode list (Host, Join, Test range, Vs CPU); Back returns to the main menu.
+func _show_play_box(show_modes: bool) -> void:
+	_play_box.visible = show_modes
+	_play_button.visible = not show_modes
+	(_host_button if show_modes else _play_button).grab_focus()
+
+
 func _on_join_pressed() -> void:
 	var address: String = _address_edit.text.strip_edges()
 	if address.is_empty():
@@ -137,6 +160,8 @@ func _on_join_failed(reason: String) -> void:
 func _set_buttons_enabled(enabled: bool) -> void:
 	_host_button.disabled = not enabled
 	_cpu_button.disabled = not enabled
+	_range_button.disabled = not enabled
+	_play_button.disabled = not enabled
 	_join_button.disabled = not enabled
 
 

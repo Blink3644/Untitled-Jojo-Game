@@ -58,47 +58,71 @@ unique_name_in_owner = true
 layout_mode = 2
 tooltip_text = "Models in your character pack or user://characters/ show up here."
 
-[node name="AddressLabel" type="Label" parent="Center/Box"]
+[node name="PlayButton" type="Button" parent="Center/Box"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 48)
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "Play"
+
+[node name="PlayBox" type="VBoxContainer" parent="Center/Box"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="AddressLabel" type="Label" parent="Center/Box/PlayBox"]
 layout_mode = 2
 text = "Friend's IP (to join them)"
 
-[node name="AddressEdit" type="LineEdit" parent="Center/Box"]
+[node name="AddressEdit" type="LineEdit" parent="Center/Box/PlayBox"]
 unique_name_in_owner = true
 layout_mode = 2
 placeholder_text = "e.g. 100.101.102.103 (their Tailscale IP)"
 
-[node name="Buttons" type="HBoxContainer" parent="Center/Box"]
+[node name="Buttons" type="HBoxContainer" parent="Center/Box/PlayBox"]
 layout_mode = 2
 theme_override_constants/separation = 10
 
-[node name="HostButton" type="Button" parent="Center/Box/Buttons"]
+[node name="HostButton" type="Button" parent="Center/Box/PlayBox/Buttons"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 text = "Host"
 
-[node name="JoinButton" type="Button" parent="Center/Box/Buttons"]
+[node name="JoinButton" type="Button" parent="Center/Box/PlayBox/Buttons"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 text = "Join"
 
-[node name="CpuRow" type="HBoxContainer" parent="Center/Box"]
+[node name="RangeButton" type="Button" parent="Center/Box/PlayBox"]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Practice alone against a training dummy. Friends can still join you."
+text = "Test range"
+
+[node name="CpuRow" type="HBoxContainer" parent="Center/Box/PlayBox"]
 layout_mode = 2
 theme_override_constants/separation = 10
 
-[node name="CpuButton" type="Button" parent="Center/Box/CpuRow"]
+[node name="CpuButton" type="Button" parent="Center/Box/PlayBox/CpuRow"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 tooltip_text = "Fight a CPU opponent on your own. Friends can still join you."
 text = "Vs CPU"
 
-[node name="CpuDifficulty" type="OptionButton" parent="Center/Box/CpuRow"]
+[node name="CpuDifficulty" type="OptionButton" parent="Center/Box/PlayBox/CpuRow"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 tooltip_text = "How well the CPU fights."
+
+[node name="BackButton" type="Button" parent="Center/Box/PlayBox"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "Back"
 
 [node name="HostInfo" type="HBoxContainer" parent="Center/Box"]
 layout_mode = 2

@@ -32,6 +32,8 @@ var bot_focus: String = ""
 ## Vs CPU: the difficulty (CpuBrain.Difficulty) of the CPU opponent the next hosted arena
 ## starts with, or -1 for none. Set by the main menu's VS CPU button, or --cpu=N.
 var start_cpu: int = -1
+## Test range: the next hosted arena starts with a training dummy. Set by the menu, or --range.
+var start_dummy: bool = false
 ## Dev, --bot-cpu=N: the host's own fighter is played by a CpuBrain of that difficulty
 ## (with --cpu, two CPUs fight each other headless, to compare difficulties).
 var bot_cpu: int = -1
@@ -66,6 +68,7 @@ func _ready() -> void:
 	net_debug = args.has("net-debug")
 	if args.has("cpu"):
 		start_cpu = clampi(args["cpu"].to_int(), 0, CpuBrain.DIFFICULTY_NAMES.size() - 1)
+	start_dummy = args.has("range")
 	if args.has("bot-cpu"):
 		bot_cpu = clampi(args["bot-cpu"].to_int(), 0, CpuBrain.DIFFICULTY_NAMES.size() - 1)
 	netlog = NetRecorder.new()
@@ -114,7 +117,7 @@ func _process(delta: float) -> void:
 ## True when this launch was told to --host or --join on the command line (tests, bots).
 func auto_start_pending_has_args() -> bool:
 	var args: Dictionary[String, String] = NetCodec.parse_user_args(OS.get_cmdline_user_args())
-	return auto_start_pending and (args.has("host") or args.has("join"))
+	return auto_start_pending and (args.has("host") or args.has("join") or args.has("range"))
 
 
 func host_game(player_name: String) -> Error:

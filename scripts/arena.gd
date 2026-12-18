@@ -84,6 +84,9 @@ func _ready() -> void:
 			_cpu_brain.set_difficulty(Lobby.start_cpu)
 			Lobby.start_cpu = -1
 			spawn_cpu()
+		if Lobby.start_dummy:
+			Lobby.start_dummy = false
+			spawn_dummy()
 	else:
 		Lobby.send(self, 1, &"_client_ready")
 

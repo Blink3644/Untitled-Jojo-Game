@@ -61,3 +61,5 @@
 ## Known bugs
 - Not yet tested on two real machines or with a controller.
 - Lunging into someone at 200 ms gives small (0.1-0.24 m, smoothed) corrections, because the client sees the other fighter slightly in the past and stops its step at a different spot. Same kind as walking into them.
+
+- Main menu: Play button opens Host / Join / Test range (solo with a training dummy) / Vs CPU. `--range` starts the test range from the command line.
