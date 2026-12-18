@@ -76,6 +76,17 @@ All design decisions: `docs/game-design.md`, organized by milestone. Before star
 - End each session by updating `docs/progress.md`: what works, what's next, known bugs
 - Every PR a player could notice adds a note file in `changes/` (one plain sentence per line, `New:` / `Changed:` / `Fixed:`; see `changes/README.md`). Releases turn these into the in-game "What's new" card
 
+## Token Efficiency
+Elijah wants every session lean. Docs and tooling rules, not gameplay.
+- Start cloud sessions with `eval "$(tools/cloud_setup.sh)"` (Godot cached in `/mnt/project-files/cache/`, models staged, project imported once). Don't set these up by hand.
+- Numbers before pixels: run the headless tests, the `[contact]` check and `lint=1` first. Render only after they pass, and fix what they flag before showing anything.
+- One review = one half-speed clip + one storyboard. Skip full-speed, onion skins and extra variants unless asked. Look at the storyboard image once; open the video only if motion between key frames is in question.
+- Read line ranges (`Read` with offset/limit, or `grep -n` first), never whole big files. `docs/progress.md` and `docs/art-direction.md` are large: read the section you need.
+- Delegate pure searches ("where is X used") to a cheap subagent (`Explore`, haiku/sonnet). Don't spawn agents for work you can do in one or two tool calls.
+- Don't re-run what didn't change: no test/lint/render repeats when no file changed. After a failure, re-run only the failing tests or the one move.
+- Batch independent tool calls in one turn. Keep replies short: result first, no replaying the work.
+- Clip renders cost 20-40 s each; try the `compat` renderer first and use `renderer=forward` only for glow/HDR FX.
+
 ## Mockup and Review Clips
 Film moves with one command instead of writing a one-off recorder:
 `tools/clip.sh move=heavy a=josuke b=dio react=block name=heavy_block`
