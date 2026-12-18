@@ -33,6 +33,7 @@ class StepResult:
 	## Buffered presses this tick used up (the client clears its buffers for these).
 	var used_light: bool = false
 	var used_heavy: bool = false
+	var used_kick: bool = false
 	var used_dash: bool = false
 	var used_grab: bool = false
 	## Set when a caught fighter breaks the grab this tick (it is already in blockstun);
@@ -52,11 +53,15 @@ class Buttons:
 	var dash: bool = false
 	## Buffered press: grab (beats a guard, loses to strikes), or break a grab just caught in.
 	var grab: bool = false
+	## Buffered press: a front kick, or a low kick with the stick held away from the facing.
+	var kick: bool = false
 	var barrage: bool = false
 	var guard: bool = false
 	## Held: breathe to charge Hamon (attacks spend it whenever the meter is high enough).
 	var breathe: bool = false
 	var sprint: bool = false
+	## The stick as pressed, camera-relative (y > 0 is back, toward the camera).
+	var stick: Vector2 = Vector2.ZERO
 	## Stick direction in world space (length 0..1), for the dash and sprint.
 	var move_dir: Vector3 = Vector3.ZERO
 	## Where the fighter wants to face (yaw), for a back-dash when the stick is idle.
@@ -111,7 +116,7 @@ static func step(s: FighterState, b: FighterSim.Buttons, t: CombatTuning) -> Ste
 					return r
 			else:
 				_set_action(s, A.NONE, false)
-		A.JAB, A.HEAVY, A.HAMON_STRIKE, A.HAMON_SPECIAL, A.DASH_JAB, A.DASH_HEAVY, A.GRAB, A.BARRAGE_FINISHER:
+		A.JAB, A.HEAVY, A.HAMON_STRIKE, A.HAMON_SPECIAL, A.DASH_JAB, A.DASH_HEAVY, A.GRAB, A.BARRAGE_FINISHER, A.FRONT_KICK, A.LOW_KICK:
 			s.frame += 1
 			if s.frame >= move_of(s, t).total_frames():
 				_set_action(s, A.NONE, false)
@@ -214,6 +219,11 @@ static func step(s: FighterState, b: FighterSim.Buttons, t: CombatTuning) -> Ste
 		r.used_light = true
 	elif b.barrage and from_dash and has_stamina and s.barrage_cd == 0 and t.dash_barrage != null:
 		_set_action(s, A.DASH_BARRAGE, true)
+	elif b.kick and free and has_stamina and t.front_kick != null and t.low_kick != null:
+		var low: bool = is_holding_back(b, t)
+		_set_action(s, A.LOW_KICK if low else A.FRONT_KICK, true)
+		_spend(s, t, (t.low_kick if low else t.front_kick).stamina_cost)
+		r.used_kick = true
 	elif b.heavy and free and has_stamina and t.heavy != null:
 		_set_action(s, A.HEAVY, true)
 		_spend(s, t, t.heavy.stamina_cost)
@@ -341,7 +351,18 @@ static func move_of(s: FighterState, t: CombatTuning) -> MoveData:
 			return t.grab
 		A.BARRAGE_FINISHER:
 			return t.barrage_finisher
+		A.FRONT_KICK:
+			return t.front_kick
+		A.LOW_KICK:
+			return t.low_kick
 	return null
+
+
+## Whether the stick is pulled back, toward the camera (S, or the stick down): the low
+## kick's input. Camera-relative, so it reads the same locked on (away from the target)
+## or not (where the facing follows the stick).
+static func is_holding_back(b: FighterSim.Buttons, t: CombatTuning) -> bool:
+	return b.stick.y > t.kick_back_threshold
 
 
 ## Whether hits pass through the fighter right now (the dash's i-frames).

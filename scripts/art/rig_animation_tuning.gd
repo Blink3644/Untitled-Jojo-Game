@@ -264,6 +264,12 @@ extends Resource
 ## A hit that lands on the chest (HitSpot): the chest rocks back from the blow, the head
 ## follows less (degrees added, back = +x, like hit_pose).
 @export var hit_chest_pose: Dictionary = {}
+## A hit that lands on the legs (a low kick): the lead knee buckles and the body dips
+## toward it (degrees added, like hit_pose). The hips sink hit_legs_sink metres and are
+## pushed back hit_legs_push_scale times as far as a head hit.
+@export var hit_legs_pose: Dictionary = {}
+@export var hit_legs_sink: float = 0.06
+@export var hit_legs_push_scale: float = 0.4
 ## Added to a jab's or heavy's strike pose (right hand; mirrored for the left) when the
 ## move lands on the head or the gut (MoveData.hit_zones): the fist rises to the face or
 ## sinks into the body. The authored poses land on the chest.
@@ -329,6 +335,37 @@ extends Resource
 @export var knee_hop: float = 0.1
 ## The crouch before the knee leaves the ground (metres the hips sink in the chamber).
 @export var knee_dip: float = 0.05
+## Kicks (the right leg; mirrored for the left): the knee chambers up, then the leg snaps
+## out. Front kick: a push kick, heel into the gut. Low kick: a round kick, the hips turn
+## over and the shin swings into the thigh. The kicking leg runs on the arm's clock.
+@export var front_kick_chamber_pose: Dictionary = {}
+@export var front_kick_pose: Dictionary = {}
+@export var low_kick_chamber_pose: Dictionary = {}
+@export var low_kick_pose: Dictionary = {}
+## How far the hips travel forward (x) and down (y) into a kick, metres (like heavy_body_shift).
+@export var kick_body_shift: Vector2 = Vector2(0.06, 0.0)
+## After contact the kicking leg snaps back to a re-chambered knee (the recoil pose) over
+## kick_recoil_frames, then sets down, done by kick_recoil_end of the recovery. Empty: the
+## leg drops straight back to the stance.
+@export var front_kick_recoil_pose: Dictionary = {}
+@export var low_kick_recoil_pose: Dictionary = {}
+@export var kick_recoil_frames: float = 5.0
+@export var kick_recoil_end: float = 0.75
+## Frames a kick holds at full extension after its active frames (punches: follow_frames).
+@export var kick_follow_frames: int = 4
+## Share of a kick's wind-up spent rising into the chamber (the rest is a slow creep).
+## High, so the knee keeps travelling up instead of parking in the chamber.
+@export var kick_wind_share: float = 0.85
+## Keyframe tracks for the kicks (right leg; mirrored for the left). When set, the kick
+## plays this track instead of the chamber/strike/recoil poses: every part follows one
+## smooth curve through the keys and lands exactly on it. Each key: {"u": time (0..1
+## startup, 1..2 active + hold, 2..3 recovery), "pose": {part: degrees, absolute like
+## stance_pose}, "hips": Vector3 metres the hips move (x right, y up, z back), "heel":
+## 0..1 the support heel lifts, "turn": degrees the support foot turns out}.
+@export var front_kick_keys: Array = []
+@export var low_kick_keys: Array = []
+## Metres the support ankle rises at heel 1 (up onto the ball of the foot).
+@export var kick_heel_lift: float = 0.06
 ## Barrage clash: braced legs and a lean into the other barrage, laid over the barrage.
 @export var clash_pose: Dictionary = {}
 @export var clash_drop: float = 0.08

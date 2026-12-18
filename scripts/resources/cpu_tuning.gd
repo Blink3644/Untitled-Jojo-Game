@@ -44,6 +44,10 @@ extends Resource
 ## It keeps this much stamina back (points) before starting an attack.
 @export var stamina_reserve: float = 20.0
 
+## How often each difficulty picks a kick in neutral, next to jabs (4) and the heavy (1).
+@export var front_kick_weight: Array[float] = [0.6, 1.0, 1.2]
+@export var low_kick_weight: Array[float] = [0.4, 1.0, 1.4]
+
 @export_group("Spacing and Hamon")
 ## Neutral distance (m) it circles at, just outside your jab.
 @export var neutral_distance: float = 2.6

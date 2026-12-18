@@ -1,0 +1,22 @@
+[gd_resource type="Resource" script_class="MoveData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/combat/move_data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+hit_zones = Array[StringName]([&"gut"])
+startup = 13
+active = 3
+recovery = 20
+damage = 11
+stamina_cost = 18.0
+tracking_frames = 7
+chip = 0.0
+hitstun = 22
+blockstun = 10
+knockback = 7.0
+reach = 0.9
+radius = 0.8
+lunge = 0.4
+move_speed_scale = 0.0
+hitstop = 0.12

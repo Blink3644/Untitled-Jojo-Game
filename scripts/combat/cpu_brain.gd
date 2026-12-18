@@ -10,7 +10,7 @@ extends FighterBrain
 
 enum Difficulty { EASY, NORMAL, HARD }
 ## What it is doing on offense.
-enum Plan { NONE, JABS, HEAVY, GRAB, BARRAGE, DASH_JAB, DASH_KNEE, BREATHE, BACK_OFF }
+enum Plan { NONE, JABS, HEAVY, GRAB, BARRAGE, DASH_JAB, DASH_KNEE, BREATHE, BACK_OFF, FRONT_KICK, LOW_KICK }
 ## How it answers an attack it sees coming.
 enum Answer { NONE, BLOCK, PERFECT_BLOCK, DASH, PERFECT_DASH, INTERRUPT, CLASH }
 
@@ -56,6 +56,7 @@ var _want_light: int = 0
 var _want_heavy: int = 0
 var _want_dash: int = 0
 var _want_grab: int = 0
+var _want_kick: int = 0
 var _strafe_dir: float = 1.0
 ## Breathing: the hit on you it last rolled for breathing after.
 var _opening_rolled: int = -1
@@ -95,6 +96,11 @@ func think(me: Player, target: Player, t: CombatTuning) -> NetCodec.InputFrame:
 	if dist > 0.001:
 		f.face = atan2(-to.x, -to.z)
 	f.move = decide(me.fight, _their(), dist, toward, t, f)
+	# The stick is camera-relative, like a player's: the CPU's camera looks where it faces,
+	# so pulling the stick away from the target reads as "back" (the low kick).
+	f.yaw = f.face
+	var local: Vector3 = Basis(Vector3.UP, -f.yaw) * Vector3(f.move.x, 0.0, f.move.y)
+	f.move = Vector2(local.x, local.z)
 	take_presses(f)
 	return f
 
@@ -106,10 +112,12 @@ func take_presses(f: NetCodec.InputFrame) -> void:
 	f.heavy = _want_heavy > 0
 	f.dash = _want_dash > 0
 	f.grab = _want_grab > 0
+	f.kick = _want_kick > 0
 	_want_light = maxi(0, _want_light - 1)
 	_want_heavy = maxi(0, _want_heavy - 1)
 	_want_dash = maxi(0, _want_dash - 1)
 	_want_grab = maxi(0, _want_grab - 1)
+	_want_kick = maxi(0, _want_kick - 1)
 
 
 func used(r: FighterSim.StepResult) -> void:
@@ -121,6 +129,8 @@ func used(r: FighterSim.StepResult) -> void:
 		_want_dash = 0
 	if r.used_grab:
 		_want_grab = 0
+	if r.used_kick:
+		_want_kick = 0
 
 
 ## The target as it was `reaction` ticks ago: what the CPU has seen so far.
@@ -378,6 +388,8 @@ func _pick_plan(my: FighterState, their: FighterState, dist: float, t: CombatTun
 		Plan.BARRAGE: 1.2 if my.barrage_cd == 0 else 0.0,
 		Plan.DASH_JAB: 2.5 if dist > TUNING.attack_range else 0.4,
 		Plan.DASH_KNEE: 1.5 if turtle and dist > TUNING.attack_range else 0.2,
+		Plan.FRONT_KICK: TUNING.front_kick_weight[difficulty],
+		Plan.LOW_KICK: TUNING.low_kick_weight[difficulty],
 	}
 	if dist > TUNING.dash_attack_range + 2.0:
 		return  # still walking in
@@ -463,6 +475,16 @@ func _run_plan(my: FighterState, their: FighterState, dist: float, toward: Vecto
 				_jabs_started = 1
 			elif _jabs_started == 0 and _want_heavy == 0:
 				_want_heavy = 6
+			done = (_jabs_started > 0 and not my.is_attacking()) or _plan_t > 60
+		Plan.FRONT_KICK, Plan.LOW_KICK:
+			var want: int = A.LOW_KICK if _plan == Plan.LOW_KICK else A.FRONT_KICK
+			if my.action == want:
+				_jabs_started = 1
+			elif _jabs_started == 0 and free and _want_kick == 0:
+				_want_kick = 6
+			# Low kick: the stick pulls back (away from the target) while the press is waiting.
+			if _plan == Plan.LOW_KICK and _jabs_started == 0:
+				move = -toward
 			done = (_jabs_started > 0 and not my.is_attacking()) or _plan_t > 60
 		Plan.GRAB:
 			if my.action == A.GRAB or my.action == A.THROWING:
