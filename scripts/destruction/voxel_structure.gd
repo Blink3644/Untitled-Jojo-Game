@@ -1377,7 +1377,8 @@ func _sag_settle(policy: Dictionary, center: Vector3, radius: float, job: Dictio
 		wz += p.z * w
 		wsum += w
 		lsum += minf(r, 3.0)
-	if wsum > 0.0:
+	# Creep alone doesn't move it: the bend stays where it is until a hit moves the load.
+	if wsum > 0.0 and (started or not policy.get("creep", false)):
 		var vs: float = grid.voxel_size
 		_sag_center.x = roundf(wx / wsum / vs) * vs
 		_sag_center.z = roundf(wz / wsum / vs) * vs
@@ -1416,7 +1417,8 @@ func _sag_settle(policy: Dictionary, center: Vector3, radius: float, job: Dictio
 	var points: Array = []
 	for k: int in 3:
 		points.append(strain.bond_point(bonds[int((k + 0.5) * bonds.size() / 3.0)]))
-	job.sag = {"stage": sag_stage, "zone": _sag_zone, "center": _sag_center, "span": _sag_span, "share": _sag_share, "wear": _sag_wear, "points": points}
+	job.sag = {"stage": sag_stage, "zone": _sag_zone, "center": _sag_center, "span": _sag_span, "share": _sag_share, "wear": _sag_wear, "points": points,
+		"kick": not policy.get("creep", false)}
 
 
 ## Marks voxels on both sides of each yielded link's face as cracked (darker), more of
@@ -1552,8 +1554,9 @@ func _sag_show(sag: Dictionary, quiet: bool) -> void:
 		_sag_depth = _sag_target
 		_sag_vel = 0.0
 		_sag_draw = _sag_draw_to
-	else:
-		# It gives: a quick drop past the new depth, then a bounce that settles.
+	elif sag.get("kick", true):
+		# A hit makes it give: a quick drop past the new depth, then a bounce that settles.
+		# Between hits (creep) it just sinks slowly toward the new depth.
 		_sag_vel = maxf(_sag_vel, tuning.sag_depth * tuning.sag_jolt)
 		for p: Vector3 in sag.points:
 			_spawn_dust(p, 0.5, 300)

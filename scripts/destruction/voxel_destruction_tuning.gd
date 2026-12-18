@@ -145,7 +145,7 @@ extends Resource
 @export var sag_halves_hang: bool = true
 ## The dip springs to each stage's depth: frequency (Hz) and damping (0..1; low bounces).
 @export var sag_spring_hz: float = 2.2
-@export var sag_spring_damp: float = 0.35
+@export var sag_spring_damp: float = 0.8
 ## How hard it gives at each stage: starting speed of the dip, in sag_depth per second.
 @export var sag_jolt: float = 6.0
 
