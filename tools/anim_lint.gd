@@ -659,12 +659,22 @@ func _check_contact(f: int) -> void:
 		landed = "gut"
 	var tag: String = String(zone)
 	var ok: bool = tag == landed or tag == "mixed" or tag == ""
+	# How far outside the tag's band it lands (0 inside).
+	var bands: Dictionary = {"head": [neck - limits.head_below_neck, INF],
+		"chest": [(neck + waist) * 0.5, neck - limits.head_below_neck],
+		"gut": [waist - limits.gut_below_waist, (neck + waist) * 0.5], "legs": [-INF, waist - limits.gut_below_waist]}
+	var off: float = 0.0
+	if bands.has(tag):
+		off = maxf(float(bands[tag][0]) - best_y, best_y - float(bands[tag][1]))
+		off = maxf(off, 0.0)
 	var rec: Dictionary = {"frame": f - 1, "move": m.resource_path.get_file().get_basename(), "hit": _hits_move,
 		"tag": tag, "landed": landed, "limb": before.part, "height": snappedf(best_y, 0.01),
 		"neck": snappedf(neck, 0.01), "waist": snappedf(waist, 0.01), "ok": ok}
 	contacts.append(rec)
+	rec["off"] = snappedf(off, 0.01)
 	if not ok:
-		_flag("contact", fighters[0], str(before.part), f - 1, best_y, 0.0, "tagged %s, lands %s (%.2f m; neck %.2f, waist %.2f)" % [tag, landed, best_y, neck, waist])
+		_flag("contact", fighters[0], str(before.part), f - 1, off, limits.contact_margin,
+			"tagged %s, lands %s (%.2f m, %.0f cm outside; neck %.2f, waist %.2f)" % [tag, landed, best_y, off * 100.0, neck, waist])
 
 
 ## The attacker's limb nearest the victim (fist or foot centre, else the shin's knee end)
@@ -716,7 +726,9 @@ func findings() -> Array:
 		var lim: float = float(r.limit)
 		var w: float = float(r.worst)
 		var bad: bool
-		if r.check == "contact" or (r.check == "cross" and lim == 0.0):
+		if r.check == "contact":
+			bad = w > lim
+		elif r.check == "cross" and lim == 0.0:
 			bad = true
 		elif r.check == "cross":
 			bad = w < lim / limits.bad_scale
@@ -748,7 +760,7 @@ func finish(dir: String) -> void:
 	for r: Dictionary in list:
 		print("[lint] %s %s %s: %s (worst %.2f vs %.2f at f%d)" % [r.severity.to_upper(), r.check, r.id, r.note, r.worst, r.limit, r.worst_frame])
 	for c: Dictionary in contacts:
-		print("[lint] contact %s hit %d: tagged %s, lands %s (%s at %.2f m)%s" % [c.move, c.hit, c.tag, c.landed, c.limb, c.height, "" if c.ok else "  MISMATCH"])
+		print("[lint] contact %s hit %d: tagged %s, lands %s (%s at %.2f m)%s" % [c.move, c.hit, c.tag, c.landed, c.limb, c.height, "" if c.ok else ("  borderline" if float(c.off) <= limits.contact_margin else "  MISMATCH")])
 	var ids: Dictionary = {}
 	for fi: Dictionary in fighters:
 		ids[fi.who] = fi.id

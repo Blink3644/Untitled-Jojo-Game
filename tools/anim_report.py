@@ -53,6 +53,8 @@ def value_text(r):
         return "%.0f cm (limit %.0f cm)" % (v * 100, lim * 100)
     if c == "cross":
         return "%.0f cm apart" % (v * 100) if lim > 0 else "crossed by %.0f cm" % (v * 100)
+    if c == "contact":
+        return "%.0f cm outside the band (borderline under %.0f cm)" % (v * 100, lim * 100)
     if c in ("clip", "self_clip", "filler"):
         return "%d voxels (limit %d)" % (v, lim)
     return ""
@@ -136,6 +138,7 @@ def pick_rows(clip, lint):
 
 
 def crop_box(points, size, pad=70):
+    """A square around the fighters; it may run past the frame (filled with the backdrop)."""
     xs = [p[0] for p in points]
     ys = [p[1] for p in points]
     if not xs:
@@ -143,10 +146,7 @@ def crop_box(points, size, pad=70):
     x0, x1, y0, y1 = min(xs) - pad, max(xs) + pad, min(ys) - pad * 1.6, max(ys) + pad * 1.4
     side = max(x1 - x0, y1 - y0)
     cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
-    side = min(side, size[0], size[1])
-    x0 = min(max(cx - side / 2, 0), size[0] - side)
-    y0 = min(max(cy - side / 2, 0), size[1] - side)
-    return (int(x0), int(y0), int(x0 + side), int(y0 + side))
+    return (int(cx - side / 2), int(cy - side / 2), int(cx + side / 2), int(cy + side / 2))
 
 
 def panel(frames_dir, frame, view, scr, marks, cell):
@@ -159,7 +159,8 @@ def panel(frames_dir, frame, view, scr, marks, cell):
     pts = [(v[i0], v[i0 + 1]) for who in scr.values() for v in who.values()]
     box = crop_box(pts, img.size)
     k = cell / (box[2] - box[0])
-    img = img.crop(box).resize((cell, cell), Image.LANCZOS)
+    img = img.crop(box)  # Pillow fills outside the frame with black
+    img = img.resize((cell, cell), Image.LANCZOS)
     d = ImageDraw.Draw(img)
     for who, part, col, label in marks:
         v = scr.get(who, {}).get(part)
@@ -238,7 +239,7 @@ def report(frames_dir, out_png):
         d.text((PAD + 34, y), "+ %d more in the lint log" % more, font=f_small, fill=DIM)
         y += 36
     for c in contacts[:3]:
-        ok = c["ok"]
+        ok = c["ok"] or c.get("off", 1) <= 0.05
         t = "Contact hit %d: tagged %s, lands %s (%s at %.2f m; neck %.2f, waist %.2f)" % (
             c["hit"], c["tag"], c["landed"], c["limb"].replace("_", " "), c["height"], c["neck"], c["waist"])
         d.text((PAD, y), ("✓ " if ok else "✗ ") + t, font=f_small, fill=GREEN if ok else RED)

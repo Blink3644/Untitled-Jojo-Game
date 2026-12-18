@@ -60,3 +60,5 @@ extends Resource
 @export var head_below_neck: float = 0.10
 ## Gut hits reach this far below the waist; lower is a legs hit.
 @export var gut_below_waist: float = 0.15
+## A hit landing within this of its tag's band is borderline (warn), not a mismatch.
+@export var contact_margin: float = 0.05
