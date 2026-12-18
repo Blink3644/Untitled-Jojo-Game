@@ -220,6 +220,24 @@ func _loose_high(y: float) -> int:
 	return n
 
 
+func _awake() -> int:
+	var n: int = 0
+	for p: VoxelPiece in _host.pieces.values():
+		if not p.freeze and not p.sleeping:
+			n += 1
+			_awake_shapes += p.get_shape_owners().size()
+	return n
+
+
+var _awake_shapes: int = 0
+
+
+func _take_shapes() -> int:
+	var n: int = _awake_shapes
+	_awake_shapes = 0
+	return n
+
+
 ## Solid voxels inside a box (world space).
 func _count_box(box: AABB) -> int:
 	var g: VoxelGrid = _host.grid
@@ -271,7 +289,8 @@ func _process(delta: float) -> bool:
 	if _frame > 2:
 		_frame_ms.append(delta * 1000.0)
 		if delta > 0.03:
-			print("[lab] slow frame t=%.2f %.1f ms pieces %d" % [_t, delta * 1000.0, _host.pieces.size()])
+			print("[lab] slow frame t=%.2f %.1f ms pieces %d physics %.1f ms process %.1f ms awake %d shapes %d" % [_t, delta * 1000.0, _host.pieces.size(),
+					Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, _awake(), _take_shapes()])
 	while not _schedule.is_empty() and float(_schedule[0][0]) <= _t:
 		var h: Array = _schedule.pop_front()
 		var r: float = _host.radius_for_damage(h[2])
@@ -304,6 +323,12 @@ func _save_frame() -> void:
 
 
 func _finish() -> void:
+	var faces: int = 0
+	for e: Dictionary in _host._chunks.values():
+		var sh: Shape3D = (e.shape as CollisionShape3D).shape
+		if sh is ConcavePolygonShape3D:
+			faces += (sh as ConcavePolygonShape3D).get_faces().size() / 3
+	print("[lab] chunk collision triangles %d" % faces)
 	while not _queue.is_empty():
 		_client.apply_command(_queue.pop_front()[1], true)
 	_host.flush()
