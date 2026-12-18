@@ -87,6 +87,11 @@ Elijah wants every session lean. Docs and tooling rules, not gameplay.
 - Don't re-run what didn't change: no test/lint/render repeats when no file changed. After a failure, re-run only the failing tests or the one move.
 - Batch independent tool calls in one turn. Keep replies short: result first, no replaying the work.
 - Clip renders cost 20-40 s each; try the `compat` renderer first and use `renderer=forward` only for glow/HDR FX.
+- Render only on approval: send numbers and one still first; film the clip once the diagnosis is right (rendering is the costliest step). Lint is a gate: a move doesn't reach Elijah while the checker flags anything unexplained.
+- Cheap models for routine threads (setup, PR merges, releases, lint runs): Sonnet or Haiku. Opus stays for animation and design judgment.
+- Cap replies at about 10 lines and link files instead of describing them.
+- Keep one topic in one thread and resolve finished threads; each new thread re-reads the repo and memory. Merge approved PRs promptly so stacked branches don't need rebases and retests. Elijah can approve in batches ("OK to all three").
+- Follow-up (not built): a shared render queue that films several moves in one Godot launch instead of one launch per clip.
 
 ## Mockup and Review Clips
 Film moves with one command instead of writing a one-off recorder:
