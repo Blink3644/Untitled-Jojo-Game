@@ -39,6 +39,7 @@ fi
 godot="${GODOT:-$(command -v godot || true)}"
 if [ -z "$godot" ]; then
 	godot="$HOME/.cache/godot-4.8/Godot_v4.8-stable_linux.x86_64"
+	[ -x "$godot" ] || tools/cloud_setup.sh >/dev/null   # copies the shared cache or downloads
 	if [ ! -x "$godot" ]; then
 		echo "clip.sh: downloading Godot 4.8" >&2
 		mkdir -p "$(dirname "$godot")"
@@ -84,5 +85,7 @@ if [ ! -f "$frames/clip.json" ]; then
 	exit 1
 fi
 grep -E "^(SCRIPT )?ERROR" "$frames/godot.log" | sort -u | head -5 >&2 || true
+# Where each hit really landed against its hit_zones tag (the contact-point check, CLAUDE.md).
+grep "^\[contact\]" "$frames/godot.log" >&2 || true
 python3 tools/clip.py "$frames" "$to" "$name"
 if [ "$keep" = "1" ]; then echo "frames: $frames"; else rm -rf "$frames"; fi

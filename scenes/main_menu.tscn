@@ -83,6 +83,23 @@ layout_mode = 2
 size_flags_horizontal = 3
 text = "Join"
 
+[node name="CpuRow" type="HBoxContainer" parent="Center/Box"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="CpuButton" type="Button" parent="Center/Box/CpuRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+tooltip_text = "Fight a CPU opponent on your own. Friends can still join you."
+text = "Vs CPU"
+
+[node name="CpuDifficulty" type="OptionButton" parent="Center/Box/CpuRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+tooltip_text = "How well the CPU fights."
+
 [node name="HostInfo" type="HBoxContainer" parent="Center/Box"]
 layout_mode = 2
 theme_override_constants/separation = 8

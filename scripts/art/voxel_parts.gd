@@ -65,6 +65,9 @@ const WRIST_AT: float = 0.76
 ## (a little above the bone, so a shoe or boot heel stays whole with the foot).
 const KNEE_AT: float = 0.54
 const ANKLE_AT: float = 0.055
+## Voxels above the ankle cut where the shin's own width is measured (for the ankle's
+## joint ball): high enough to clear the shoe, low enough to be the ankle.
+const ANKLE_RING_ABOVE: int = 3
 ## The spine bends this share of the height above the hip joints (the waist): below
 ## it is the hips part, above it the chest ("torso").
 ## Fist: share of the open hand kept from the wrist, and knuckle block depth (voxels).
@@ -313,7 +316,11 @@ static func split(model: Dictionary, head_cut: int = -1) -> Dictionary:
 		var ankle: Dictionary = _cut_flat(grid, size, label, leg[1], leg[2], maxi(int(h * ANKLE_AT), 1), true)
 		if not ankle.is_empty():
 			pivots[PART_NAMES[leg[2] - 1]] = ankle["pivot"]
-			radius[PART_NAMES[leg[2] - 1]] = ankle["radius"]
+			# The ankle cut runs through the whole shoe, toe to heel, so its width would
+			# size a joint ball reaching far up the shin, and that copy of the shin's inside
+			# swings out of the leg when the ankle bends. Size it from the shin just above.
+			var shin_r: float = _ring_radius(grid, size, label, leg[1], maxi(int(h * ANKLE_AT), 1) + ANKLE_RING_ABOVE)
+			radius[PART_NAMES[leg[2] - 1]] = minf(ankle["radius"], shin_r) if shin_r > 0.0 else ankle["radius"]
 	_adopt_strays(grid, size, label)  # the finer cuts can leave crumbs too
 
 	var parts: Dictionary = {}
@@ -374,6 +381,25 @@ static func _cut_flat(grid: PackedByteArray, size: Vector3i, label: PackedByteAr
 		if below == to_below:
 			label[i] = to
 	return {"pivot": Vector3(c.x + 0.5, c.y + 0.5, z), "radius": maxf(r * 0.85, 1.5)}
+
+
+## Joint-ball radius from part `part`'s cross-section at slice z (two slices), measured
+## scaled like _cut_flat's. 0 if the part has no cells there.
+static func _ring_radius(grid: PackedByteArray, size: Vector3i, label: PackedByteArray, part: int, z: int) -> float:
+	z = clampi(z, 1, size.z - 1)
+	var ring: Array[Vector2i] = []
+	for dz: int in [0, -1]:
+		ring.append_array(_cells(grid, size, z + dz, label, part))
+	if ring.size() < 2:
+		return 0.0
+	var c := Vector2.ZERO
+	for q: Vector2i in ring:
+		c += Vector2(q)
+	c /= ring.size()
+	var r: float = 0.0
+	for q: Vector2i in ring:
+		r = maxf(r, Vector2(q).distance_to(c))
+	return maxf(r * 0.85, 1.5)
 
 
 ## Splits an arm (label `upper`, shoulder pivot) into upper arm, forearm and hand along

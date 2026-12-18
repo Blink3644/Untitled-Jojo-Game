@@ -27,10 +27,13 @@ func _initialize() -> void:
 	_test_perfect_block()
 	_test_slow_time()
 	_test_dash_attacks()
+	_test_kicks()
 	_test_barrage_clash()
 	_test_grab()
 	_test_donut()
+	_test_cpu_brain()
 	_test_hit_geometry()
+	_test_hit_zones()
 	_test_barrage_hold()
 	_test_model_ids()
 	_test_pause_menu()
@@ -39,6 +42,7 @@ func _initialize() -> void:
 	_test_net_fingerprint()
 	_test_net_recorder()
 	_test_replay_clip_files()
+	_test_mocap_tracks()
 
 
 ## Tests that need nodes inside the scene tree run on the first frame, once it is live.
@@ -54,6 +58,126 @@ func _check(condition: bool, label: String) -> void:
 	if not condition:
 		_failures += 1
 		printerr("FAIL: " + label)
+
+
+func _test_hit_zones() -> void:
+	var t: CombatTuning = load("res://data/combat/combat_tuning.tres")
+	var moves: Array[MoveData] = t.jabs.duplicate()
+	moves.append_array([t.heavy, t.dash_jab, t.dash_heavy, t.barrage, t.dash_barrage,
+		t.barrage_finisher, t.hamon_strike, t.hamon_special, t.throw_knee, t.throw_finish, t.clash_finisher,
+		t.front_kick, t.low_kick])
+	for m: MoveData in moves:
+		_check(m != null and not m.hit_zones.is_empty(), "every move says where it lands")
+		if m != null:
+			for z: StringName in m.hit_zones:
+				_check(MoveData.ZONES.has(z), "%s lands on a known zone (%s)" % [m.resource_path.get_file(), z])
+	# Tags follow where the limb really lands in the clip tool's [contact] log. Punches meet
+	# the chest as authored; a jab or heavy tagged head or gut is aimed there by
+	# aim_head_pose / aim_gut_pose (jab 1 ~1.5 m on a 1.55 m neck). A gut punch was too deep
+	# to look real (Carsen, 2026-12-17): low hits are for kicks and knees.
+	_check(t.jabs[0].zone_for_hit(0) == &"head", "the first jab is thrown at the head")
+	_check(t.heavy.zone_for_hit(0) == &"chest", "the heavy lands at its natural chest height and rocks the chest back")
+	_check(t.dash_heavy.zone_for_hit(0) == &"gut", "the knee goes to the gut")
+	# Kicks are the low attacks: the front kick's heel meets the gut, the low kick the thigh.
+	_check(t.front_kick.zone_for_hit(0) == &"gut", "the front kick lands in the gut")
+	_check(t.low_kick.zone_for_hit(0) == &"legs", "the low kick lands on the legs")
+	_check(not anim_t_kicks().hit_legs_pose.is_empty(), "a legs hit has its own flinch")
+	var anim_t: RigAnimationTuning = load("res://data/animation/rig_animation_default.tres")
+	_check(not anim_t.aim_head_pose.is_empty() and not anim_t.aim_gut_pose.is_empty(), "head and gut punches have aim poses")
+	var b: MoveData = t.barrage
+	_check(b.hit_index(b.startup) == 0 and b.hit_index(b.startup + b.hit_interval * 3) == 3, "barrage hits count up by hit_interval")
+	_check(b.zone_for_hit(b.hit_zones.size()) == b.zone_for_hit(0), "a barrage starts its zone list over")
+	var zs: Dictionary = {}
+	for i: int in b.hit_zones.size():
+		zs[b.zone_for_hit(i)] = true
+		_check(b.zone_for_hit(i) != &"gut", "barrage hits never fold forward (read as a headbutt)")
+	var odd := MoveData.new()
+	odd.hit_zones = [&"elbow"]
+	_check(odd.zone_for_hit(0) == &"head", "an unknown zone falls back to the head")
+	odd.hit_zones = []
+	_check(odd.zone_for_hit(5) == &"head", "an empty list falls back to the head")
+	_check(MoveData.zone_from_index(2) == &"gut", "a hit message's zone index reads back")
+	_check(MoveData.zone_from_index(99) == &"legs", "a zone past the end is clamped")
+	_check(MoveData.zone_from_index(3) == &"legs", "the legs zone has its own index")
+	_check(MoveData.zone_from_index("x") == &"head", "a malformed zone is the head")
+
+
+func anim_t_kicks() -> RigAnimationTuning:
+	return load("res://data/animation/rig_animation_default.tres")
+
+
+func _test_kicks() -> void:
+	var kick := _buttons()
+	kick.kick = true
+	var back_kick := _buttons()
+	back_kick.kick = true
+	back_kick.stick = Vector2(0.0, 1.0)
+	var side_kick := _buttons()
+	side_kick.kick = true
+	side_kick.stick = Vector2(1.0, 0.2)
+	var s := FighterState.new()
+	var r: FighterSim.StepResult = FighterSim.step(s, kick, Combat)
+	_check(s.action == FighterState.Action.FRONT_KICK and r.used_kick, "kick is the front kick")
+	_check(s.is_attacking() and s.is_kick(), "a kick is an attack")
+	s = FighterState.new()
+	FighterSim.step(s, back_kick, Combat)
+	_check(s.action == FighterState.Action.LOW_KICK, "kick with the stick back is the low kick")
+	s = FighterState.new()
+	FighterSim.step(s, side_kick, Combat)
+	_check(s.action == FighterState.Action.FRONT_KICK, "kick with the stick to the side stays the front kick")
+	# The kick track's curve never swings past its keys: the knee opens to its key and holds,
+	# it never bends backwards (shin above 0) on the way.
+	var keys: Array = anim_t_kicks().front_kick_keys
+	var times: PackedFloat32Array = []
+	var shins: Array = []
+	for k: Dictionary in keys:
+		times.append(float(k["u"]))
+		shins.append((k["pose"] as Dictionary).get("shin_r", Vector3(-20, 0, 0)))
+	var worst: float = -999.0
+	for step: int in 301:
+		worst = maxf(worst, RigAnimator._track_curve(times, shins, step / 100.0).x)
+	_check(worst <= 0.5, "front kick knee never bends backwards (max shin %.1f)" % worst)
+	# The front kick lands once on its startup frame, then ends after its recovery.
+	s = FighterState.new()
+	FighterSim.step(s, kick, Combat)
+	var idle := _buttons()
+	var hits: int = 0
+	for i: int in Combat.front_kick.total_frames() + 2:
+		if FighterSim.step(s, idle, Combat).hit_move == Combat.front_kick:
+			hits += 1
+	_check(hits == 1 and s.action == FighterState.Action.NONE, "the front kick hits once and ends")
+	# Readable startup, punishable on block (the attacker recovers after the blocker).
+	for m: MoveData in [Combat.front_kick, Combat.low_kick]:
+		_check(m.startup >= Combat.jabs[0].startup, "%s is no faster than a jab" % m.resource_path.get_file())
+		_check(m.active + m.recovery > m.blockstun, "%s is minus on block" % m.resource_path.get_file())
+	_check(Combat.low_kick.startup < Combat.front_kick.startup, "the low kick comes out faster than the front kick")
+	_check(not Combat.front_kick.guard_break and not Combat.low_kick.guard_break, "front and low kicks don't break guard")
+	# Stick forward + kick: the heavy round kick, slower than the heavy, breaks guard, very minus.
+	var fwd_kick := _buttons()
+	fwd_kick.kick = true
+	fwd_kick.stick = Vector2(0.0, -1.0)
+	s = FighterState.new()
+	FighterSim.step(s, fwd_kick, Combat)
+	_check(s.action == FighterState.Action.ROUND_KICK and s.is_kick(), "kick with the stick forward is the round kick")
+	var rk: MoveData = Combat.round_kick
+	_check(rk.guard_break, "the round kick breaks guard")
+	_check(rk.startup > Combat.heavy.startup and rk.damage >= Combat.heavy.damage, "the round kick is slower and at least as hard as the heavy")
+	_check(rk.active + rk.recovery - rk.blockstun >= 15, "the round kick is very punishable on block")
+	_check(not anim_t_kicks().round_kick_keys.is_empty(), "the round kick plays its mocap key track")
+	s = FighterState.new()
+	FighterSim.step(s, fwd_kick, Combat)
+	hits = 0
+	for i: int in rk.total_frames() + 2:
+		if FighterSim.step(s, idle, Combat).hit_move == rk:
+			hits += 1
+	_check(hits == 1 and s.action == FighterState.Action.NONE, "the round kick hits once and ends")
+	# A kick can't come out mid-jab.
+	s = FighterState.new()
+	var light := _buttons()
+	light.light = true
+	FighterSim.step(s, light, Combat)
+	FighterSim.step(s, kick, Combat)
+	_check(s.action == FighterState.Action.JAB, "a kick waits for the jab to end")
 
 
 func _test_input_roundtrip() -> void:
@@ -74,6 +198,9 @@ func _test_input_roundtrip() -> void:
 	_check(back.heavy and back.guard and not back.light and not back.dash and not back.barrage, "roundtrip keeps fight buttons")
 	_check(back.breathe, "roundtrip keeps breathe")
 	_check(not back.grab, "roundtrip keeps grab off")
+	_check(not back.kick, "roundtrip keeps kick off")
+	f.kick = true
+	_check(Codec.unpack_input(Codec.pack_input(f)).kick, "roundtrip keeps kick")
 	f.grab = true
 	_check(Codec.unpack_input(Codec.pack_input(f)).grab, "roundtrip keeps grab")
 	_check(is_equal_approx(back.face, -2.0), "roundtrip keeps facing")
@@ -353,10 +480,11 @@ func _test_fight_sim() -> void:
 	hits = _run(s, hold, 40)
 	_check(s.action == FighterState.Action.BARRAGE and hits > 3, "holding barrage keeps hitting (%d hits)" % hits)
 	FighterSim.step(s, idle, Combat)
-	_check(s.action == FighterState.Action.NONE and s.barrage_cd > 0, "releasing ends the barrage and starts its cooldown")
+	_check(s.action == FighterState.Action.BARRAGE_FINISHER and s.barrage_cd > 0, "releasing ends the barrage in its finisher and starts its cooldown")
 	s = FighterState.new()
 	_run(s, hold, Combat.barrage_max_frames + 1)
 	_check(s.action != FighterState.Action.BARRAGE, "a barrage stops at its maximum length")
+	_test_barrage_finisher()
 
 	# Host rulings.
 	var target := FighterState.new()
@@ -751,6 +879,66 @@ func _test_perfect_block() -> void:
 	_check(gap <= dj.lunge + dj.reach + dj.radius + Combat.body_radius, "a dash jab reaches after a sideways perfect dash (%.2f m)" % gap)
 
 
+## The barrage ends in one harder punch: it hits once, harder than a barrage hit, can be
+## blocked (never breaks a guard by itself) and leaves the attacker open on block.
+func _test_barrage_finisher() -> void:
+	var fin: MoveData = Combat.barrage_finisher
+	_check(fin != null, "the barrage has a finisher")
+	if fin == null:
+		return
+	_check(fin.damage > Combat.barrage.damage and fin.knockback > Combat.barrage.knockback and fin.hitstop > Combat.barrage.hitstop,
+		"the finisher hits harder than a barrage hit")
+	_check(not fin.guard_break and fin.hit_interval == 0, "the finisher is one blockable hit, not a guard break")
+	_check(fin.blockstun < fin.active + fin.recovery, "a blocked finisher leaves the attacker open")
+	# Held to the end, it comes out too, and lands once.
+	var hold := _buttons()
+	hold.barrage = true
+	var s := FighterState.new()
+	_run(s, hold, Combat.barrage_max_frames + 1)
+	_check(s.action == FighterState.Action.BARRAGE_FINISHER and s.is_attacking() and not s.is_barrage(), "a barrage held to its end finishes too")
+	var hits: int = _run(s, hold, fin.total_frames())
+	_check(hits == 1 and s.action != FighterState.Action.BARRAGE, "the finisher hits once and doesn't restart the barrage")
+	# Out of stamina: no finisher.
+	s = FighterState.new()
+	_run(s, hold, Combat.barrage.startup + 2)
+	s.stamina = 0
+	FighterSim.step(s, hold, Combat)
+	_check(s.action == FighterState.Action.NONE, "a barrage that runs out of stamina has no finisher")
+	# Blocked with stamina to spare: blockstun, not a guard break.
+	var guard := _buttons()
+	guard.guard = true
+	var d := FighterState.new()
+	_run(d, guard, 30)
+	var res: Dictionary = FighterSim.apply_hit(d, fin, true, Combat)
+	_check(res["result"] == FighterSim.HitResult.BLOCKED and d.action == FighterState.Action.BLOCKSTUN, "a guard blocks the finisher")
+	# Unblocked it knocks down: hits pass over the fallen, no grab, then back up.
+	d = FighterState.new()
+	res = FighterSim.apply_hit(d, fin, true, Combat)
+	_check(fin.knockdown and res["result"] == FighterSim.HitResult.HIT and d.action == FighterState.Action.KNOCKDOWN, "an unblocked finisher knocks down")
+	_check(FighterSim.apply_hit(d, Combat.jabs[0], true, Combat)["result"] == FighterSim.HitResult.IGNORED, "hits pass over a knocked-down fighter")
+	_check(not FighterSim.can_be_grabbed(d, Combat), "a knocked-down fighter can't be grabbed")
+	var press := _buttons()
+	press.light = true
+	_run(d, press, Combat.knockdown_frames - 2)
+	_check(d.action == FighterState.Action.KNOCKDOWN, "and can't act while down")
+	_run(d, _buttons(), 3)
+	_check(d.action == FighterState.Action.NONE, "then gets back up")
+	_check(Combat.knockdown_rise_frames < Combat.knockdown_frames, "getting up fits in the knockdown")
+	var kd: FighterState = FighterState.unpack(FighterState.new().pack())
+	kd.action = FighterState.Action.KNOCKDOWN
+	_check(FighterState.unpack(kd.pack()) != null, "a knockdown survives packing for the network")
+	# The knockout blow still knocks out.
+	d = FighterState.new()
+	d.hp = 1
+	_check(FighterSim.apply_hit(d, fin, true, Combat)["result"] == FighterSim.HitResult.KO and d.action == FighterState.Action.KO, "a finisher that empties health is a knockout")
+	# Packed state carries the new action.
+	s = FighterState.new()
+	_run(s, hold, 20)
+	FighterSim.step(s, _buttons(), Combat)
+	var back: FighterState = FighterState.unpack(s.pack())
+	_check(back != null and back.action == FighterState.Action.BARRAGE_FINISHER, "the finisher survives packing for the network")
+
+
 func _test_slow_time() -> void:
 	var idle := _buttons()
 	var s := FighterState.new()
@@ -928,6 +1116,143 @@ func _test_barrage_clash() -> void:
 	FighterSim.start_clash(e)
 	_run(e, idle, Combat.clash_frames + Combat.clash_ruling_timeout)
 	_check(e.action == FighterState.Action.NONE, "a clash with no ruling lets go")
+
+
+## Steps a CpuBrain's own fighter through `ticks` ticks against an opponent whose state
+## each tick comes from `their_at` (already delayed by the CPU's reaction, as it sees it).
+## Returns the CPU's state on the last tick.
+func _cpu_run(brain: CpuBrain, my: FighterState, their_at: Callable, ticks: int, dist: float = 1.5) -> FighterState:
+	for k: int in ticks:
+		var f := Codec.InputFrame.new()
+		var stick: Vector2 = brain.decide(my, their_at.call(k), dist, Vector2(0, -1), Combat, f)
+		brain.take_presses(f)
+		var b := _buttons()
+		b.light = f.light
+		b.heavy = f.heavy
+		b.dash = f.dash
+		b.grab = f.grab
+		b.guard = f.guard
+		b.barrage = f.barrage
+		b.breathe = f.breathe
+		b.move_dir = Vector3(stick.x, 0, stick.y)
+		brain.used(FighterSim.step(my, b, Combat))
+	return my
+
+
+## The state of a fighter `frame` ticks into `action` (NONE before frame 0).
+func _cpu_seen(action: FighterState.Action, frame: int, serial: int = 1) -> FighterState:
+	var s := FighterState.new()
+	FighterSim.reset(s, Combat)
+	if frame >= 0:
+		s.action = action
+		s.frame = frame
+		s.serial = serial
+	return s
+
+
+func _test_cpu_brain() -> void:
+	var tuning: CpuTuning = load("res://data/cpu_tuning.tres")
+	_check(tuning != null and tuning.reaction_ticks.size() == CpuBrain.DIFFICULTY_NAMES.size(), "cpu tuning loads, one value per difficulty")
+	var clamp_brain := CpuBrain.new(7)
+	_check(clamp_brain.difficulty == CpuBrain.Difficulty.HARD, "cpu difficulty is clamped")
+	# A heavy (a guard break) coming: a plain guard loses, so a good answer is a perfect
+	# block, a dodge, or a jab before it lands. Hard finds one far more often than Easy.
+	var heavy: MoveData = Combat.heavy
+	var good: Array[int] = [0, 0, 0]
+	var plain_guard_hard: int = 0
+	for level: int in 3:
+		for trial: int in 200:
+			var brain := CpuBrain.new(level, trial)
+			var r: int = tuning.reaction_ticks[level]
+			var my := FighterState.new()
+			FighterSim.reset(my, Combat)
+			my = _cpu_run(brain, my, func(k: int) -> FighterState: return _cpu_seen(FighterState.Action.HEAVY, k - r), heavy.startup)
+			var jab_out: bool = my.action == FighterState.Action.JAB and my.frame >= Combat.jabs[0].startup
+			if FighterSim.is_perfect_guard(my) or FighterSim.is_invulnerable(my, Combat) or jab_out:
+				good[level] += 1
+			elif level == CpuBrain.Difficulty.HARD and my.is_guarding():
+				plain_guard_hard += 1
+	_check(good[2] > 100 and good[2] > good[1] and good[1] >= good[0], "cpu answers a heavy well, more often on harder levels (%s)" % str(good))
+	_check(plain_guard_hard * 3 < good[2], "hard cpu mostly answers a guard break with more than a guard (%d guarded, %d answered)" % [plain_guard_hard, good[2]])
+	# A staggered opponent in reach gets punished, mostly with the heavy.
+	var punished: int = 0
+	for trial: int in 50:
+		var brain := CpuBrain.new(CpuBrain.Difficulty.HARD, trial)
+		var my := FighterState.new()
+		FighterSim.reset(my, Combat)
+		var stagger := func(k: int) -> FighterState:
+			var s: FighterState = _cpu_seen(FighterState.Action.STAGGERED, k)
+			s.stun = Combat.perfect_dodge_stagger_frames
+			return s
+		my = _cpu_run(brain, my, stagger, 6)
+		if my.action == FighterState.Action.HEAVY or my.action == FighterState.Action.JAB:
+			punished += 1
+	_check(punished >= 35, "hard cpu punishes a stagger (%d of 50)" % punished)
+	# Caught in a grab: it presses grab to break inside the window, Hard more than Easy.
+	var broke: Array[int] = [0, 0, 0]
+	for level: int in [0, 2]:
+		for trial: int in 100:
+			var brain := CpuBrain.new(level, trial)
+			var my := FighterState.new()
+			FighterSim.reset(my, Combat)
+			var thrower := FighterState.new()
+			FighterSim.reset(thrower, Combat)
+			FighterSim.start_throw(thrower, my, Combat)
+			for k: int in Combat.throw_break_frames + 2:
+				var f := Codec.InputFrame.new()
+				brain.decide(my, thrower, 0.9, Vector2(0, -1), Combat, f)
+				brain.take_presses(f)
+				var b := _buttons()
+				b.grab = f.grab
+				var res: FighterSim.StepResult = FighterSim.step(my, b, Combat)
+				brain.used(res)
+				if res.broke_free:
+					broke[level] += 1
+					break
+	_check(broke[2] > broke[0] and broke[2] > 50, "cpu breaks grabs, hard more than easy (%s)" % str(broke))
+	# Knocked you out of reach: Hard breathes for Hamon, Easy never does.
+	var breathed: Array[int] = [0, 0, 0]
+	for level: int in [0, 2]:
+		for trial: int in 50:
+			var brain := CpuBrain.new(level, trial)
+			var my := FighterState.new()
+			FighterSim.reset(my, Combat)
+			var knocked := func(k: int) -> FighterState:
+				var s: FighterState = _cpu_seen(FighterState.Action.HITSTUN, k)
+				s.stun = 40
+				return s
+			my = _cpu_run(brain, my, knocked, 10, 5.0)
+			if my.action == FighterState.Action.BREATHE:
+				breathed[level] += 1
+	_check(breathed[2] >= 35 and breathed[0] == 0, "hard cpu breathes when you're knocked back (%s)" % str(breathed))
+	# Hard with the meter for the special spends it on the heavy, not on a jab's strike.
+	var spent_special: int = 0
+	for trial: int in 50:
+		var brain := CpuBrain.new(CpuBrain.Difficulty.HARD, trial)
+		var my := FighterState.new()
+		FighterSim.reset(my, Combat)
+		my.hamon = CombatTuning.hamon_units(Combat.hamon_special_cost + 10.0)
+		for k: int in 200:
+			my = _cpu_run(brain, my, func(_k: int) -> FighterState: return _cpu_seen(FighterState.Action.NONE, -1), 1, 1.5)
+			if my.action == FighterState.Action.HAMON_SPECIAL or my.action == FighterState.Action.HAMON_STRIKE:
+				break
+		if my.action == FighterState.Action.HAMON_SPECIAL:
+			spent_special += 1
+	_check(spent_special >= 30, "hard cpu saves a full meter for the Hamon special (%d of 50)" % spent_special)
+	# In a clash it mashes barrage at its difficulty's pace.
+	var masher := CpuBrain.new(CpuBrain.Difficulty.NORMAL, 1)
+	var clash := FighterState.new()
+	FighterSim.reset(clash, Combat)
+	FighterSim.start_clash(clash)
+	var presses: int = 0
+	var was: bool = false
+	for k: int in 60:
+		var f := Codec.InputFrame.new()
+		masher.decide(clash, clash, 1.0, Vector2(0, -1), Combat, f)
+		if f.barrage and not was:
+			presses += 1
+		was = f.barrage
+	_check(presses == ceili(60.0 / tuning.clash_mash_period[1]), "cpu mashes in a clash (%d presses a second)" % presses)
 
 
 func _test_grab() -> void:
@@ -1289,3 +1614,36 @@ func _test_replay_clip_files() -> void:
 		DirAccess.remove_absolute(root.path_join(name))
 	DirAccess.remove_absolute(path)
 	DirAccess.remove_absolute(root)
+
+
+## Every mocap key track (tools/mocap/retarget.py) loads and plays as a kick track would:
+## keys sorted on u from 0 to 3, every pose part a real rig part, a credit for the data.
+func _test_mocap_tracks() -> void:
+	var dir: String = "res://data/animation/mocap"
+	var files: PackedStringArray = DirAccess.get_files_at(dir)
+	var n: int = 0
+	for file: String in files:
+		if not file.ends_with(".tres"):
+			continue
+		n += 1
+		var t: KeyTrack = load(dir.path_join(file)) as KeyTrack
+		_check(t != null and t.keys.size() >= 4, "mocap %s: loads as a KeyTrack with keys" % file)
+		if t == null:
+			continue
+		var last: float = -1.0
+		var ok_parts: bool = true
+		var ok_values: bool = true
+		for k: Dictionary in t.keys:
+			var u: float = float(k.get("u", -1.0))
+			_check(u > last and u >= 0.0 and u <= 3.0, "mocap %s: keys rise on u inside 0..3" % file)
+			last = u
+			for part: String in k.get("pose", {}):
+				ok_parts = ok_parts and CharacterModel.PART_NODES.has(part)
+				ok_values = ok_values and k["pose"][part] is Vector3
+			ok_values = ok_values and k.get("hips", Vector3.ZERO) is Vector3
+		_check(ok_parts, "mocap %s: every pose part is a rig part" % file)
+		_check(ok_values, "mocap %s: rotations and hips are Vector3" % file)
+		_check(is_equal_approx(float(t.keys[0]["u"]), 0.0) and is_equal_approx(float(t.keys[-1]["u"]), 3.0), "mocap %s: track spans the whole move" % file)
+		_check(t.license != "" and t.credit != "" and t.source != "", "mocap %s: source, licence and credit noted" % file)
+		_check(t.mocap_frames.size() == 4, "mocap %s: records its four mocap cut frames" % file)
+	_check(n > 0, "mocap: the library has tracks")

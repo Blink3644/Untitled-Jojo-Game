@@ -69,12 +69,40 @@ All design decisions: `docs/game-design.md`, organized by milestone. Before star
 - Blocking reduces damage and is broken by specific guard-break moves
 - When I say something "feels off," change one tunable at a time and tell me which value changed
 
+## Standing Rules (from Elijah, the owner)
+- Priorities: 1. quality, 2. token efficiency. Never trade the first for the second. The "Token Efficiency" section below has the how.
+- Diagnose first, always: when something looks wrong, work out WHY, tell Elijah the diagnosis and the fix you'd make, then wait for his OK before changing anything.
+- Use installed skills wherever they fit: `godot-optimization` (perf, destruction), `systematic-debugging` (any bug), `code-review` (before a PR), `verification-before-completion` (before saying "done"). Starting a thread with the right skill named is part of the job.
+- Fresh threads: new work starts in a new thread with a short carried-over summary, not on top of a long one.
+- Reviews are lean: one half-speed clip plus one storyboard (key frames), numbers before renders. Onion skins are optional and never the main visual. Elijah often reviews on an iPhone, so keep images readable small.
+- Every move or animation change: read `docs/animation-guide.md` first, compare against mocap (`/mnt/project-files/mocap/README.md`), run the anim lint (`lint=1`), measure the real contact height with `tools/clip.sh`, and make the `hit_zones` tag and flinch match it. Report the numbers with the review. Animation takes several rounds, so catch problems before he sees it.
+- Learning rule: when a mistake or fix teaches something, add a row to the mistakes table in `docs/animation-guide.md` (or the relevant doc) before finishing the thread.
+- Destruction goal: procedural, emergent destruction like THE FINALS. Columns bow deep and crack realistically, driven by load and stress, never scripted.
+- Git: one `claude/<feature>` branch per piece of work, PR into `main`, assign Elijah as reviewer. Ask before adding systems, packages or addons. Keep `project.godot` edits minimal and name each one. Docs, tool and test PRs skip the `changes/` note.
+
 ## Workflow
 - Before coding a feature, state the plan in a few bullets and the files you will touch
 - After changes, run the project headless (`godot --headless`) to catch script errors, and run tests in `tests/`
 - Commit after each working step with a clear message
 - End each session by updating `docs/progress.md`: what works, what's next, known bugs
 - Every PR a player could notice adds a note file in `changes/` (one plain sentence per line, `New:` / `Changed:` / `Fixed:`; see `changes/README.md`). Releases turn these into the in-game "What's new" card
+
+## Token Efficiency
+Elijah wants every session lean. Docs and tooling rules, not gameplay.
+- Start cloud sessions with `eval "$(tools/cloud_setup.sh)"` (Godot cached in `/mnt/project-files/cache/`, models staged, project imported once). Don't set these up by hand.
+- Numbers before pixels: run the headless tests, the `[contact]` check and `lint=1` first. Render only after they pass, and fix what they flag before showing anything.
+- One review = one half-speed clip + one storyboard. Skip full-speed, onion skins and extra variants unless asked. Look at the storyboard image once; open the video only if motion between key frames is in question.
+- Read line ranges (`Read` with offset/limit, or `grep -n` first), never whole big files. `docs/progress.md` and `docs/art-direction.md` are large: read the section you need.
+- Use agents for the grunt work: searches, file reads, log scans and render-and-measure loops (run clip, report `[contact]`/lint numbers) go to a cheaper subagent (`Explore`, or `model: haiku`/`sonnet`). Keep the main model for judging animation and design, and for deciding what to change. Give agents exact questions and ask for a short answer; skip them for work that takes one or two tool calls.
+- Character models are cached in `/mnt/project-files/art/models_anim_ready/characters_unzipped/` (josuke, dio; `characters_shoulderfix/` is the same plus PR 56's shoulder arms, use `cloud_setup.sh shoulderfix=1`). `cloud_setup.sh` copies them; never re-stage from the PC unless a model changed.
+- Don't re-run what didn't change: no test/lint/render repeats when no file changed. After a failure, re-run only the failing tests or the one move.
+- Batch independent tool calls in one turn. Keep replies short: result first, no replaying the work.
+- Clip renders cost 20-40 s each; try the `compat` renderer first and use `renderer=forward` only for glow/HDR FX.
+- Render only on approval: send numbers and one still first; film the clip once the diagnosis is right (rendering is the costliest step). Lint is a gate: a move doesn't reach Elijah while the checker flags anything unexplained.
+- Cheap models for routine threads (setup, PR merges, releases, lint runs): Sonnet or Haiku. Opus stays for animation and design judgment.
+- Cap replies at about 10 lines and link files instead of describing them.
+- Keep one topic in one thread and resolve finished threads; each new thread re-reads the repo and memory. Merge approved PRs promptly so stacked branches don't need rebases and retests. Elijah can approve in batches ("OK to all three").
+- Follow-up (not built): a shared render queue that films several moves in one Godot launch instead of one launch per clip.
 
 ## Mockup and Review Clips
 Film moves with one command instead of writing a one-off recorder:
@@ -84,6 +112,7 @@ Film moves with one command instead of writing a one-off recorder:
 - A move the game can't play yet: extend `tools/clip_move.gd` (keyframe tracks over the stance, see `tools/clip_moves/grab.gd`) and pass `move=res://tools/clip_moves/<name>.gd`.
 - `renderer=forward` for glow/HDR effects (slower). Needs pack models with parts; the script copies them from the project's models_anim_ready folder.
 - Review the storyboard first (one image); open the video only when motion between key frames is in question.
+- Contact-point check, for every move you add or change: `tools/clip.sh` prints a `[contact]` line per hit (striking limb height vs the victim's neck and waist). The move's `hit_zones` tag in `data/combat/` must match it (head: at the chin or higher, within ~10 cm of the neck joint; chest: the rest of the way down to about halfway between neck and waist; gut: from there to ~15 cm below the waist). If they disagree, re-aim the strike (`aim_head_pose` / `aim_gut_pose`) or fix the tag, never leave a flinch that doesn't match where the hit lands. Put the numbers in the PR.
 
 ## Output Preferences
 - Short summaries: what changed, how to test it, what to try in-game

@@ -261,6 +261,24 @@ extends Resource
 ## A body hit (knee, heavy, gut shot) laid on instead of hit_pose: the chest folds forward
 ## over the blow, the chin drops, the arms pull in. X is flipped for hits from behind.
 @export var hit_body_pose: Dictionary = {}
+## A hit that lands on the chest (HitSpot): the chest rocks back from the blow, the head
+## follows less (degrees added, back = +x, like hit_pose).
+@export var hit_chest_pose: Dictionary = {}
+## A hit that lands on the legs (a low kick): the lead knee buckles and the body dips
+## toward it (degrees added, like hit_pose). The hips sink hit_legs_sink metres and are
+## pushed back hit_legs_push_scale times as far as a head hit.
+@export var hit_legs_pose: Dictionary = {}
+@export var hit_legs_sink: float = 0.06
+@export var hit_legs_push_scale: float = 0.4
+## Added to a jab's or heavy's strike pose (right hand; mirrored for the left) when the
+## move lands on the head or the gut (MoveData.hit_zones): the fist rises to the face or
+## sinks into the body. The authored poses land on the chest.
+@export var aim_head_pose: Dictionary = {}
+@export var aim_gut_pose: Dictionary = {}
+## The turned takes of a hit (see RigAnimator.hit_by) tilt the head this far sideways
+## (degrees) and play the zone's pose at this size.
+@export var hit_variant_roll: float = 8.0
+@export var hit_variant_scale: float = 0.85
 ## Body hits drive the hips back this much more (times the push) and sink them (metres).
 @export var hit_body_push_scale: float = 1.3
 @export var hit_body_sink: float = 0.04
@@ -304,12 +322,93 @@ extends Resource
 @export var stagger_push: Vector2 = Vector2(0.08, 0.03)
 ## Dash jab: a long lunging straight (right-hand pose, mirrored for the left).
 @export var dash_jab_pose: Dictionary = {}
+## Barrage finisher: a power straight (right-hand pose, mirrored), and its wind-up
+## (empty: the heavy's). Mockup options: tools/clip_moves/finisher_options.gd.
+@export var finisher_chamber_pose: Dictionary = {}
+@export var finisher_pose: Dictionary = {}
+## Knocked down and still flying back: how far the body leans back (degrees), before it
+## lands and falls flat.
+@export var knockdown_fly_lean: float = 35.0
 ## Flying knee: the rear knee drives up while the hands pull down; the body hops (m).
 @export var knee_chamber_pose: Dictionary = {}
 @export var knee_pose: Dictionary = {}
 @export var knee_hop: float = 0.1
 ## The crouch before the knee leaves the ground (metres the hips sink in the chamber).
 @export var knee_dip: float = 0.05
+## Kicks (the right leg; mirrored for the left): the knee chambers up, then the leg snaps
+## out. Front kick: a push kick, heel into the gut. Low kick: a round kick, the hips turn
+## over and the shin swings into the thigh. The kicking leg runs on the arm's clock.
+@export var front_kick_chamber_pose: Dictionary = {}
+@export var front_kick_pose: Dictionary = {}
+@export var low_kick_chamber_pose: Dictionary = {}
+@export var low_kick_pose: Dictionary = {}
+## How far the hips travel forward (x) and down (y) into a kick, metres (like heavy_body_shift).
+@export var kick_body_shift: Vector2 = Vector2(0.06, 0.0)
+## After contact the kicking leg snaps back to a re-chambered knee (the recoil pose) over
+## kick_recoil_frames, then sets down, done by kick_recoil_end of the recovery. Empty: the
+## leg drops straight back to the stance.
+@export var front_kick_recoil_pose: Dictionary = {}
+@export var low_kick_recoil_pose: Dictionary = {}
+@export var kick_recoil_frames: float = 5.0
+@export var kick_recoil_end: float = 0.75
+## Frames a kick holds at full extension after its active frames (punches: follow_frames).
+@export var kick_follow_frames: int = 4
+## The round kick's speed curve (Elijah 2026-12-18: slow wind-up, readable chamber, fast
+## whip, snap back, heavy settle). Startup frames 0..chamber_frames carry the track from
+## u 0 to round_kick_chamber_u (wind-up), the knee then holds for chamber_hold frames
+## (to round_kick_chamber_end_u) and the rest of the startup whips to contact (u 1).
+## After the active frames the first round_kick_snap_frames of recovery cover
+## round_kick_snap_u of the track (the leg snapping off), the rest settles slowly.
+@export var round_kick_chamber_frames: int = 12
+@export var round_kick_chamber_hold: int = 3
+@export var round_kick_chamber_u: float = 0.55
+@export var round_kick_chamber_end_u: float = 0.6
+@export var round_kick_snap_frames: int = 6
+@export var round_kick_snap_u: float = 0.35
+## Frames the round kick holds at full extension after its active frames (kick_follow_frames
+## is the other kicks' value).
+@export var round_kick_follow_frames: int = 0
+## The round kick's foot stops at the opponent's body: how far in front of the hips it
+## reaches at contact unpulled (metres, measured), how deep the body's front is from the
+## opponent's centre, and the most the hips may draw back to make room.
+@export var round_kick_foot_reach: float = 1.0
+@export var round_kick_contact_depth: float = 0.18
+@export var round_kick_pull_max: float = 0.35
+## Degrees added to the kicking side's arm while the knee re-chambers after contact, so
+## the hand stays clear of the shin (right side; mirrored for the left).
+@export var round_kick_arm_clear: Vector3 = Vector3(-15, 0, 0)
+## The front kick's speed curve, foot stop and hold: the same tunables as the round kick's
+## above (Elijah 2026-12-18: the front kick plays the CMU 135_04 mocap with the round kick's
+## snap). Its track chambers at u 0.78 (knee up, shin folded), so the whip from there
+## to contact is the shin opening.
+@export var front_kick_chamber_frames: int = 7
+@export var front_kick_chamber_hold: int = 2
+@export var front_kick_chamber_u: float = 0.75
+@export var front_kick_chamber_end_u: float = 0.8
+@export var front_kick_snap_frames: int = 5
+@export var front_kick_snap_u: float = 0.3
+@export var front_kick_follow_frames: int = 2
+@export var front_kick_foot_reach: float = 1.1
+@export var front_kick_contact_depth: float = 0.18
+@export var front_kick_pull_max: float = 0.35
+## Share of a kick's wind-up spent rising into the chamber (the rest is a slow creep).
+## High, so the knee keeps travelling up instead of parking in the chamber.
+@export var kick_wind_share: float = 0.85
+## Keyframe tracks for the kicks (right leg; mirrored for the left). When set, the kick
+## plays this track instead of the chamber/strike/recoil poses: every part follows one
+## smooth curve through the keys and lands exactly on it. Each key: {"u": time (0..1
+## startup, 1..2 active + hold, 2..3 recovery), "pose": {part: degrees, absolute like
+## stance_pose}, "hips": Vector3 metres the hips move (x right, y up, z back), "heel":
+## 0..1 the support heel lifts, "turn": degrees the support foot turns out}.
+## The front kick is CMU mocap 135_04 aimed at the gut (tools/mocap/retarget.py
+## front_kick_gut_135_04, data/animation/mocap/front_kick_gut_135_04.tres).
+@export var front_kick_keys: Array = []
+@export var low_kick_keys: Array = []
+## The heavy round kick (stick forward + kick), made from CMU mocap 135_07 by
+## tools/mocap/retarget.py round_kick_135_07 (data/animation/mocap/round_kick_135_07.tres).
+@export var round_kick_keys: Array = []
+## Metres the support ankle rises at heel 1 (up onto the ball of the foot).
+@export var kick_heel_lift: float = 0.06
 ## Barrage clash: braced legs and a lean into the other barrage, laid over the barrage.
 @export var clash_pose: Dictionary = {}
 @export var clash_drop: float = 0.08

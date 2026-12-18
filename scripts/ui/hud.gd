@@ -45,8 +45,8 @@ func _ready() -> void:
 
 func _build() -> void:
 	_ping_label.position = Vector2(30, 100)
-	_controls_label.text = "LMB jab   R heavy   E barrage (hold)   F guard (hold)   Q dash   G grab   T Donut   C breathe   Tab lock-on   Space jump   Shift sprint   Esc menu"
-	_controls_label.tooltip_text = "Hold breathe to charge Hamon. Once charged, your next jab is a Hamon strike and your next heavy (at a fuller charge) is the Hamon special.\nF8 saves the last 15 seconds as a clip for bug reports.\nController: X jab, Y heavy, RB barrage, LB guard, B dash, RT grab, D-pad up Donut, LT breathe, R3 lock-on, A jump, L3 sprint, Share save clip"
+	_controls_label.text = "LMB jab   R heavy   E barrage (hold)   F guard (hold)   Q dash   G grab   V kick (S+V low, W+V round kick)   T Donut   C breathe   Tab lock-on   Space jump   Shift sprint   Esc menu"
+	_controls_label.tooltip_text = "Hold breathe to charge Hamon. Once charged, your next jab is a Hamon strike and your next heavy (at a fuller charge) is the Hamon special.\nF8 saves the last 15 seconds as a clip for bug reports.\nController: X jab, Y heavy, RB barrage, LB guard, B dash, RT grab, D-pad down kick (stick back for a low kick, forward for a round kick), D-pad up Donut, LT breathe, R3 lock-on, A jump, L3 sprint, Share save clip"
 	for side: int in 2:
 		var bar := HealthBar.new()
 		bar.size = Vector2(BAR_WIDTH, BAR_HEIGHT)
@@ -174,7 +174,8 @@ func _update_banner() -> void:
 		_banner.visible = true
 		_banner.text = "K.O."
 		_banner_sub.visible = true
-		var winner: String = Lobby.players.get(_arena.round_winner, "Someone")
+		var winner_player: Player = _arena.get_player(_arena.round_winner)
+		var winner: String = Lobby.players.get(_arena.round_winner, winner_player.display_name if winner_player != null else "Someone")
 		_banner_sub.text = "%s wins the round" % winner
 		_banner_count.visible = true
 		_banner_count.text = "Next round in %d" % ceili(_arena.reset_left)

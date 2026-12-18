@@ -1,0 +1,80 @@
+{
+ "note": "Joint pivots (metres, rig space: x right, y up, z back) of the reference rig the mocap tool aims bones with. Taken from the josuke model's part pivots; only the bone directions and leg length matter.",
+ "pivots": {
+  "arm_l": [
+   -0.2169,
+   1.4025,
+   0.032
+  ],
+  "arm_r": [
+   0.2164,
+   1.425,
+   0.0307
+  ],
+  "foot_l": [
+   -0.1002,
+   0.105,
+   0.0449
+  ],
+  "foot_r": [
+   0.1061,
+   0.105,
+   0.0446
+  ],
+  "forearm_l": [
+   -0.2629,
+   1.1891,
+   0.0362
+  ],
+  "forearm_r": [
+   0.2694,
+   1.1827,
+   0.0354
+  ],
+  "hand_l": [
+   -0.3058,
+   1.0166,
+   0.0256
+  ],
+  "hand_r": [
+   0.3124,
+   0.9864,
+   0.0261
+  ],
+  "head": [
+   0.003,
+   1.5924,
+   0.0214
+  ],
+  "hips": [
+   0.0075,
+   0.8526,
+   0.0075
+  ],
+  "leg_l": [
+   -0.1007,
+   0.8526,
+   -0.0045
+  ],
+  "leg_r": [
+   0.111,
+   0.8526,
+   -0.0045
+  ],
+  "shin_l": [
+   -0.1053,
+   0.45,
+   0.0446
+  ],
+  "shin_r": [
+   0.1123,
+   0.45,
+   0.0441
+  ],
+  "torso": [
+   0.0032,
+   1.005,
+   -0.0036
+  ]
+ }
+}

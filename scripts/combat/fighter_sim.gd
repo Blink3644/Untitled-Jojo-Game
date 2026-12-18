@@ -33,6 +33,7 @@ class StepResult:
 	## Buffered presses this tick used up (the client clears its buffers for these).
 	var used_light: bool = false
 	var used_heavy: bool = false
+	var used_kick: bool = false
 	var used_dash: bool = false
 	var used_grab: bool = false
 	var used_special: bool = false
@@ -53,6 +54,8 @@ class Buttons:
 	var dash: bool = false
 	## Buffered press: grab (beats a guard, loses to strikes), or break a grab just caught in.
 	var grab: bool = false
+	## Buffered press: a front kick, or a low kick with the stick held away from the facing.
+	var kick: bool = false
 	## Buffered press: the special move (Donut), when it's off cooldown.
 	var special: bool = false
 	var barrage: bool = false
@@ -60,6 +63,8 @@ class Buttons:
 	## Held: breathe to charge Hamon (attacks spend it whenever the meter is high enough).
 	var breathe: bool = false
 	var sprint: bool = false
+	## The stick as pressed, camera-relative (y > 0 is back, toward the camera).
+	var stick: Vector2 = Vector2.ZERO
 	## Stick direction in world space (length 0..1), for the dash and sprint.
 	var move_dir: Vector3 = Vector3.ZERO
 	## Where the fighter wants to face (yaw), for a back-dash when the stick is idle.
@@ -103,7 +108,7 @@ static func step(s: FighterState, b: FighterSim.Buttons, t: CombatTuning) -> Ste
 			s.frame += 1
 			_body(s, b, t, r)
 			return r
-		A.HITSTUN, A.BLOCKSTUN, A.GUARD_BROKEN, A.STAGGERED:
+		A.HITSTUN, A.BLOCKSTUN, A.GUARD_BROKEN, A.STAGGERED, A.KNOCKDOWN:
 			s.frame += 1
 			if s.frame < s.stun:
 				if s.action == A.BLOCKSTUN and s.rush_answer > 0 and b.barrage and s.barrage_cd == 0 and s.stamina > 0 and t.barrage != null:
@@ -115,7 +120,7 @@ static func step(s: FighterState, b: FighterSim.Buttons, t: CombatTuning) -> Ste
 					return r
 			else:
 				_set_action(s, A.NONE, false)
-		A.JAB, A.HEAVY, A.HAMON_STRIKE, A.HAMON_SPECIAL, A.DASH_JAB, A.DASH_HEAVY, A.GRAB, A.DONUT:
+		A.JAB, A.HEAVY, A.HAMON_STRIKE, A.HAMON_SPECIAL, A.DASH_JAB, A.DASH_HEAVY, A.GRAB, A.BARRAGE_FINISHER, A.FRONT_KICK, A.LOW_KICK, A.ROUND_KICK, A.DONUT:
 			s.frame += 1
 			if s.frame >= move_of(s, t).total_frames():
 				_set_action(s, A.NONE, false)
@@ -176,7 +181,11 @@ static func step(s: FighterState, b: FighterSim.Buttons, t: CombatTuning) -> Ste
 			s.frame += 1
 			var past_startup: bool = s.frame > move_of(s, t).startup
 			if s.frame >= t.barrage_max_frames or (past_startup and not b.barrage) or s.stamina <= 0:
-				_set_action(s, A.NONE, false)
+				# Let go (or held to the end): one last, harder punch. Out of stamina: none.
+				if s.stamina > 0 and t.barrage_finisher != null:
+					_set_action(s, A.BARRAGE_FINISHER, true)
+				else:
+					_set_action(s, A.NONE, false)
 				s.barrage_cd = t.barrage_cooldown
 		A.DASH:
 			s.frame += 1
@@ -239,6 +248,15 @@ static func step(s: FighterState, b: FighterSim.Buttons, t: CombatTuning) -> Ste
 		r.used_light = true
 	elif b.barrage and from_dash and has_stamina and s.barrage_cd == 0 and t.dash_barrage != null:
 		_set_action(s, A.DASH_BARRAGE, true)
+	elif b.kick and free and has_stamina and t.front_kick != null and t.low_kick != null:
+		var kick: int = A.FRONT_KICK
+		if is_holding_back(b, t):
+			kick = A.LOW_KICK
+		elif is_holding_forward(b, t) and t.round_kick != null:
+			kick = A.ROUND_KICK
+		_set_action(s, kick, true)
+		_spend(s, t, move_of(s, t).stamina_cost)
+		r.used_kick = true
 	elif b.heavy and free and has_stamina and t.heavy != null:
 		_set_action(s, A.HEAVY, true)
 		_spend(s, t, t.heavy.stamina_cost)
@@ -285,7 +303,7 @@ static func step(s: FighterState, b: FighterSim.Buttons, t: CombatTuning) -> Ste
 ## can call it on the ticks that don't advance the fight).
 static func _body(s: FighterState, b: FighterSim.Buttons, t: CombatTuning, r: StepResult) -> void:
 	match s.action:
-		A.KO, A.HITSTUN, A.BLOCKSTUN, A.GUARD_BROKEN, A.STAGGERED, A.CLASH, A.THROWING, A.GRABBED, A.DONUT_HOLD, A.IMPALED:
+		A.KO, A.HITSTUN, A.BLOCKSTUN, A.GUARD_BROKEN, A.STAGGERED, A.CLASH, A.THROWING, A.GRABBED, A.KNOCKDOWN, A.DONUT_HOLD, A.IMPALED:
 			_freeze(r)
 		A.NONE:
 			r.can_sprint = s.stamina > 0
@@ -364,9 +382,29 @@ static func move_of(s: FighterState, t: CombatTuning) -> MoveData:
 			return t.hamon_special
 		A.GRAB:
 			return t.grab
+		A.BARRAGE_FINISHER:
+			return t.barrage_finisher
+		A.FRONT_KICK:
+			return t.front_kick
+		A.LOW_KICK:
+			return t.low_kick
+		A.ROUND_KICK:
+			return t.round_kick
 		A.DONUT:
 			return t.donut
 	return null
+
+
+## Whether the stick is pulled back, toward the camera (S, or the stick down): the low
+## kick's input. Camera-relative, so it reads the same locked on (away from the target)
+## or not (where the facing follows the stick).
+static func is_holding_back(b: FighterSim.Buttons, t: CombatTuning) -> bool:
+	return b.stick.y > t.kick_back_threshold
+
+
+## Whether the stick is pushed forward (W, or the stick up): the heavy round kick's input.
+static func is_holding_forward(b: FighterSim.Buttons, t: CombatTuning) -> bool:
+	return b.stick.y < -t.kick_forward_threshold
 
 
 ## Whether hits pass through the fighter right now (the dash's i-frames).
@@ -384,7 +422,7 @@ enum HitResult { IGNORED, HIT, BLOCKED, GUARD_BROKEN, KO, DODGED, PERFECT_BLOCK,
 ## it ends the attacker's move (apply_dodged), and on PERFECT_BLOCK
 ## and PERFECT_DODGE, starts slow time for everyone (start_slow).
 static func apply_hit(target: FighterState, m: MoveData, from_front: bool, t: CombatTuning) -> Dictionary:
-	if target.action == A.KO:
+	if target.action == A.KO or target.action == A.KNOCKDOWN:
 		return {"result": HitResult.IGNORED, "damage": 0, "blocked": false}
 	if is_invulnerable(target, t):
 		var perfect: bool = target.frame < t.perfect_dash_frames
@@ -414,6 +452,9 @@ static func apply_hit(target: FighterState, m: MoveData, from_front: bool, t: Co
 			damage = roundi(m.damage * m.chip)
 			_set_action(target, A.BLOCKSTUN, true)
 			target.stun = m.blockstun
+	elif m.knockdown:
+		_set_action(target, A.KNOCKDOWN, true)
+		target.stun = t.knockdown_frames
 	else:
 		_set_action(target, A.HITSTUN, true)
 		target.stun = m.hitstun
@@ -541,7 +582,7 @@ static func can_be_grabbed(s: FighterState, t: CombatTuning) -> bool:
 			return true
 		A.DASH:
 			return not is_invulnerable(s, t)
-		A.KO, A.HITSTUN, A.BLOCKSTUN, A.GUARD_BROKEN, A.STAGGERED, A.CLASH, A.THROWING, A.GRABBED, A.BARRAGE, A.DASH_BARRAGE, \
+		A.KO, A.HITSTUN, A.BLOCKSTUN, A.GUARD_BROKEN, A.STAGGERED, A.CLASH, A.THROWING, A.GRABBED, A.BARRAGE, A.DASH_BARRAGE, A.KNOCKDOWN, \
 				A.DONUT_HOLD, A.IMPALED:
 			return false
 	var m: MoveData = move_of(s, t)

@@ -16,6 +16,8 @@ const HOST_MODEL_ID: String = "duelist_a"
 const CLIENT_MODEL_ID: String = "duelist_b"
 ## The training dummy's player id. Real peer ids are random, so this one is just reserved.
 const DUMMY_ID: int = 999_999_999
+## The CPU opponent's id (host-driven by CpuBrain, like the dummy, but it fights for real).
+const CPU_ID: int = 999_999_998
 const MAX_SNAPSHOTS: int = 30
 const STATS_INTERVAL_S: float = 5.0
 ## Host: positions kept for lag compensation, one per physics tick (0.5 s).
@@ -30,7 +32,7 @@ const A := FighterState.Action
 
 var peer_id: int = 1
 ## Host only: drives the training dummy (see DummyBrain). Null for real players.
-var brain: DummyBrain = null
+var brain: FighterBrain = null
 ## Host: physics ticks this player has simulated, and the tick of its latest fresh guard
 ## or dash press (for the dummy's timing readout).
 var sim_ticks: int = 0
@@ -61,6 +63,7 @@ var _heavy_buffer: float = 0.0
 var _dash_buffer: float = 0.0
 var _grab_buffer: float = 0.0
 var _special_buffer: float = 0.0
+var _kick_buffer: float = 0.0
 ## Where the local player last chose to face (kept while the stick is idle).
 var _input_face: float = 0.0
 
@@ -170,6 +173,15 @@ func is_dummy() -> bool:
 	return peer_id == DUMMY_ID
 
 
+func is_cpu() -> bool:
+	return peer_id == CPU_ID
+
+
+## Driven by the host's computer (dummy or CPU): no client, no ping, no lag compensation.
+func is_bot() -> bool:
+	return peer_id == DUMMY_ID or peer_id == CPU_ID
+
+
 func facing_yaw() -> float:
 	return _facing_yaw
 
@@ -214,6 +226,8 @@ func _simulate(f: NetCodec.InputFrame) -> FighterSim.StepResult:
 	b.dash = f.dash
 	b.grab = f.grab
 	b.special = f.special
+	b.kick = f.kick
+	b.stick = f.move
 	b.barrage = f.barrage
 	b.guard = f.guard
 	b.breathe = f.breathe
@@ -244,8 +258,11 @@ func _simulate(f: NetCodec.InputFrame) -> FighterSim.StepResult:
 		var accel: float = movement.ground_accel if _grounded else movement.air_accel
 		horizontal = horizontal.move_toward(dir * speed, accel * fdt)
 	else:
-		# Knocked back or knocked out: slide to a stop.
-		horizontal = horizontal.move_toward(Vector3.ZERO, combat.knockback_friction * fdt)
+		# Knocked back or knocked out: slide to a stop. Knocked down: fly, then land and stop.
+		var friction: float = combat.knockback_friction
+		if fight.action == FighterState.Action.KNOCKDOWN:
+			friction = combat.knockdown_land_friction if _grounded else combat.knockdown_air_friction
+		horizontal = horizontal.move_toward(Vector3.ZERO, friction * fdt)
 	horizontal = _keep_apart(horizontal)
 	velocity.x = horizontal.x
 	velocity.z = horizontal.z
@@ -320,6 +337,8 @@ func _gather_input(delta: float) -> NetCodec.InputFrame:
 			_grab_buffer = combat.attack_buffer_time
 		if Input.is_action_just_pressed(&"special"):
 			_special_buffer = combat.attack_buffer_time
+		if Input.is_action_just_pressed(&"kick"):
+			_kick_buffer = combat.attack_buffer_time
 	f.yaw = _camera_rig.yaw if _camera_rig != null else 0.0
 	f.jump = _jump_buffer > 0.0
 	f.light = _light_buffer > 0.0
@@ -327,12 +346,14 @@ func _gather_input(delta: float) -> NetCodec.InputFrame:
 	f.dash = _dash_buffer > 0.0
 	f.grab = _grab_buffer > 0.0
 	f.special = _special_buffer > 0.0
+	f.kick = _kick_buffer > 0.0
 	_jump_buffer = maxf(0.0, _jump_buffer - delta)
 	_light_buffer = maxf(0.0, _light_buffer - delta)
 	_heavy_buffer = maxf(0.0, _heavy_buffer - delta)
 	_dash_buffer = maxf(0.0, _dash_buffer - delta)
 	_grab_buffer = maxf(0.0, _grab_buffer - delta)
 	_special_buffer = maxf(0.0, _special_buffer - delta)
+	_kick_buffer = maxf(0.0, _kick_buffer - delta)
 	# Face the lock-on target, else the way we move, else keep the last facing.
 	if lock_target != null and not is_instance_valid(lock_target):
 		lock_target = null
@@ -380,6 +401,10 @@ func _bot_input(f: NetCodec.InputFrame) -> void:
 		f.move = toward
 	if beat == 10 or beat == 22 or beat == 34:
 		_light_buffer = movement.input_buffer_time
+	elif beat == 64 and cycle % 2 == 0:
+		# Kicks on even cycles (no grab then): front, low and round kicks in turn (the stick
+		# is set below). The heavy at 80 waits for the kick to end.
+		_kick_buffer = movement.input_buffer_time
 	elif beat == 80:
 		_heavy_buffer = movement.input_buffer_time
 	elif beat == 60 and cycle % 2 == 1 and Vector2(to.x, to.z).length() < 1.3:
@@ -394,6 +419,16 @@ func _bot_input(f: NetCodec.InputFrame) -> void:
 			_light_buffer = movement.input_buffer_time
 		else:
 			_heavy_buffer = movement.input_buffer_time
+	# Kick direction while the press waits: back (low kick), forward (round kick) or none
+	# (front kick), in turn over the kicking cycles.
+	if beat >= 64 and beat < 68 and cycle % 2 == 0:
+		match cycle % 6:
+			2:
+				f.move = Vector2(0.0, 1.0)
+			4:
+				f.move = Vector2(0.0, -1.0)
+			_:
+				f.move = Vector2.ZERO
 	f.guard = beat >= 120 and beat < 150
 	f.barrage = beat >= 160 and beat < 190 and cycle % 2 == 1
 	# Every other cycle: breathe instead of barraging, let go (the meter banks), then
@@ -538,6 +573,8 @@ func _use_buffers(r: FighterSim.StepResult) -> void:
 		_grab_buffer = 0.0
 	if r.used_special:
 		_special_buffer = 0.0
+	if r.used_kick:
+		_kick_buffer = 0.0
 
 
 # --- Lock-on ---------------------------------------------------------------------
@@ -553,12 +590,12 @@ func _update_lock_on() -> void:
 
 
 ## The nearest other player, or null.
-func _find_opponent() -> Player:
+func _find_opponent(skip_dummy: bool = false) -> Player:
 	var best: Player = null
 	var best_d: float = INF
 	for sibling: Node in get_parent().get_children():
 		var p := sibling as Player
-		if p == null or p == self or p.is_queued_for_deletion():
+		if p == null or p == self or p.is_queued_for_deletion() or (skip_dummy and p.is_dummy()):
 			continue
 		var d: float = p.global_position.distance_squared_to(global_position)
 		if d < best_d:
@@ -572,7 +609,7 @@ func _find_opponent() -> Player:
 func _server_tick(delta: float) -> void:
 	var used: int = 0
 	if brain != null:
-		var target: Player = _find_opponent()
+		var target: Player = _find_opponent(brain.ignores_dummy())
 		var df: NetCodec.InputFrame = brain.think(self, target, combat)
 		_seq += 1
 		df.seq = _seq
@@ -895,13 +932,33 @@ func _animate(delta: float) -> void:
 	_animator.set_stunned(s.action == A.KO or s.action == A.GUARD_BROKEN or s.is_stunned())
 	# The animator gets the real direction of travel (strafe, backpedal) and plants the
 	# feet itself, except lying knocked out (the body is turned on its back).
-	_animator.plant_feet = s.action != A.KO
-	_animator.set_world_velocity(Vector3.ZERO if s.action == A.KO else _draw_vel)
+	var down: bool = s.action == A.KO or _lying_down(s)
+	_animator.plant_feet = not down
+	_animator.set_world_velocity(Vector3.ZERO if down else _draw_vel)
 	_animator.set_airborne(_draw_air, _draw_vy)
 	_update_look(s)
-	# A knockout lays the body down on its back.
-	var lie: float = PI * 0.5 if s.action == A.KO else 0.0
+	# A knockout or a knockdown lays the body down on its back; a knockdown flies back
+	# leaning away first, falls flat when it lands, and stands back up over its last
+	# knockdown_rise_frames.
+	var lie: float = PI * 0.5 if down else 0.0
+	if s.action != A.KNOCKDOWN:
+		_kd_flew = false
+	elif _draw_air:
+		_kd_flew = true
+	if down and s.action == A.KNOCKDOWN and (_draw_air or not _kd_flew) and s.frame < KNOCKDOWN_FALL_BY:
+		lie = deg_to_rad(_animator.tuning.knockdown_fly_lean)
 	_visual.rotation.x = lerpf(_visual.rotation.x, lie, 1.0 - exp(-8.0 * delta))
+
+
+## A knockdown falls flat once it lands from its flight, or by this frame if it never
+## leaves the ground (knocked into a wall).
+const KNOCKDOWN_FALL_BY: int = 40
+var _kd_flew: bool = false
+
+
+## Knocked down and not yet getting up.
+func _lying_down(s: FighterState) -> bool:
+	return s.action == A.KNOCKDOWN and s.frame < s.stun - combat.knockdown_rise_frames
 
 
 ## Caught in a grab, the drawn body hangs from the thrower's grabbing hand: it is moved
@@ -1146,8 +1203,9 @@ func _update_look(s: FighterState) -> void:
 		other = _find_opponent()
 		if other != null and other.global_position.distance_to(global_position) > LOOK_RANGE:
 			other = null
-	_animator.fight_stance = other != null and s.action != A.KO
-	if other == null or s.action == A.KO:
+	var down: bool = s.action == A.KO or _lying_down(s)
+	_animator.fight_stance = other != null and not down
+	if other == null or down:
 		_animator.stop_looking()
 		return
 	var eye: Vector3 = other.global_position + Vector3(0, 1.55, 0)
@@ -1163,10 +1221,15 @@ func _start_animation(s: FighterState) -> void:
 			var m: MoveData = FighterSim.move_of(s, combat)
 			# Lead hand, rear hand, then a wide finisher.
 			var side: String = "l" if s.combo % 2 == 0 else "r"
-			_animator.play_move(side, s.combo >= 2, m.startup, m.active, m.recovery)
+			_animator.play_move(side, s.combo >= 2, m.startup, m.active, m.recovery, m.zone_for_hit(0))
 		A.HEAVY:
 			var h: MoveData = combat.heavy
-			_animator.play_move("r", true, h.startup, h.active, h.recovery)
+			_animator.play_move("r", true, h.startup, h.active, h.recovery, h.zone_for_hit(0))
+		A.BARRAGE_FINISHER:
+			# The barrage's last punch: a long rear-hand straight on the finisher's timing.
+			var bf: MoveData = combat.barrage_finisher
+			if not _anim_call(&"play_move_kind", ["r", &"finisher", bf.startup, bf.active, bf.recovery]):
+				_animator.play_move("r", true, bf.startup, bf.active, bf.recovery)
 		A.HAMON_STRIKE, A.HAMON_SPECIAL:
 			var hm: MoveData = FighterSim.move_of(s, combat)
 			var hand: String = "r" if s.action == A.HAMON_SPECIAL else "l"
@@ -1178,6 +1241,12 @@ func _start_animation(s: FighterState) -> void:
 			var kind: StringName = &"knee" if knee else &"dash_jab"
 			if not _anim_call(&"play_move_kind", ["r", kind, dm.startup, dm.active, dm.recovery]):
 				_animator.play_move("r", knee, dm.startup, dm.active, dm.recovery)
+		A.FRONT_KICK, A.LOW_KICK, A.ROUND_KICK:
+			# Every kick is thrown with the rear (right) leg.
+			var km: MoveData = FighterSim.move_of(s, combat)
+			var kick_kind: StringName = &"front_kick" if s.action == A.FRONT_KICK else (&"round_kick" if s.action == A.ROUND_KICK else &"low_kick")
+			if not _anim_call(&"play_move_kind", ["r", kick_kind, km.startup, km.active, km.recovery]):
+				_animator.play_move("r", true, km.startup, km.active, km.recovery)
 		A.BARRAGE, A.DASH_BARRAGE:
 			_animator.cancel_moves()
 			_animator.start_barrage()
@@ -1219,7 +1288,7 @@ func _anim_call(method: StringName, args: Array) -> bool:
 
 ## Every peer: the host says this player was hit. Recoil, flash and hitstop.
 ## `ko`: the knockout blow, which always holds (even right after a predicted hold).
-## `zone`: where the blow landed (RigAnimator.hit_by), so a knee folds the body forward.
+## `zone`: where the blow landed (MoveData.hit_zones), which picks the flinch (RigAnimator.hit_by).
 func show_hit(result: FighterSim.HitResult, from_front: bool, hitstop: float, ko: bool = false, zone: StringName = &"head") -> void:
 	_animator.freeze(hitstop)
 	var shaken: bool = result != FighterSim.HitResult.BLOCKED and result != FighterSim.HitResult.PERFECT_BLOCK
@@ -1256,7 +1325,8 @@ func show_landed(hitstop: float) -> void:
 ## host. Damage, the target's recoil and blocks still wait for the host's ruling.
 func _predict_impact(m: MoveData) -> void:
 	var target: Player = lock_target if lock_target != null and is_instance_valid(lock_target) else _find_opponent()
-	if target == null or target.display_fight.action == A.KO or FighterSim.is_invulnerable(target.display_fight, combat):
+	if target == null or target.display_fight.action == A.KO or target.display_fight.action == A.KNOCKDOWN \
+			or FighterSim.is_invulnerable(target.display_fight, combat):
 		return
 	if not FighterSim.in_reach(global_position, _facing_yaw, m, target.global_position, combat):
 		return

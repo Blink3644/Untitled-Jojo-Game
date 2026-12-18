@@ -69,3 +69,8 @@ extends Resource
 @export var blood_spread: float = 38.0
 ## Drips from the hole for the rest of the round: drops per second.
 @export var drip_rate: float = 7.0
+@export_group("Hit spots")
+## Debug view (Esc > Dummy > HIT SPOTS): a dot where each hit landed, labelled with its
+## zone. Height of each zone above the victim's feet (metres), and how long a dot shows.
+@export var zone_heights: Dictionary = {&"head": 1.62, &"chest": 1.32, &"gut": 1.04}
+@export var hit_spot_time: float = 1.5

@@ -38,3 +38,9 @@ blood_drop_size = 0.035
 blood_life = 0.9
 blood_spread = 38.0
 drip_rate = 7.0
+zone_heights = {
+&"chest": 1.32,
+&"gut": 1.04,
+&"head": 1.62
+}
+hit_spot_time = 1.5

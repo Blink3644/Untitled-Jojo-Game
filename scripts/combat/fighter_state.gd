@@ -7,7 +7,8 @@ extends RefCounted
 ## FighterSim.step() (deterministic from inputs) or FighterSim.apply_hit() (host only).
 
 enum Action { NONE, JAB, HEAVY, BARRAGE, DASH, GUARD, HITSTUN, BLOCKSTUN, GUARD_BROKEN, KO, BREATHE, HAMON_STRIKE, HAMON_SPECIAL,
-	STAGGERED, DASH_JAB, DASH_HEAVY, DASH_BARRAGE, CLASH, GRAB, THROWING, GRABBED, DONUT, DONUT_HOLD, IMPALED }
+	STAGGERED, DASH_JAB, DASH_HEAVY, DASH_BARRAGE, CLASH, GRAB, THROWING, GRABBED,
+	BARRAGE_FINISHER, KNOCKDOWN, FRONT_KICK, LOW_KICK, ROUND_KICK, DONUT, DONUT_HOLD, IMPALED }
 const LAST_ACTION: Action = Action.IMPALED
 
 ## Fields in network order. Host and client must match: NetFingerprint checks that on join.
@@ -28,7 +29,7 @@ var stamina: int = 1000
 var stamina_delay: int = 0
 ## Frames until another barrage is allowed.
 var barrage_cd: int = 0
-## Length of the current stun (HITSTUN, BLOCKSTUN, GUARD_BROKEN), in frames.
+## Length of the current stun (HITSTUN, BLOCKSTUN, GUARD_BROKEN, KNOCKDOWN), in frames.
 var stun: int = 0
 ## Counts up every time an action starts, so effects and animations can tell a new jab
 ## from the same jab seen twice.
@@ -166,13 +167,20 @@ func same_as(other: FighterState) -> bool:
 
 func is_stunned() -> bool:
 	return action == Action.HITSTUN or action == Action.BLOCKSTUN or action == Action.GUARD_BROKEN \
-		or action == Action.STAGGERED or action == Action.GRABBED or action == Action.IMPALED
+		or action == Action.STAGGERED or action == Action.GRABBED or action == Action.IMPALED \
+		or action == Action.KNOCKDOWN
 
 
 func is_attacking() -> bool:
 	return action == Action.JAB or action == Action.HEAVY or is_barrage() \
 		or action == Action.HAMON_STRIKE or action == Action.HAMON_SPECIAL \
-		or action == Action.DASH_JAB or action == Action.DASH_HEAVY
+		or action == Action.DASH_JAB or action == Action.DASH_HEAVY or action == Action.BARRAGE_FINISHER \
+		or is_kick()
+
+
+## A kick of any kind (front kick to the gut, low kick to the legs, heavy round kick).
+func is_kick() -> bool:
+	return action == Action.FRONT_KICK or action == Action.LOW_KICK or action == Action.ROUND_KICK
 
 
 ## A barrage of either kind (the dash barrage drives forward first).

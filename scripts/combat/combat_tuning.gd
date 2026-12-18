@@ -17,10 +17,34 @@ extends Resource
 @export var barrage_max_frames: int = 90
 ## Frames before another barrage, counted from when it ends.
 @export var barrage_cooldown: int = 120
+## The last, harder punch that ends a barrage released (or held to its maximum length).
+## A barrage that runs out of stamina, or is cut short by a dash or a hit, has none.
+@export var barrage_finisher: MoveData
+## Knocked down (a move with knockdown): frames on the ground, getting up included. Hits
+## pass over a fighter who is down, and it can't be grabbed.
+@export var knockdown_frames: int = 60
+## The last frames of the knockdown, spent getting back up (drawing only).
+@export var knockdown_rise_frames: int = 20
+## Knocked down, the body flies back first (the move's knockback_up), barely slowing in
+## the air, then lands and stops quickly on its back. Slowdowns in m/s per second.
+@export var knockdown_air_friction: float = 3.0
+@export var knockdown_land_friction: float = 40.0
 
 ## Attack and dash presses are remembered this long (seconds), so a press during the
 ## previous move's recovery comes out the moment it can. Longer flows better.
 @export var attack_buffer_time: float = 0.2
+
+@export_group("Kicks")
+## The kick button: a front kick to the gut, or with the stick held back a low kick to the legs.
+@export var front_kick: MoveData
+@export var low_kick: MoveData
+## Stick forward + kick: a slow, heavy round kick that breaks guard (from CMU mocap 135_07).
+@export var round_kick: MoveData
+## How far back (toward the camera) the stick must be pulled for the low kick, 0..1
+## (0.5: S alone, or the stick past halfway down).
+@export var kick_back_threshold: float = 0.5
+## How far forward the stick must be pushed for the round kick, 0..1.
+@export var kick_forward_threshold: float = 0.5
 
 @export_group("Dash attacks")
 ## An attack pressed late in a dash, or just after one, comes out as its dash version.

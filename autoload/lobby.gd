@@ -33,6 +33,12 @@ var bot_focus: String = ""
 ## shoulder, so Donut's fist out of the back and the hole show; no lock-on dot.
 var film_donut: bool = false
 var film_donut_angle: float = 22.0
+## Vs CPU: the difficulty (CpuBrain.Difficulty) of the CPU opponent the next hosted arena
+## starts with, or -1 for none. Set by the main menu's VS CPU button, or --cpu=N.
+var start_cpu: int = -1
+## Dev, --bot-cpu=N: the host's own fighter is played by a CpuBrain of that difficulty
+## (with --cpu, two CPUs fight each other headless, to compare difficulties).
+var bot_cpu: int = -1
 ## --net-debug: print details of every prediction correction over 10 cm.
 var net_debug: bool = false
 ## Shown on the main menu after a session ends.
@@ -62,6 +68,10 @@ func _ready() -> void:
 	bot_mode = args.has("bot")
 	bot_focus = args.get("bot-focus", "")
 	net_debug = args.has("net-debug")
+	if args.has("cpu"):
+		start_cpu = clampi(args["cpu"].to_int(), 0, CpuBrain.DIFFICULTY_NAMES.size() - 1)
+	if args.has("bot-cpu"):
+		bot_cpu = clampi(args["bot-cpu"].to_int(), 0, CpuBrain.DIFFICULTY_NAMES.size() - 1)
 	netlog = NetRecorder.new()
 	netlog.name = "NetRecorder"
 	netlog.enabled = not args.has("no-netlog")
