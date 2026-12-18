@@ -76,7 +76,9 @@ func length() -> int:
 
 
 func start_gap() -> float:
-	return float(clip.opts.get("gap", "1.03" if str(clip.opts.get("drop", "dip")) == "dip" else "1.1"))
+	var gaps: Dictionary = {"rise": "0.87", "dip": "1.03"}
+	var dr: String = str(clip.opts.get("drop", "rise"))
+	return float(clip.opts.get("gap", gaps.get(dr, "1.1")))
 
 
 func begin() -> void:
@@ -174,6 +176,7 @@ func rip_pull() -> Dictionary:
 ## lean 10, sink 24 cm, start_gap 1.03, 2 cm snap).
 const DROPS: Dictionary = {
 	"dip": [-0.24, -10.0, -6.0, Vector2(78, -110), Vector2(-14, -84)],
+	"rise": [-0.24, -10.0, -10.0, Vector2(74, -104), Vector2(-18, -70)],
 	"legs": [-0.14, -20.0, -14.0, Vector2(50, -66), Vector2(-20, -50)],
 	"mixed": [-0.05, -26.0, -20.0, Vector2(44, -48), Vector2(-30, -16)],
 	"waist": [0.0, -29.0, -22.0, Vector2(40, -36), Vector2(-38, 0)],
@@ -181,7 +184,7 @@ const DROPS: Dictionary = {
 
 
 func drop() -> Array:
-	return DROPS.get(str(clip.opts.get("drop", "dip")), DROPS["dip"])
+	return DROPS.get(str(clip.opts.get("drop", "rise")), DROPS["rise"])
 
 
 func catch_thrust() -> Dictionary:
@@ -189,13 +192,20 @@ func catch_thrust() -> Dictionary:
 	var front: Vector2 = dr[3]
 	var back: Vector2 = dr[4]
 	var d: Dictionary = p("donut_thrust").duplicate()
-	d.merge({"arm_r": Vector3(80, 0, -10), "torso": Vector3(dr[1], 8, 4), "head": Vector3(dr[2], -24, -8),
+	# "rise": the anime's rising blow. Upper arm down and forward, elbow bent, so the
+	# forearm points up into the gut and the fist comes up from below.
+	var rise: bool = str(clip.opts.get("drop", "rise")) == "rise"
+	d.merge({"arm_r": Vector3(30, 0, -10) if rise else Vector3(80, 0, -10), "forearm_r": Vector3(95, 0, 0) if rise else Vector3(0, 0, 0), "torso": Vector3(dr[1], 8, 4), "head": Vector3(dr[2], -24, -8),
 		"leg_l": Vector3(front.x, -20, 0), "shin_l": Vector3(front.y, 0, 0), "leg_r": Vector3(back.x, -20, 0), "shin_r": Vector3(back.y, 0, 0)}, true)
 	return d
 
 
 # The wind-up before the thrust: right arm drawn back, shoulders turned away, weight back.
 func donut_windup() -> Dictionary:
+	if str(clip.opts.get("drop", "rise")) == "rise":
+		# Fist dropped low by the hip, elbow bent, ready to come up.
+		return {"hips": Vector3(0, -14, 0), "torso": Vector3(4, -24, 0), "arm_r": Vector3(-10, 0, -20), "forearm_r": Vector3(100, 0, 0),
+			"arm_l": Vector3(50, 0, 10), "forearm_l": Vector3(90, 0, 0), "leg_l": Vector3(24, 0, 0), "shin_l": Vector3(-36, 0, 0), "leg_r": Vector3(-14, 0, 0), "shin_r": Vector3(-26, 0, 0)}
 	return {"hips": Vector3(0, -14, 0), "torso": Vector3(6, -24, 0), "arm_r": Vector3(-30, 0, -24), "forearm_r": Vector3(110, 0, 0),
 		"arm_l": Vector3(50, 0, 10), "forearm_l": Vector3(90, 0, 0), "leg_l": Vector3(20, 0, 0), "shin_l": Vector3(-30, 0, 0), "leg_r": Vector3(-14, 0, 0), "shin_r": Vector3(-22, 0, 0)}
 
