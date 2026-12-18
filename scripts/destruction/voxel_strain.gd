@@ -569,7 +569,7 @@ func wear_bent(bonds: PackedInt32Array, rate: float, floor: float) -> int:
 	for b: int in bonds:
 		if broken[b] != 0:
 			continue
-		var add: float = maxf(ratio[b] - floor, 0.0) * rate
+		var add: float = maxf(ratio[b] - floor, 0.0) * rate * reach_factor(b)
 		if add <= 0.0:
 			continue
 		var before: float = wear[b]
@@ -581,6 +581,21 @@ func wear_bent(bonds: PackedInt32Array, rate: float, floor: float) -> int:
 		_mark_dirty(a)
 		_mark_dirty(a + (1 if axis == 0 else (_sx if axis == 1 else _sxy)))
 	return through
+
+
+## How much faster a link cracks for hanging out past hang_reach from what holds it
+## up: (distance / hang_reach)^2, at least 1. A long overhang lets go quickly, a short
+## one hangs on.
+func reach_factor(bond: int) -> float:
+	if tuning.hang_reach <= 0.0:
+		return 1.0
+	var a: int = bond / 3
+	var axis: int = bond % 3
+	var o: int = a + (1 if axis == 0 else (_sx if axis == 1 else _sxy))
+	if o >= ccount:
+		return 1.0
+	var d: float = mini(run[a], run[o]) * cs * grid.voxel_size / tuning.hang_reach
+	return maxf(1.0, d * d)
 
 
 ## Snaps these links outright (a crack runs through them).

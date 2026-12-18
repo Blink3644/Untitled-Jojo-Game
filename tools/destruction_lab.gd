@@ -19,6 +19,7 @@ const CAMS: Dictionary = {
 	"bay": {"pos": Vector3(4.6, 2.6, 8.4), "look": Vector3(9.6, 2.6, 2.4), "fov": 62.0},
 	"wide": {"pos": Vector3(2.0, 3.4, 10.0), "look": Vector3(9.4, 2.5, 1.8), "fov": 66.0},
 	"close": {"pos": Vector3(7.0, 1.6, 4.6), "look": Vector3(9.4, 1.4, 2.5), "fov": 58.0},
+	"wall": {"pos": Vector3(6.0, 1.7, 4.5), "look": Vector3(12.3, 1.4, 0.0), "fov": 64.0},
 	"gallery": {"pos": Vector3(0.5, 3.2, 0.0), "look": Vector3(10.0, 3.6, 0.0), "fov": 82.0},
 }
 const SNAP_HZ: float = 20.0
@@ -123,6 +124,15 @@ func _build_schedule(kind: String) -> void:
 	var col := Vector3(9.4, 0, 2.5)
 	var push := Vector3(1, 0, -0.15).normalized()
 	var t: float = 1.0
+	if kind == "wall":
+		# Punch a doorway through the east wall into the garden (2 m wide, 2.4 m high),
+		# from the hall side, row by row from the floor up.
+		for row: int in 6:
+			for cx: int in 5:
+				for depth: float in [12.1, 12.45]:
+					_schedule.append([t, Vector3(depth, 0.3 + row * 0.4, -0.8 + cx * 0.4), 35.0, push])
+					t += 0.15
+		return
 	if kind == "all_columns":
 		# Cut every column under the east gallery, one after another: only then does the
 		# floor have nothing but the wall (and its own stiffness) to hang from.

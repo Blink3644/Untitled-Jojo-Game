@@ -40,6 +40,10 @@ extends Resource
 ## Bending grows with the lever arm: +this per metre walked sideways from the last
 ## support. A slab that loses its column suddenly spans much further and gives.
 @export var lever_per_metre: float = 1.75
+## A bent link hanging out further than this (m, sideways from the support carrying it)
+## cracks faster under its load, by (distance / hang_reach)^2: a floor cut free of its
+## columns hangs off a wall only briefly, a short overhang hangs on. 0 = off.
+@export var hang_reach: float = 0.0
 ## Sideways links in a deep solid section (a wall over a doorway, a thick beam) hold
 ## this power of the section's depth in cells more (a beam's strength grows with its
 ## depth squared), counting at most section_cap cells of mostly full (section_fill)
