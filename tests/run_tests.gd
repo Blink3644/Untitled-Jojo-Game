@@ -27,6 +27,7 @@ func _initialize() -> void:
 	_test_perfect_block()
 	_test_slow_time()
 	_test_dash_attacks()
+	_test_kicks()
 	_test_barrage_clash()
 	_test_grab()
 	_test_cpu_brain()
@@ -40,6 +41,7 @@ func _initialize() -> void:
 	_test_net_fingerprint()
 	_test_net_recorder()
 	_test_replay_clip_files()
+	_test_mocap_tracks()
 
 
 ## Tests that need nodes inside the scene tree run on the first frame, once it is live.
@@ -61,7 +63,8 @@ func _test_hit_zones() -> void:
 	var t: CombatTuning = load("res://data/combat/combat_tuning.tres")
 	var moves: Array[MoveData] = t.jabs.duplicate()
 	moves.append_array([t.heavy, t.dash_jab, t.dash_heavy, t.barrage, t.dash_barrage,
-		t.barrage_finisher, t.hamon_strike, t.hamon_special, t.throw_knee, t.throw_finish, t.clash_finisher])
+		t.barrage_finisher, t.hamon_strike, t.hamon_special, t.throw_knee, t.throw_finish, t.clash_finisher,
+		t.front_kick, t.low_kick])
 	for m: MoveData in moves:
 		_check(m != null and not m.hit_zones.is_empty(), "every move says where it lands")
 		if m != null:
@@ -74,6 +77,10 @@ func _test_hit_zones() -> void:
 	_check(t.jabs[0].zone_for_hit(0) == &"head", "the first jab is thrown at the head")
 	_check(t.heavy.zone_for_hit(0) == &"chest", "the heavy lands at its natural chest height and rocks the chest back")
 	_check(t.dash_heavy.zone_for_hit(0) == &"gut", "the knee goes to the gut")
+	# Kicks are the low attacks: the front kick's heel meets the gut, the low kick the thigh.
+	_check(t.front_kick.zone_for_hit(0) == &"gut", "the front kick lands in the gut")
+	_check(t.low_kick.zone_for_hit(0) == &"legs", "the low kick lands on the legs")
+	_check(not anim_t_kicks().hit_legs_pose.is_empty(), "a legs hit has its own flinch")
 	var anim_t: RigAnimationTuning = load("res://data/animation/rig_animation_default.tres")
 	_check(not anim_t.aim_head_pose.is_empty() and not anim_t.aim_gut_pose.is_empty(), "head and gut punches have aim poses")
 	var b: MoveData = t.barrage
@@ -89,8 +96,87 @@ func _test_hit_zones() -> void:
 	odd.hit_zones = []
 	_check(odd.zone_for_hit(5) == &"head", "an empty list falls back to the head")
 	_check(MoveData.zone_from_index(2) == &"gut", "a hit message's zone index reads back")
-	_check(MoveData.zone_from_index(99) == &"gut", "a zone past the end is clamped")
+	_check(MoveData.zone_from_index(99) == &"legs", "a zone past the end is clamped")
+	_check(MoveData.zone_from_index(3) == &"legs", "the legs zone has its own index")
 	_check(MoveData.zone_from_index("x") == &"head", "a malformed zone is the head")
+
+
+func anim_t_kicks() -> RigAnimationTuning:
+	return load("res://data/animation/rig_animation_default.tres")
+
+
+func _test_kicks() -> void:
+	var kick := _buttons()
+	kick.kick = true
+	var back_kick := _buttons()
+	back_kick.kick = true
+	back_kick.stick = Vector2(0.0, 1.0)
+	var side_kick := _buttons()
+	side_kick.kick = true
+	side_kick.stick = Vector2(1.0, 0.2)
+	var s := FighterState.new()
+	var r: FighterSim.StepResult = FighterSim.step(s, kick, Combat)
+	_check(s.action == FighterState.Action.FRONT_KICK and r.used_kick, "kick is the front kick")
+	_check(s.is_attacking() and s.is_kick(), "a kick is an attack")
+	s = FighterState.new()
+	FighterSim.step(s, back_kick, Combat)
+	_check(s.action == FighterState.Action.LOW_KICK, "kick with the stick back is the low kick")
+	s = FighterState.new()
+	FighterSim.step(s, side_kick, Combat)
+	_check(s.action == FighterState.Action.FRONT_KICK, "kick with the stick to the side stays the front kick")
+	# The kick track's curve never swings past its keys: the knee opens to its key and holds,
+	# it never bends backwards (shin above 0) on the way.
+	var keys: Array = anim_t_kicks().front_kick_keys
+	var times: PackedFloat32Array = []
+	var shins: Array = []
+	for k: Dictionary in keys:
+		times.append(float(k["u"]))
+		shins.append((k["pose"] as Dictionary).get("shin_r", Vector3(-20, 0, 0)))
+	var worst: float = -999.0
+	for step: int in 301:
+		worst = maxf(worst, RigAnimator._track_curve(times, shins, step / 100.0).x)
+	_check(worst <= 0.5, "front kick knee never bends backwards (max shin %.1f)" % worst)
+	# The front kick lands once on its startup frame, then ends after its recovery.
+	s = FighterState.new()
+	FighterSim.step(s, kick, Combat)
+	var idle := _buttons()
+	var hits: int = 0
+	for i: int in Combat.front_kick.total_frames() + 2:
+		if FighterSim.step(s, idle, Combat).hit_move == Combat.front_kick:
+			hits += 1
+	_check(hits == 1 and s.action == FighterState.Action.NONE, "the front kick hits once and ends")
+	# Readable startup, punishable on block (the attacker recovers after the blocker).
+	for m: MoveData in [Combat.front_kick, Combat.low_kick]:
+		_check(m.startup >= Combat.jabs[0].startup, "%s is no faster than a jab" % m.resource_path.get_file())
+		_check(m.active + m.recovery > m.blockstun, "%s is minus on block" % m.resource_path.get_file())
+	_check(Combat.low_kick.startup < Combat.front_kick.startup, "the low kick comes out faster than the front kick")
+	_check(not Combat.front_kick.guard_break and not Combat.low_kick.guard_break, "front and low kicks don't break guard")
+	# Stick forward + kick: the heavy round kick, slower than the heavy, breaks guard, very minus.
+	var fwd_kick := _buttons()
+	fwd_kick.kick = true
+	fwd_kick.stick = Vector2(0.0, -1.0)
+	s = FighterState.new()
+	FighterSim.step(s, fwd_kick, Combat)
+	_check(s.action == FighterState.Action.ROUND_KICK and s.is_kick(), "kick with the stick forward is the round kick")
+	var rk: MoveData = Combat.round_kick
+	_check(rk.guard_break, "the round kick breaks guard")
+	_check(rk.startup > Combat.heavy.startup and rk.damage >= Combat.heavy.damage, "the round kick is slower and at least as hard as the heavy")
+	_check(rk.active + rk.recovery - rk.blockstun >= 15, "the round kick is very punishable on block")
+	_check(not anim_t_kicks().round_kick_keys.is_empty(), "the round kick plays its mocap key track")
+	s = FighterState.new()
+	FighterSim.step(s, fwd_kick, Combat)
+	hits = 0
+	for i: int in rk.total_frames() + 2:
+		if FighterSim.step(s, idle, Combat).hit_move == rk:
+			hits += 1
+	_check(hits == 1 and s.action == FighterState.Action.NONE, "the round kick hits once and ends")
+	# A kick can't come out mid-jab.
+	s = FighterState.new()
+	var light := _buttons()
+	light.light = true
+	FighterSim.step(s, light, Combat)
+	FighterSim.step(s, kick, Combat)
+	_check(s.action == FighterState.Action.JAB, "a kick waits for the jab to end")
 
 
 func _test_input_roundtrip() -> void:
@@ -111,6 +197,9 @@ func _test_input_roundtrip() -> void:
 	_check(back.heavy and back.guard and not back.light and not back.dash and not back.barrage, "roundtrip keeps fight buttons")
 	_check(back.breathe, "roundtrip keeps breathe")
 	_check(not back.grab, "roundtrip keeps grab off")
+	_check(not back.kick, "roundtrip keeps kick off")
+	f.kick = true
+	_check(Codec.unpack_input(Codec.pack_input(f)).kick, "roundtrip keeps kick")
 	f.grab = true
 	_check(Codec.unpack_input(Codec.pack_input(f)).grab, "roundtrip keeps grab")
 	_check(is_equal_approx(back.face, -2.0), "roundtrip keeps facing")
@@ -1440,3 +1529,36 @@ func _test_replay_clip_files() -> void:
 		DirAccess.remove_absolute(root.path_join(name))
 	DirAccess.remove_absolute(path)
 	DirAccess.remove_absolute(root)
+
+
+## Every mocap key track (tools/mocap/retarget.py) loads and plays as a kick track would:
+## keys sorted on u from 0 to 3, every pose part a real rig part, a credit for the data.
+func _test_mocap_tracks() -> void:
+	var dir: String = "res://data/animation/mocap"
+	var files: PackedStringArray = DirAccess.get_files_at(dir)
+	var n: int = 0
+	for file: String in files:
+		if not file.ends_with(".tres"):
+			continue
+		n += 1
+		var t: KeyTrack = load(dir.path_join(file)) as KeyTrack
+		_check(t != null and t.keys.size() >= 4, "mocap %s: loads as a KeyTrack with keys" % file)
+		if t == null:
+			continue
+		var last: float = -1.0
+		var ok_parts: bool = true
+		var ok_values: bool = true
+		for k: Dictionary in t.keys:
+			var u: float = float(k.get("u", -1.0))
+			_check(u > last and u >= 0.0 and u <= 3.0, "mocap %s: keys rise on u inside 0..3" % file)
+			last = u
+			for part: String in k.get("pose", {}):
+				ok_parts = ok_parts and CharacterModel.PART_NODES.has(part)
+				ok_values = ok_values and k["pose"][part] is Vector3
+			ok_values = ok_values and k.get("hips", Vector3.ZERO) is Vector3
+		_check(ok_parts, "mocap %s: every pose part is a rig part" % file)
+		_check(ok_values, "mocap %s: rotations and hips are Vector3" % file)
+		_check(is_equal_approx(float(t.keys[0]["u"]), 0.0) and is_equal_approx(float(t.keys[-1]["u"]), 3.0), "mocap %s: track spans the whole move" % file)
+		_check(t.license != "" and t.credit != "" and t.source != "", "mocap %s: source, licence and credit noted" % file)
+		_check(t.mocap_frames.size() == 4, "mocap %s: records its four mocap cut frames" % file)
+	_check(n > 0, "mocap: the library has tracks")

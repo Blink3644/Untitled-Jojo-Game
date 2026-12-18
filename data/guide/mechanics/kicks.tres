@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="GuideEntry" format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/guide/guide_entry.gd" id="1_pickj"]
+
+[resource]
+script = ExtResource("1_pickj")
+id = &"kicks"
+order = 22
+title = "Kicks"
+summary = "A front kick to the gut makes space, a low kick to the legs is a quick poke, and a heavy round kick to the ribs breaks a guard."
+steps = PackedStringArray("Press [kick] for a front kick.", "Hold back and press [kick] for a low kick.", "Hold forward and press [kick] for a round kick.")
+timeline = PackedStringArray()
+tips = PackedStringArray("The front kick hits for {front_kick.damage} and shoves them back, but it's slow to pull back if they block it.", "The low kick hits for {low_kick.damage}. It's quick, so use it to interrupt.", "The round kick hits for {round_kick.damage} and breaks a guard, but it's slow to come out and easy to punish if they see it coming.")

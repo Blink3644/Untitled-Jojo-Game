@@ -11,6 +11,8 @@ extends SceneTree
 ##   gap=    start distance between the fighters' feet in metres (default: from the move)
 ##   fx=     1 | 0, hit sparks (default 1)            title= text for the top label
 ##   finisher= a punch option for the barrage finisher (tools/clip_moves/finisher_options.gd)
+##   kick=     a front kick option (tools/clip_moves/kick_options.gd)
+##   view=   camera angle in degrees from the side view toward the defender (default 0; 35 = 3/4)
 ##   out=    folder for the frames' log (clip.json)
 ## Frame data comes from data/combat/ and data/animation/, and each move is started the way
 ## Player._start_animation and Player.show_hit start it, so the clip shows what the game
@@ -74,6 +76,7 @@ var b_vy: float = 0.0
 var b_down_move: MoveData = null
 var finisher_option: Dictionary = {}
 const FinisherOptions := preload("res://tools/clip_moves/finisher_options.gd")
+const KickOptions := preload("res://tools/clip_moves/kick_options.gd")
 
 
 func _initialize() -> void:
@@ -97,6 +100,12 @@ func _initialize() -> void:
 			if c.move != null and _is_finisher(str(c.kind)):
 				c.move = (c.move as MoveData).duplicate()
 				(c.move as MoveData).lunge = float(finisher_option["lunge"])
+	if opts.has("kick"):
+		finisher_option = KickOptions.apply(a_anim, str(opts.kick))
+		if finisher_option.is_empty():
+			push_error("clip: unknown kick option '%s'" % opts.kick)
+			quit(1)
+			return
 	var gap: float = float(opts.gap) if opts.has("gap") else _default_gap()
 	a_pivot.position = Vector3(-gap * 0.5, 0, 0)
 	b_pivot.position = Vector3(gap * 0.5, 0, 0)
@@ -260,6 +269,12 @@ func _move_data(n: String, index: int) -> MoveData:
 			return combat.dash_barrage
 		"barrage_finisher", "finisher":
 			return combat.barrage_finisher
+		"front_kick":
+			return combat.front_kick
+		"low_kick":
+			return combat.low_kick
+		"round_kick":
+			return combat.round_kick
 		"clash":
 			return combat.barrage
 	return null
@@ -353,6 +368,8 @@ func _animate_start(k: String, m: MoveData) -> void:
 		a_anim.play_move("r" if k == "hamon_special" else "l", true, m.startup, m.active, m.recovery)
 	elif k == "dash_jab" or k == "knee" or k == "dash_heavy":
 		a_anim.play_move_kind("r", &"knee" if k != "dash_jab" else &"dash_jab", m.startup, m.active, m.recovery)
+	elif k == "front_kick" or k == "low_kick" or k == "round_kick":
+		a_anim.play_move_kind("r", StringName(k), m.startup, m.active, m.recovery)
 	elif k.contains("barrage") and not _is_finisher(k):
 		a_anim.cancel_moves()
 		a_anim.start_barrage()
@@ -477,7 +494,7 @@ func _fx(point: Vector3, kind: HitFx.Kind) -> void:
 func _print_contact_height(m: MoveData, zone: StringName) -> void:
 	var best_y: float = NAN
 	var best_d: float = INF
-	for part: String in ["hand_l", "hand_r", "shin_l", "shin_r"]:
+	for part: String in ["hand_l", "hand_r", "shin_l", "shin_r", "foot_l", "foot_r"]:
 		var n: Node3D = a_model.get_part(part)
 		if n == null:
 			continue
@@ -487,10 +504,12 @@ func _print_contact_height(m: MoveData, zone: StringName) -> void:
 			best_y = n.global_position.y - b_pivot.global_position.y
 	var head: Node3D = b_model.get_part("head")
 	var torso: Node3D = b_model.get_part("torso")
-	print("[contact] %s hit %d tagged %s: limb at %.2f m (victim neck %.2f, waist %.2f)" % [
+	var knee: Node3D = b_model.get_part("shin_l")
+	print("[contact] %s hit %d tagged %s: limb at %.2f m (victim neck %.2f, waist %.2f, knee %.2f)" % [
 		m.resource_path.get_file().get_basename(), hits + 1, zone, best_y,
 		head.global_position.y - b_pivot.global_position.y if head != null else NAN,
-		torso.global_position.y - b_pivot.global_position.y if torso != null else NAN])
+		torso.global_position.y - b_pivot.global_position.y if torso != null else NAN,
+		knee.global_position.y - b_pivot.global_position.y if knee != null else NAN])
 
 
 ## Between the attacker's leading fist and the defender's chest, like Arena.contact_point.
@@ -689,7 +708,10 @@ func _place_camera(ease_k: float) -> void:
 	var span: float = absf(b_pivot.position.x - a_pivot.position.x)
 	# 38 deg vertical fov: 2.7 m of height needs 3.9 m; width needs (span + 1.6) / 1.22.
 	var dist: float = maxf(3.9, (span + 1.6) / 1.22)
-	cam.position = cam_mid + Vector3(-0.3, 1.35, -dist)
+	# view= degrees round toward the defender's side (0: square side view), so a 3/4 view
+	# shows the attacker's front.
+	var ang: float = deg_to_rad(float(opts.get("view", "0")))
+	cam.position = cam_mid + Vector3(-0.3 + dist * sin(ang), 1.35, -dist * cos(ang))
 	cam.look_at(cam_mid + Vector3(0, 1.0, 0), Vector3.UP)
 
 
