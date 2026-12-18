@@ -282,6 +282,7 @@ Each entry is the symptom Elijah saw, the real cause, and the rule it gave us.
 | Donut arm missed the hole; bodies clipped; victim ended behind the attacker | Victim pinned to a guess from the feet; attacker leaned back; anchor pulled back through the body at the rip | Pin to the real posed point; lean into the hold; release before the anchor moves back |
 | Finisher looked like the heavy | Reused the heavy's swing | A new move gets its own silhouette |
 | Victim fell, then slid with walking feet | Knockback played as a ground slide | Fly back through the air first, then land; feet don't step in a slide |
+| Arms swung from below the shoulder ("no armpit"), punches looked short | The part split left the top 15 cm of Josuke's shoulder on the torso, and the pivot sat 15-22 cm under the shoulder's top (a real joint is ~5 cm under). Fixed in PR 56 | When a joint looks wrong, measure the pivot against the model and real anatomy before you touch poses. Moving a pivot changes every contact height: re-run the `[contact]` checks |
 
 ---
 
