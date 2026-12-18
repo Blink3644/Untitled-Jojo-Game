@@ -377,6 +377,20 @@ extends Resource
 ## Degrees added to the kicking side's arm while the knee re-chambers after contact, so
 ## the hand stays clear of the shin (right side; mirrored for the left).
 @export var round_kick_arm_clear: Vector3 = Vector3(-15, 0, 0)
+## The front kick's speed curve, foot stop and hold: the same tunables as the round kick's
+## above (Elijah 2026-12-18: the front kick plays the CMU 135_04 mocap with the round kick's
+## snap). Its track chambers at u 0.78 (knee up, shin folded), so the whip from there
+## to contact is the shin opening.
+@export var front_kick_chamber_frames: int = 7
+@export var front_kick_chamber_hold: int = 2
+@export var front_kick_chamber_u: float = 0.75
+@export var front_kick_chamber_end_u: float = 0.8
+@export var front_kick_snap_frames: int = 5
+@export var front_kick_snap_u: float = 0.3
+@export var front_kick_follow_frames: int = 2
+@export var front_kick_foot_reach: float = 1.1
+@export var front_kick_contact_depth: float = 0.18
+@export var front_kick_pull_max: float = 0.35
 ## Share of a kick's wind-up spent rising into the chamber (the rest is a slow creep).
 ## High, so the knee keeps travelling up instead of parking in the chamber.
 @export var kick_wind_share: float = 0.85
@@ -386,6 +400,8 @@ extends Resource
 ## startup, 1..2 active + hold, 2..3 recovery), "pose": {part: degrees, absolute like
 ## stance_pose}, "hips": Vector3 metres the hips move (x right, y up, z back), "heel":
 ## 0..1 the support heel lifts, "turn": degrees the support foot turns out}.
+## The front kick is CMU mocap 135_04 aimed at the gut (tools/mocap/retarget.py
+## front_kick_gut_135_04, data/animation/mocap/front_kick_gut_135_04.tres).
 @export var front_kick_keys: Array = []
 @export var low_kick_keys: Array = []
 ## The heavy round kick (stick forward + kick), made from CMU mocap 135_07 by
