@@ -280,6 +280,40 @@ func extract(indices: PackedInt32Array, bytes: PackedByteArray) -> VoxelGrid:
 	return g
 
 
+## A copy cropped to its solid voxels, the crop snapped outward to multiples of step
+## (so cell-aligned data stays cell-aligned) and never past this grid. Same world
+## placement: origin moves with the crop. Returns self when nothing would be cut.
+func trimmed(step: int) -> VoxelGrid:
+	var lo := size
+	var hi := Vector3i(-1, -1, -1)
+	var sx: int = size.x
+	var sxy: int = sx * size.y
+	for i: int in data.size():
+		if data[i] != 0:
+			var v := Vector3i(i % sx, (i / sx) % size.y, i / sxy)
+			lo = lo.min(v)
+			hi = hi.max(v)
+	if hi.x < 0:
+		return self
+	var st: int = maxi(step, 1)
+	lo = Vector3i(lo.x / st * st, lo.y / st * st, lo.z / st * st)
+	var end := Vector3i(ceili((hi.x + 1) / float(st)) * st, ceili((hi.y + 1) / float(st)) * st, ceili((hi.z + 1) / float(st)) * st).min(size)
+	var n: Vector3i = end - lo
+	if n == size:
+		return self
+	var g := VoxelGrid.new(n, voxel_size, origin + Vector3(lo) * voxel_size)
+	g.materials = materials.duplicate()
+	var gx: int = n.x
+	var gxy: int = gx * n.y
+	for z: int in n.z:
+		for y: int in n.y:
+			var src: int = lo.x + (lo.y + y) * sx + (lo.z + z) * sxy
+			var dst: int = y * gx + z * gxy
+			for x: int in n.x:
+				g.data[dst + x] = data[src + x]
+	return g
+
+
 ## Moves every solid voxel inside the given boxes ([lo, hi) voxel ranges) into a new
 ## grid spanning [lo, hi] (inclusive voxel bounds of all boxes), and clears them here.
 ## Same world origin rules as extract(). Writes the member array in place (no copy).

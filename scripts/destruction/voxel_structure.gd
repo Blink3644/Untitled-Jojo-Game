@@ -539,6 +539,10 @@ func _take_island(isl: Dictionary, push: Vector3, count: int, job_budget: int) -
 			sub.data[c.x + c.y * sx + c.z * sxy] = grid.data[i]
 			grid.data[i] = 0
 			n += 1
+		# The padding was only room for the crack; crop it back to the stone (in whole
+		# cells, so colliders and the pattern line up exactly as before).
+		if int(isl.get("pad", 0)) > 0:
+			sub = sub.trimmed(tuning.cells_for(grid.voxel_size))
 	else:
 		var idx: PackedInt32Array = isl.idx
 		n = idx.size()
@@ -654,6 +658,8 @@ func _mesh_item(i: int, job: Dictionary) -> void:
 		return
 	var np: Dictionary = job.new_pieces[i - chunks.size()]
 	if np.chips:
+		if not bool(job.get("quiet", false)):
+			job.mesh_out[i] = _chip_points(np.grid)
 		return
 	var g: VoxelGrid = np.grid
 	var local := VoxelGrid.new(g.size, g.voxel_size, Vector3.ZERO)
@@ -717,7 +723,9 @@ func _throttle_physics() -> void:
 		return
 	var slow: Array = []
 	for p: VoxelPiece in pieces.values():
-		if p.freeze or p.sleeping or p.hinge != null:
+		# Only pieces resting on something: one slow at the top of a bounce or tipping off
+		# a ledge would freeze in mid-air.
+		if p.freeze or p.sleeping or p.hinge != null or p.get_contact_count() == 0:
 			continue
 		var sp: float = p.linear_velocity.length()
 		if sp < tuning.throttle_speed:
@@ -805,7 +813,10 @@ func _commit() -> void:
 		var g: VoxelGrid = np.grid
 		if np.chips:
 			if not quiet:
-				_chips_from_grid(g, moved * (np.xf as Transform3D), np.lin, int(np.chip_seed))
+				var pc: Variant = out[chunks.size() + k]
+				if pc == null:
+					pc = _chip_points(g)
+				_chips_from_points(pc, moved * (np.xf as Transform3D), np.lin, int(np.chip_seed))
 			continue
 		var xf: Transform3D = moved * (np.xf as Transform3D)
 		if (np.hinge as Dictionary).has("sag_reach"):
@@ -1835,6 +1846,11 @@ func _spawn_chips(removed: PackedInt32Array, old: PackedByteArray, push: Vector3
 
 
 func _chips_from_grid(g: VoxelGrid, xf: Transform3D, push: Vector3, seed: int) -> void:
+	_chips_from_points(_chip_points(g), xf, push, seed)
+
+
+## Picks a bit's chip points (local to its grid) and colours: safe on a worker thread.
+func _chip_points(g: VoxelGrid) -> Array:
 	var pts := PackedVector3Array()
 	var cols := PackedColorArray()
 	var total: int = 0
@@ -1850,11 +1866,20 @@ func _chips_from_grid(g: VoxelGrid, xf: Transform3D, push: Vector3, seed: int) -
 		k += 1
 		if k % every != 0:
 			continue
-		var local: Vector3 = (Vector3(g.coords(i)) + Vector3.ONE * 0.5) * g.voxel_size
-		pts.push_back(xf * local)
+		pts.push_back((Vector3(g.coords(i)) + Vector3.ONE * 0.5) * g.voxel_size)
 		cols.push_back(_colors.get(b & VoxelGrid.MAT_MASK, Color.GRAY))
-	if pts.is_empty():
+	return [pts, cols]
+
+
+func _chips_from_points(pc: Array, xf: Transform3D, push: Vector3, seed: int) -> void:
+	var local: PackedVector3Array = pc[0]
+	var cols: PackedColorArray = pc[1]
+	if local.is_empty():
 		return
+	var pts := PackedVector3Array()
+	pts.resize(local.size())
+	for k: int in local.size():
+		pts[k] = xf * local[k]
 	var d := VoxelDebris.new()
 	add_child(d)
 	d.setup(pts, cols, push, floor_y, tuning, seed)
