@@ -76,6 +76,23 @@ All design decisions: `docs/game-design.md`, organized by milestone. Before star
 - End each session by updating `docs/progress.md`: what works, what's next, known bugs
 - Every PR a player could notice adds a note file in `changes/` (one plain sentence per line, `New:` / `Changed:` / `Fixed:`; see `changes/README.md`). Releases turn these into the in-game "What's new" card
 
+## Token Efficiency
+Elijah wants every session lean. Docs and tooling rules, not gameplay.
+- Start cloud sessions with `eval "$(tools/cloud_setup.sh)"` (Godot cached in `/mnt/project-files/cache/`, models staged, project imported once). Don't set these up by hand.
+- Numbers before pixels: run the headless tests, the `[contact]` check and `lint=1` first. Render only after they pass, and fix what they flag before showing anything.
+- One review = one half-speed clip + one storyboard. Skip full-speed, onion skins and extra variants unless asked. Look at the storyboard image once; open the video only if motion between key frames is in question.
+- Read line ranges (`Read` with offset/limit, or `grep -n` first), never whole big files. `docs/progress.md` and `docs/art-direction.md` are large: read the section you need.
+- Use agents for the grunt work: searches, file reads, log scans and render-and-measure loops (run clip, report `[contact]`/lint numbers) go to a cheaper subagent (`Explore`, or `model: haiku`/`sonnet`). Keep the main model for judging animation and design, and for deciding what to change. Give agents exact questions and ask for a short answer; skip them for work that takes one or two tool calls.
+- Character models are cached in `/mnt/project-files/art/models_anim_ready/characters_unzipped/` (josuke, dio; `characters_shoulderfix/` is the same plus PR 56's shoulder arms, use `cloud_setup.sh shoulderfix=1`). `cloud_setup.sh` copies them; never re-stage from the PC unless a model changed.
+- Don't re-run what didn't change: no test/lint/render repeats when no file changed. After a failure, re-run only the failing tests or the one move.
+- Batch independent tool calls in one turn. Keep replies short: result first, no replaying the work.
+- Clip renders cost 20-40 s each; try the `compat` renderer first and use `renderer=forward` only for glow/HDR FX.
+- Render only on approval: send numbers and one still first; film the clip once the diagnosis is right (rendering is the costliest step). Lint is a gate: a move doesn't reach Elijah while the checker flags anything unexplained.
+- Cheap models for routine threads (setup, PR merges, releases, lint runs): Sonnet or Haiku. Opus stays for animation and design judgment.
+- Cap replies at about 10 lines and link files instead of describing them.
+- Keep one topic in one thread and resolve finished threads; each new thread re-reads the repo and memory. Merge approved PRs promptly so stacked branches don't need rebases and retests. Elijah can approve in batches ("OK to all three").
+- Follow-up (not built): a shared render queue that films several moves in one Godot launch instead of one launch per clip.
+
 ## Mockup and Review Clips
 Film moves with one command instead of writing a one-off recorder:
 `tools/clip.sh move=heavy a=josuke b=dio react=block name=heavy_block`
