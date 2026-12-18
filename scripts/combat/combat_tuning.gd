@@ -38,9 +38,13 @@ extends Resource
 ## The kick button: a front kick to the gut, or with the stick held back a low kick to the legs.
 @export var front_kick: MoveData
 @export var low_kick: MoveData
+## Stick forward + kick: a slow, heavy round kick that breaks guard (from CMU mocap 135_07).
+@export var round_kick: MoveData
 ## How far back (toward the camera) the stick must be pulled for the low kick, 0..1
 ## (0.5: S alone, or the stick past halfway down).
 @export var kick_back_threshold: float = 0.5
+## How far forward the stick must be pushed for the round kick, 0..1.
+@export var kick_forward_threshold: float = 0.5
 
 @export_group("Dash attacks")
 ## An attack pressed late in a dash, or just after one, comes out as its dash version.

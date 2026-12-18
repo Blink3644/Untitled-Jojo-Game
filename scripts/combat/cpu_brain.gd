@@ -10,7 +10,7 @@ extends FighterBrain
 
 enum Difficulty { EASY, NORMAL, HARD }
 ## What it is doing on offense.
-enum Plan { NONE, JABS, HEAVY, GRAB, BARRAGE, DASH_JAB, DASH_KNEE, BREATHE, BACK_OFF, FRONT_KICK, LOW_KICK }
+enum Plan { NONE, JABS, HEAVY, GRAB, BARRAGE, DASH_JAB, DASH_KNEE, BREATHE, BACK_OFF, FRONT_KICK, LOW_KICK, ROUND_KICK }
 ## How it answers an attack it sees coming.
 enum Answer { NONE, BLOCK, PERFECT_BLOCK, DASH, PERFECT_DASH, INTERRUPT, CLASH }
 
@@ -390,6 +390,7 @@ func _pick_plan(my: FighterState, their: FighterState, dist: float, t: CombatTun
 		Plan.DASH_KNEE: 1.5 if turtle and dist > TUNING.attack_range else 0.2,
 		Plan.FRONT_KICK: TUNING.front_kick_weight[difficulty],
 		Plan.LOW_KICK: TUNING.low_kick_weight[difficulty],
+		Plan.ROUND_KICK: TUNING.round_kick_weight[difficulty] + (1.0 if turtle else 0.0),
 	}
 	if dist > TUNING.dash_attack_range + 2.0:
 		return  # still walking in
@@ -476,8 +477,8 @@ func _run_plan(my: FighterState, their: FighterState, dist: float, toward: Vecto
 			elif _jabs_started == 0 and _want_heavy == 0:
 				_want_heavy = 6
 			done = (_jabs_started > 0 and not my.is_attacking()) or _plan_t > 60
-		Plan.FRONT_KICK, Plan.LOW_KICK:
-			var want: int = A.LOW_KICK if _plan == Plan.LOW_KICK else A.FRONT_KICK
+		Plan.FRONT_KICK, Plan.LOW_KICK, Plan.ROUND_KICK:
+			var want: int = A.LOW_KICK if _plan == Plan.LOW_KICK else (A.ROUND_KICK if _plan == Plan.ROUND_KICK else A.FRONT_KICK)
 			if my.action == want:
 				_jabs_started = 1
 			elif _jabs_started == 0 and free and _want_kick == 0:
@@ -485,6 +486,9 @@ func _run_plan(my: FighterState, their: FighterState, dist: float, toward: Vecto
 			# Low kick: the stick pulls back (away from the target) while the press is waiting.
 			if _plan == Plan.LOW_KICK and _jabs_started == 0:
 				move = -toward
+			# Round kick: the stick pushes toward the target.
+			if _plan == Plan.ROUND_KICK and _jabs_started == 0:
+				move = toward
 			done = (_jabs_started > 0 and not my.is_attacking()) or _plan_t > 60
 		Plan.GRAB:
 			if my.action == A.GRAB or my.action == A.THROWING:

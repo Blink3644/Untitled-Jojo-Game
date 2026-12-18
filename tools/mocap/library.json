@@ -109,7 +109,7 @@
    "side": "r",
    "support": "l",
    "facing": "target:foot_r",
-   "move": "low_kick",
+   "move": "round_kick",
    "license": "cmu"
   },
   {

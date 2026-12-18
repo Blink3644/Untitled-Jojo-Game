@@ -364,6 +364,9 @@ extends Resource
 ## 0..1 the support heel lifts, "turn": degrees the support foot turns out}.
 @export var front_kick_keys: Array = []
 @export var low_kick_keys: Array = []
+## The heavy round kick (stick forward + kick), made from CMU mocap 135_07 by
+## tools/mocap/retarget.py round_kick_135_07 (data/animation/mocap/round_kick_135_07.tres).
+@export var round_kick_keys: Array = []
 ## Metres the support ankle rises at heel 1 (up onto the ball of the foot).
 @export var kick_heel_lift: float = 0.06
 ## Barrage clash: braced legs and a lean into the other barrage, laid over the barrage.

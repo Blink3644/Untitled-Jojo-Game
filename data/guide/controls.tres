@@ -63,7 +63,7 @@ hint = "A slower, harder hit ({heavy.damage} damage) that breaks a guard."
 script = ExtResource("1_gmud3")
 label = "Kick"
 actions = PackedStringArray("kick")
-hint = "A front kick to the gut ({front_kick.damage} damage) that pushes them away. Hold back while you kick for a quick low kick ({low_kick.damage} damage) to the legs."
+hint = "A front kick to the gut ({front_kick.damage} damage) that pushes them away. Hold back while you kick for a quick low kick ({low_kick.damage} damage) to the legs. Hold forward for a heavy round kick ({round_kick.damage} damage) that breaks a guard."
 
 [sub_resource type="Resource" id="Resource_4dx38"]
 script = ExtResource("1_gmud3")

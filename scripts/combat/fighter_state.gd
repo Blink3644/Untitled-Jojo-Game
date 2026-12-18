@@ -8,8 +8,8 @@ extends RefCounted
 
 enum Action { NONE, JAB, HEAVY, BARRAGE, DASH, GUARD, HITSTUN, BLOCKSTUN, GUARD_BROKEN, KO, BREATHE, HAMON_STRIKE, HAMON_SPECIAL,
 	STAGGERED, DASH_JAB, DASH_HEAVY, DASH_BARRAGE, CLASH, GRAB, THROWING, GRABBED,
-	BARRAGE_FINISHER, KNOCKDOWN, FRONT_KICK, LOW_KICK }
-const LAST_ACTION: Action = Action.LOW_KICK
+	BARRAGE_FINISHER, KNOCKDOWN, FRONT_KICK, LOW_KICK, ROUND_KICK }
+const LAST_ACTION: Action = Action.ROUND_KICK
 
 ## Fields in network order. Host and client must match: NetFingerprint checks that on join.
 const PACKED_SIZE: int = 24
@@ -172,9 +172,9 @@ func is_attacking() -> bool:
 		or is_kick()
 
 
-## A kick of either kind (front kick to the gut, low kick to the legs).
+## A kick of any kind (front kick to the gut, low kick to the legs, heavy round kick).
 func is_kick() -> bool:
-	return action == Action.FRONT_KICK or action == Action.LOW_KICK
+	return action == Action.FRONT_KICK or action == Action.LOW_KICK or action == Action.ROUND_KICK
 
 
 ## A barrage of either kind (the dash barrage drives forward first).

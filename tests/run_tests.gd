@@ -150,7 +150,26 @@ func _test_kicks() -> void:
 		_check(m.startup >= Combat.jabs[0].startup, "%s is no faster than a jab" % m.resource_path.get_file())
 		_check(m.active + m.recovery > m.blockstun, "%s is minus on block" % m.resource_path.get_file())
 	_check(Combat.low_kick.startup < Combat.front_kick.startup, "the low kick comes out faster than the front kick")
-	_check(not Combat.front_kick.guard_break and not Combat.low_kick.guard_break, "kicks don't break guard")
+	_check(not Combat.front_kick.guard_break and not Combat.low_kick.guard_break, "front and low kicks don't break guard")
+	# Stick forward + kick: the heavy round kick, slower than the heavy, breaks guard, very minus.
+	var fwd_kick := _buttons()
+	fwd_kick.kick = true
+	fwd_kick.stick = Vector2(0.0, -1.0)
+	s = FighterState.new()
+	FighterSim.step(s, fwd_kick, Combat)
+	_check(s.action == FighterState.Action.ROUND_KICK and s.is_kick(), "kick with the stick forward is the round kick")
+	var rk: MoveData = Combat.round_kick
+	_check(rk.guard_break, "the round kick breaks guard")
+	_check(rk.startup > Combat.heavy.startup and rk.damage >= Combat.heavy.damage, "the round kick is slower and at least as hard as the heavy")
+	_check(rk.active + rk.recovery - rk.blockstun >= 15, "the round kick is very punishable on block")
+	_check(not anim_t_kicks().round_kick_keys.is_empty(), "the round kick plays its mocap key track")
+	s = FighterState.new()
+	FighterSim.step(s, fwd_kick, Combat)
+	hits = 0
+	for i: int in rk.total_frames() + 2:
+		if FighterSim.step(s, idle, Combat).hit_move == rk:
+			hits += 1
+	_check(hits == 1 and s.action == FighterState.Action.NONE, "the round kick hits once and ends")
 	# A kick can't come out mid-jab.
 	s = FighterState.new()
 	var light := _buttons()

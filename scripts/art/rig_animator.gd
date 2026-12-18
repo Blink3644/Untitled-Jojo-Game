@@ -1163,6 +1163,8 @@ func _kick_keys() -> Array:
 		return tuning.front_kick_keys
 	if _move_kind == "low_kick":
 		return tuning.low_kick_keys
+	if _move_kind == "round_kick":
+		return tuning.round_kick_keys
 	return []
 
 
@@ -1278,7 +1280,7 @@ func _kick_recoil_weight(f: float) -> float:
 
 
 func _is_kick() -> bool:
-	return _move_kind == "front_kick" or _move_kind == "low_kick"
+	return _move_kind == "front_kick" or _move_kind == "low_kick" or _move_kind == "round_kick"
 
 
 func _follow_frames() -> int:
