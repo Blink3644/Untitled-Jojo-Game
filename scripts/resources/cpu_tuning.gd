@@ -23,7 +23,12 @@ extends Resource
 ## Chance it tries to break a grab it's caught in.
 @export var break_chance: Array[float] = [0.2, 0.5, 0.75]
 ## Chance it punishes an opening it sees (your whiff, recovery or stagger).
-@export var punish_chance: Array[float] = [0.3, 0.65, 0.9]
+## Easy never punishes; Normal punishes only big openings (see punish_min_recovery).
+@export var punish_chance: Array[float] = [0.0, 0.6, 0.9]
+## It punishes a move's recovery only when the move recovers at least this many frames
+## (heavies, specials, grabs, the barrage finisher: 24+). Staggers, broken guards and
+## breathing always count. 0: any recovery.
+@export var punish_min_recovery: Array[int] = [999, 24, 0]
 ## Knockdowns: its wake-up jab or grab lands this many ticks after you're back up, so a
 ## guard pressed a little late still blocks (a guard held while down blocks it anyway).
 @export var wakeup_delay: Array[int] = [14, 8, 5]
@@ -32,12 +37,33 @@ extends Resource
 
 @export_group("Attacking")
 ## Ticks it waits in neutral between its own attacks (a random amount up to this is added).
-@export var attack_gap: Array[int] = [70, 40, 22]
-@export var attack_gap_spread: Array[int] = [50, 35, 25]
+@export var attack_gap: Array[int] = [170, 75, 22]
+@export var attack_gap_spread: Array[int] = [60, 35, 25]
+## Tell: once in reach, it plants its feet this many ticks before it swings, so you can
+## see the attack coming (punishes and wake-up attacks skip it).
+@export var tell_ticks: Array[int] = [24, 9, 0]
+## Pick weights for the moves a level may use in neutral (0: never). Easy only jabs and heavies.
+@export var barrage_weight: Array[float] = [0.0, 1.0, 1.2]
+@export var grab_weight: Array[float] = [0.0, 0.8, 0.8]
+@export var dash_attack_weight: Array[float] = [0.0, 2.0, 2.5]
+## Ticks it holds a barrage before letting go.
+@export var barrage_hold: Array[int] = [25, 40, 55]
+## Mistakes: chance it drops a jab string after any jab, and chance it swings from too far
+## away (whiff_extra metres past its reach).
+@export var drop_string_chance: Array[float] = [0.5, 0.15, 0.0]
+@export var whiff_chance: Array[float] = [0.2, 0.08, 0.0]
+@export var whiff_extra: float = 0.8
+## Each plan just used is this much less likely next time (Hard mixes up; 1 = no change).
+@export var repeat_factor: Array[float] = [1.0, 0.7, 0.25]
 ## Hits of a jab string it throws (it stops early when the first is blocked, on Hard more often).
 @export var string_length: Array[int] = [2, 3, 3]
 ## Chance it stops a jab string once a jab was blocked, staying safe.
 @export var string_stop_chance: Array[float] = [0.0, 0.4, 0.7]
+## 1: it reads your habits (blocking, mashing after you block, attacking as you get up,
+## dashing away) and counters them. 0: it doesn't.
+@export var reads_habits: Array[int] = [0, 0, 1]
+## A habit counts once you do it this often (share of the chances you had, 0..1).
+@export var habit_share: float = 0.4
 ## How much your blocking habit counts: past this share of time guarding, it grabs and heavies more.
 @export var turtle_share: float = 0.35
 ## Strikes start within this distance (m); dash attacks from further out; grabs from close.
@@ -57,16 +83,19 @@ extends Resource
 @export var breathe_start: float = 4.5
 @export var breathe_stop: float = 3.2
 ## Chance per neutral pause that it backs off to breathe when it has little Hamon.
-@export var breathe_chance: Array[float] = [0.15, 0.3, 0.7]
+@export var breathe_chance: Array[float] = [0.1, 0.15, 0.15]
+## Ticks after a breath before it will breathe again.
+@export var breathe_cooldown: Array[int] = [600, 480, 360]
 ## Chance it starts breathing right away when it has knocked you back out of reach.
-@export var breathe_on_opening: Array[float] = [0.0, 0.25, 0.85]
+@export var breathe_on_opening: Array[float] = [0.0, 0.2, 0.5]
 ## Chance it back-dashes to make room before breathing, instead of walking back.
-@export var breathe_back_dash: Array[float] = [0.0, 0.2, 0.7]
+@export var breathe_back_dash: Array[float] = [0.0, 0.1, 0.3]
 ## Meter it breathes up to before stopping: 0 the Hamon strike's cost, 1 the special's.
 @export var breathe_for_special: Array[int] = [0, 0, 1]
 ## Meter it breathes past that cost (points), since Hamon fades while it walks back in.
 @export var breathe_margin: float = 18.0
 ## Extra pick weight for the heavy (the Hamon special) when it has the meter for it.
 @export var special_weight: Array[float] = [1.0, 2.0, 5.0]
-## Below this stamina share it backs off to recover.
+## Below this stamina share it stops attacking to recover, until it is back to recovered_stamina.
 @export var low_stamina: float = 0.25
+@export var recovered_stamina: float = 0.45

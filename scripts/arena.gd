@@ -80,6 +80,14 @@ func _ready() -> void:
 		_server_spawn(1)
 		if Lobby.bot_cpu >= 0:
 			get_player(1).brain = CpuBrain.new(Lobby.bot_cpu)
+		elif Lobby.bot_human:
+			var human := DummyBrain.new()
+			human.set_setting(&"defense", DummyBrain.Defense.MIX)
+			human.set_setting(&"when", DummyBrain.When.P50)
+			human.set_setting(&"offense", DummyBrain.Offense.RANDOM)
+			human.set_setting(&"movement", DummyBrain.Movement.CHASE)
+			human.set_setting(&"reaction", DummyBrain.Reaction.HUMAN)
+			get_player(1).brain = human
 		if Lobby.start_cpu >= 0:
 			_cpu_brain.set_difficulty(Lobby.start_cpu)
 			Lobby.start_cpu = -1

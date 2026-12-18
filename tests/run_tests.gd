@@ -1098,6 +1098,23 @@ func _test_cpu_brain() -> void:
 		if my.action == FighterState.Action.HEAVY or my.action == FighterState.Action.JAB:
 			punished += 1
 	_check(punished >= 35, "hard cpu punishes a stagger (%d of 50)" % punished)
+	# Easy never punishes; Normal punishes a whiffed heavy but not a jab's short recovery.
+	var punish_counts: Dictionary = {"easy": 0, "normal_heavy": 0, "normal_jab": 0}
+	for level: int in [0, 1]:
+		for kind: int in 2:
+			for trial: int in 40:
+				var brain := CpuBrain.new(level, trial)
+				var my := FighterState.new()
+				FighterSim.reset(my, Combat)
+				var action: FighterState.Action = FighterState.Action.HEAVY if kind == 0 else FighterState.Action.JAB
+				var m: MoveData = Combat.heavy if kind == 0 else Combat.jabs[0]
+				var whiff := func(k: int) -> FighterState: return _cpu_seen(action, m.startup + m.active + k)
+				my = _cpu_run(brain, my, whiff, 4)
+				if my.is_attacking():
+					var key: String = "easy" if level == 0 else ("normal_heavy" if kind == 0 else "normal_jab")
+					punish_counts[key] += 1
+	_check(punish_counts["easy"] == 0, "easy cpu never punishes (%d)" % punish_counts["easy"])
+	_check(punish_counts["normal_heavy"] >= 15 and punish_counts["normal_jab"] == 0, "normal cpu punishes a whiffed heavy (%d of 40), not a jab (%d)" % [punish_counts["normal_heavy"], punish_counts["normal_jab"]])
 	# Caught in a grab: it presses grab to break inside the window, Hard more than Easy.
 	var broke: Array[int] = [0, 0, 0]
 	for level: int in [0, 2]:
@@ -1134,7 +1151,7 @@ func _test_cpu_brain() -> void:
 			my = _cpu_run(brain, my, knocked, 10, 5.0)
 			if my.action == FighterState.Action.BREATHE:
 				breathed[level] += 1
-	_check(breathed[2] >= 35 and breathed[0] == 0, "hard cpu breathes when you're knocked back (%s)" % str(breathed))
+	_check(breathed[2] >= 15 and breathed[0] == 0, "hard cpu breathes when you're knocked back (%s)" % str(breathed))
 	# Hard with the meter for the special spends it on the heavy, not on a jab's strike.
 	var spent_special: int = 0
 	for trial: int in 50:

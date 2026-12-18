@@ -63,6 +63,30 @@ var _opening_rolled: int = -1
 var _wakeup_rolled: int = -1
 var _wakeup_plan: int = Plan.NONE
 var _strafe_flip_at: int = 0
+## Tell: ticks it still stands planted before this plan's swing. Whiff: this plan swings
+## from too far away (a mistake).
+var _tell_left: int = 0
+var _whiff: bool = false
+## The last two plans it started (newest last), so it can avoid repeating itself.
+var _recent: Array[int] = []
+## No new breath before this tick.
+var _breath_ready_at: int = 0
+## Whether the target blocked anything during the current plan.
+var _blocked_in_plan: bool = false
+
+# Habits it reads (Hard): shares 0..1 of the chances the target had. Mashing: attacking
+# right after blockstun ends. Wake-up: attacking right as it gets up. Dash away: dashing
+# away from the CPU rather than in.
+var _mash_share: float = 0.0
+var _wakeup_share: float = 0.0
+var _dash_away_share: float = 0.0
+var _prev_their_action: int = A.NONE
+var _watch_mash: int = -1
+var _watch_wakeup: int = -1
+var _dash_seen: int = -1
+## Bait: ticks it holds guard and waits, expecting you to swing (then punishes).
+var _bait_guard: int = 0
+var _wakeup_bait: bool = false
 
 
 func _init(level: int = Difficulty.NORMAL, rng_seed: int = -1) -> void:
@@ -147,6 +171,7 @@ func decide(my: FighterState, their: FighterState, dist: float, toward: Vector2,
 	var side := Vector2(-toward.y, toward.x)
 	if dist < 3.5:
 		_guard_share = lerpf(_guard_share, 1.0 if their.is_guarding() else 0.0, 0.01)
+	_track_habits(their, toward)
 	match my.action:
 		A.KO:
 			_reset_plan(40)
@@ -190,6 +215,11 @@ func decide(my: FighterState, their: FighterState, dist: float, toward: Vector2,
 		return _wake_up(my, their, dist, toward, side, t, f)
 	if _plan == Plan.NONE and _punish(my, their, dist, t):
 		pass
+	if _plan == Plan.NONE and _bait_guard > 0:
+		# Waiting for the swing it expects: guard up, then the punish above catches it.
+		_bait_guard -= 1
+		f.guard = true
+		return side * _strafe_dir * 0.2
 	if _plan == Plan.NONE:
 		_pick_plan(my, their, dist, t)
 	if _plan != Plan.NONE:
@@ -335,7 +365,8 @@ func _punish(my: FighterState, their: FighterState, dist: float, t: CombatTuning
 			left = 30
 		_:
 			var m: MoveData = FighterSim.move_of(their, t)
-			if m != null and not their.is_barrage() and their.frame >= m.startup + m.active:
+			if m != null and not their.is_barrage() and their.frame >= m.startup + m.active \
+					and m.recovery >= TUNING.punish_min_recovery[difficulty]:
 				left = m.total_frames() - their.frame - _reaction()
 	if left <= 0:
 		return false
@@ -355,7 +386,7 @@ func _punish(my: FighterState, their: FighterState, dist: float, t: CombatTuning
 	_punished = their.serial
 	if not _roll(TUNING.punish_chance):
 		return false
-	_start(plan)
+	_start(plan, false)
 	return true
 
 
@@ -372,18 +403,29 @@ func _pick_plan(my: FighterState, their: FighterState, dist: float, t: CombatTun
 	if my.stamina < CombatTuning.stamina_units(TUNING.stamina_reserve):
 		return
 	var hamon: float = my.hamon / float(FighterState.HAMON_SCALE)
-	if hamon < _hamon_goal(t) and dist > TUNING.attack_range - 0.4 and _roll(TUNING.breathe_chance):
+	if hamon < _hamon_goal(t) and _t >= _breath_ready_at and dist > TUNING.attack_range - 0.4 and _roll(TUNING.breathe_chance):
 		_start(Plan.BREATHE)
 		return
 	var turtle: bool = _guard_share > TUNING.turtle_share
+	var reads: bool = TUNING.reads_habits[difficulty] == 1
+	var grab_w: float = TUNING.grab_weight[difficulty]
+	var dash_w: float = TUNING.dash_attack_weight[difficulty]
+	var far: bool = dist > TUNING.attack_range
 	var weights: Dictionary = {
 		Plan.JABS: 4.0,
 		Plan.HEAVY: 1.0 + (2.0 if turtle else 0.0) + (TUNING.special_weight[difficulty] if hamon >= t.hamon_special_cost else 0.0),
-		Plan.GRAB: 0.8 + (3.0 if turtle else 0.0),
-		Plan.BARRAGE: 1.2 if my.barrage_cd == 0 else 0.0,
-		Plan.DASH_JAB: 2.5 if dist > TUNING.attack_range else 0.4,
-		Plan.DASH_KNEE: 1.5 if turtle and dist > TUNING.attack_range else 0.2,
+		Plan.GRAB: grab_w + (3.0 * grab_w if turtle else 0.0),
+		Plan.BARRAGE: TUNING.barrage_weight[difficulty] if my.barrage_cd == 0 else 0.0,
+		# You like to dash away: it chases with dash attacks.
+		Plan.DASH_JAB: dash_w * ((1.0 if far else 0.15) + (1.0 if reads and _dash_away_share > TUNING.habit_share else 0.0)),
+		Plan.DASH_KNEE: dash_w * (0.6 if turtle and far else 0.08),
 	}
+	# A plan it just used is less likely, the one before a little less: it mixes up.
+	var repeat: float = TUNING.repeat_factor[difficulty]
+	for i: int in _recent.size():
+		var used_plan: int = _recent[i]
+		if weights.has(used_plan):
+			weights[used_plan] *= repeat if i == _recent.size() - 1 else sqrt(repeat)
 	if dist > TUNING.dash_attack_range + 2.0:
 		return  # still walking in
 	var total: float = 0.0
@@ -408,18 +450,25 @@ func _wake_up(my: FighterState, their: FighterState, dist: float, toward: Vector
 		_plan = Plan.NONE
 	if _plan != Plan.NONE:
 		return _run_plan(my, their, dist, toward, side, t, f)
+	var left: int = their.stun - their.frame - _reaction()  # ticks until they're up
 	if their.serial != _wakeup_rolled:
 		_wakeup_rolled = their.serial
 		_wakeup_plan = Plan.NONE
-		if _roll(TUNING.punish_chance):
+		# You like to swing as you get up: it waits with its guard up instead, to punish.
+		_wakeup_bait = TUNING.reads_habits[difficulty] == 1 and _wakeup_share > TUNING.habit_share
+		if not _wakeup_bait and _roll(TUNING.punish_chance):
 			_wakeup_plan = Plan.GRAB if _guard_share > TUNING.turtle_share else Plan.JABS
+	if _wakeup_bait:
+		if left <= 6:
+			_bait_guard = 30
+			f.guard = true
+		return toward * 0.5 if dist > TUNING.attack_range else side * _strafe_dir * 0.2
 	if _wakeup_plan == Plan.NONE:
 		return _space(dist, toward, side, f)
 	var m: MoveData = t.grab if _wakeup_plan == Plan.GRAB else t.jabs[0]
 	var reach: float = TUNING.grab_range if _wakeup_plan == Plan.GRAB else TUNING.attack_range - 0.3
-	var left: int = their.stun - their.frame - _reaction()  # ticks until they're up
 	if left <= m.startup - 1 - TUNING.wakeup_delay[difficulty] and dist < reach + 0.3:
-		_start(_wakeup_plan)
+		_start(_wakeup_plan, false)
 		_wakeup_plan = Plan.NONE
 		return _run_plan(my, their, dist, toward, side, t, f)
 	return toward if dist > reach else side * _strafe_dir * 0.3
@@ -441,16 +490,60 @@ func _breathe_on_opening(my: FighterState, their: FighterState, dist: float, t: 
 	if their.serial == _opening_rolled or dist < TUNING.breathe_stop + 0.8:
 		return
 	_opening_rolled = their.serial
-	if my.hamon < CombatTuning.hamon_units(_hamon_goal(t)) and _roll(TUNING.breathe_on_opening):
+	if my.hamon < CombatTuning.hamon_units(_hamon_goal(t)) and _t >= _breath_ready_at and _roll(TUNING.breathe_on_opening):
 		_start(Plan.BREATHE)
 
 
-func _start(plan: int) -> void:
+## Starts a plan. `tell`: plant the feet first (neutral attacks; punishes are too urgent).
+func _start(plan: int, tell: bool = true) -> void:
+	if OS.has_environment("CPU_DEBUG"):
+		print("[cpudbg] plan %s" % Plan.keys()[plan])
 	_plan = plan
 	_plan_t = 0
 	_jabs_started = 0
 	_stop_string = false
+	_blocked_in_plan = false
 	_string_len = TUNING.string_length[difficulty]
+	var strike: bool = plan != Plan.BREATHE and plan != Plan.BACK_OFF
+	_tell_left = TUNING.tell_ticks[difficulty] if tell and strike else 0
+	_whiff = tell and strike and _roll(TUNING.whiff_chance)
+	if plan == Plan.BREATHE:
+		_breath_ready_at = _t + TUNING.breathe_cooldown[difficulty]
+	if strike:
+		_recent.append(plan)
+		if _recent.size() > 2:
+			_recent.pop_front()
+
+
+## Reads the target's habits from what it sees (Hard counters them; see TUNING.reads_habits).
+func _track_habits(their: FighterState, toward: Vector2) -> void:
+	var prev: int = _prev_their_action
+	_prev_their_action = their.action
+	if prev == A.BLOCKSTUN and their.action != A.BLOCKSTUN:
+		_watch_mash = 14
+	if prev == A.KNOCKDOWN and their.action != A.KNOCKDOWN:
+		_watch_wakeup = 14
+	var swinging: bool = their.is_attacking() or their.action == A.GRAB
+	if _watch_mash >= 0:
+		if swinging:
+			_mash_share = lerpf(_mash_share, 1.0, 0.25)
+			_watch_mash = -1
+		else:
+			_watch_mash -= 1
+			if _watch_mash < 0:
+				_mash_share = lerpf(_mash_share, 0.0, 0.25)
+	if _watch_wakeup >= 0:
+		if swinging:
+			_wakeup_share = lerpf(_wakeup_share, 1.0, 0.34)
+			_watch_wakeup = -1
+		else:
+			_watch_wakeup -= 1
+			if _watch_wakeup < 0:
+				_wakeup_share = lerpf(_wakeup_share, 0.0, 0.34)
+	if their.action == A.DASH and their.serial != _dash_seen:
+		_dash_seen = their.serial
+		var dir := Vector2(-sin(their.dash_yaw), -cos(their.dash_yaw))
+		_dash_away_share = lerpf(_dash_away_share, 1.0 if dir.dot(toward) > 0.5 else 0.0, 0.2)
 
 
 func _reset_plan(wait: int) -> void:
@@ -467,8 +560,12 @@ func _run_plan(my: FighterState, their: FighterState, dist: float, toward: Vecto
 	var move: Vector2 = toward
 	var done: bool = false
 	var reach: float = TUNING.grab_range if _plan == Plan.GRAB else TUNING.attack_range
+	if _whiff:
+		reach += TUNING.whiff_extra
 	var dash_in: bool = _plan == Plan.DASH_JAB or _plan == Plan.DASH_KNEE
 	var free: bool = my.action == A.NONE or my.action == A.GUARD
+	if their.action == A.BLOCKSTUN:
+		_blocked_in_plan = true
 	# Walk in first (gives up after 1.5 s).
 	if not dash_in and _plan != Plan.BREATHE and _plan != Plan.BACK_OFF and not my.is_attacking() \
 			and my.action != A.GRAB and _jabs_started == 0 and dist > reach:
@@ -476,11 +573,19 @@ func _run_plan(my: FighterState, their: FighterState, dist: float, toward: Vecto
 		if _plan_t > 90:
 			_end_plan()
 		return move
+	# The tell: in reach, it plants its feet for a moment before it swings.
+	if _tell_left > 0 and _jabs_started == 0 and not my.is_attacking() and my.action != A.DASH:
+		_tell_left -= 1
+		_plan_t = 0
+		return Vector2.ZERO
 	match _plan:
 		Plan.JABS:
 			if (my.action == A.JAB or my.action == A.HAMON_STRIKE) and my.serial != _last_jab_serial:
 				_last_jab_serial = my.serial
 				_jabs_started += 1
+				# A mistake: it drops the string here.
+				if _jabs_started < _string_len and _roll(TUNING.drop_string_chance):
+					_stop_string = true
 			# The string's first jab was blocked: a careful CPU stops, staying safe.
 			if _jabs_started == 1 and their.action == A.BLOCKSTUN and not _stop_string:
 				_stop_string = _roll(TUNING.string_stop_chance)
@@ -508,7 +613,7 @@ func _run_plan(my: FighterState, their: FighterState, dist: float, toward: Vecto
 			if blocked and my.is_barrage():
 				_want_dash = 4
 				move = -toward
-			f.barrage = _plan_t < 55 and (not blocked or my.is_barrage())
+			f.barrage = _plan_t < TUNING.barrage_hold[difficulty] and (not blocked or my.is_barrage())
 			done = not my.is_barrage() and (not f.barrage or my.action == A.DASH)
 		Plan.DASH_JAB, Plan.DASH_KNEE:
 			if _plan_t == 1:
@@ -538,13 +643,19 @@ func _run_plan(my: FighterState, their: FighterState, dist: float, toward: Vecto
 				move = side * _strafe_dir * 0.2
 				done = not f.breathe and _plan_t > 2
 		Plan.BACK_OFF:
-			move = (side * _strafe_dir - toward).normalized() if dist < TUNING.breathe_start else side * _strafe_dir
-			done = my.stamina_fraction(t.max_stamina) > 0.6 or _plan_t > 150
+			# Catching its breath without running: circles at neutral distance, guard up
+			# when you're close.
+			move = _space(dist, toward, side, f)
+			f.guard = dist < TUNING.attack_range + 0.5
+			done = my.stamina_fraction(t.max_stamina) > TUNING.recovered_stamina or _plan_t > 100
 	if done:
 		_end_plan()
 	return move
 
 
 func _end_plan() -> void:
+	# You were blocking it and you like to swing back right away: it waits, guard up.
+	if _blocked_in_plan and TUNING.reads_habits[difficulty] == 1 and _mash_share > TUNING.habit_share:
+		_bait_guard = 24
 	_plan = Plan.NONE
 	_wait = TUNING.attack_gap[difficulty] + _rng.randi() % maxi(1, TUNING.attack_gap_spread[difficulty])
