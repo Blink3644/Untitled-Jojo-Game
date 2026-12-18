@@ -47,7 +47,8 @@ func phase(f: int) -> String:
 
 
 ## The pose of a keyframe track at frame `f`. A track is an Array of keys:
-## [frame, pose, open_hands, forward_m, up_m, pin] (the last three optional). A pose is a
+## [frame, pose, open_hands, forward_m, up_m, pin, ease] (the last four optional; ease
+## "in" on a key makes the move into it speed up all the way, for strikes that land fast). A pose is a
 ## Dictionary part -> Vector3 degrees (same convention as data/animation/); {} = the
 ## stance. Between keys every part eases (smoothstep), and a part missing on one side
 ## fades in or out. Returns {pose, weight, open, forward, up, pin}.
@@ -64,7 +65,10 @@ static func sample(track: Array, f: int) -> Dictionary:
 		next = track[-1]
 	var span: float = maxf(float(next[0]) - float(prev[0]), 1.0)
 	var u: float = clampf((f - float(prev[0])) / span, 0.0, 1.0)
-	u = u * u * (3.0 - 2.0 * u)
+	if next.size() > 6 and str(next[6]) == "in":
+		u = u * u
+	else:
+		u = u * u * (3.0 - 2.0 * u)
 	var pa: Dictionary = prev[1]
 	var pb: Dictionary = next[1]
 	var pose: Dictionary = {}

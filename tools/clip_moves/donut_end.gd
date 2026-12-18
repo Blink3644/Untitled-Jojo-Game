@@ -173,6 +173,12 @@ func catch_thrust() -> Dictionary:
 	return d
 
 
+# The wind-up before the thrust: right arm drawn back, shoulders turned away, weight back.
+func donut_windup() -> Dictionary:
+	return {"hips": Vector3(0, -14, 0), "torso": Vector3(6, -24, 0), "arm_r": Vector3(-30, 0, -24), "forearm_r": Vector3(110, 0, 0),
+		"arm_l": Vector3(50, 0, 10), "forearm_l": Vector3(90, 0, 0), "leg_l": Vector3(20, 0, 0), "shin_l": Vector3(-30, 0, 0), "leg_r": Vector3(-14, 0, 0), "shin_r": Vector3(-22, 0, 0)}
+
+
 # Back to standing at the end (every part named, so nothing from the ending lingers).
 const STAND: Dictionary = {
 	"hips": Vector3(0, 0, 0), "torso": Vector3(0, 0, 0), "head": Vector3(0, 0, 0),
@@ -198,7 +204,8 @@ const LIMP: Dictionary = {
 
 ## [frame, pose, open, forward, up, yaw_deg] for the attacker.
 func a_track() -> Array:
-	var head: Array = [[0, {}, false, 0.0, 0.0, 0.0], [CATCH, catch_thrust(), false, 0.34, -0.12, 0.0], [CATCH + 6, p("donut_through"), false, 0.34, 0.0, 0.0],
+	# Cocks the arm back for 4 frames, then the fist speeds up all the way into the hole.
+	var head: Array = [[0, {}, false, 0.0, 0.0, 0.0], [4, donut_windup(), false, -0.04, -0.04, 0.0], [CATCH, catch_thrust(), false, 0.34, -0.12, 0.0, "in"], [CATCH + 6, p("donut_through"), false, 0.34, 0.0, 0.0],
 		[CATCH + 22, p("donut_lift"), false, 0.34, 0.0, 0.0], [END, p("donut_lift"), false, 0.34, 0.0, 0.0]]
 	match ending:
 		"kick":
@@ -253,13 +260,15 @@ func fist_out(f: int) -> float:
 	return lerpf(FIST_OUT, FIST_CLEAR, u * u) - knock(f)
 
 
-## How far the blow has knocked the body out along the arm: rises to KNOCK over
-## KNOCK_PEAK frames after the freeze, then eases back onto the fist.
+## How far the blow has knocked the body out along the arm: most of KNOCK already on
+## the contact frame (so the freeze holds the shove), peaking just after, then easing
+## back onto the fist.
 func knock(f: int) -> float:
 	var t: float = float(f - CATCH)
-	if t <= 0.0:
+	if t < 0.0:
 		return 0.0
-	return KNOCK * (t / KNOCK_PEAK) * exp(1.0 - t / KNOCK_PEAK)
+	var k: float = (t + 1.5) / KNOCK_PEAK
+	return KNOCK * k * exp(1.0 - k)
 
 
 ## When the body comes off the fist, and the push it gets (metres/s, x = away from the
