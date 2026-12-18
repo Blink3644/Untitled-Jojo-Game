@@ -7,6 +7,7 @@ extends "res://tools/clip_move.gd"
 ##   kick   front push kick off the fist, 135_04 (chamber, then the knee opens fast)
 ##   sling  swing the body round and let it fly off the arm, 111_33 (sidearm throw)
 ##   slam   lift them overhead on the arm and smash them down off it, 113_24 (overhand throw)
+##   rip    the game's current ending: the fist is torn back out and the rip flings them
 ## Pick one with ending= (default kick):
 ##   tools/clip.sh move=res://tools/clip_moves/donut_end.gd ending=sling name=donut_sling
 
@@ -17,6 +18,9 @@ const COMBAT: CombatTuning = preload("res://data/combat/combat_tuning.tres")
 const CATCH: int = 8
 const END: int = 40
 const GRAVITY: float = 16.0
+## Wrist past the middle of the hole while hanging (the game uses impale_fist_out, 0.2):
+## less puts the body farther out along the arm, away from the attacker.
+const FIST_OUT: float = 0.12
 
 var ending: String = "kick"
 var a_layer: Node
@@ -161,8 +165,11 @@ func a_track() -> Array:
 			return head + [[END + 14, kick_chamber(), false, 0.34, 0.0, 0.0], [END + 19, kick_out(), false, 0.34, 0.0, 0.0],
 				[END + 26, kick_out(), false, 0.34, 0.0, 0.0], [END + 34, kick_rechamber(), false, 0.3, 0.0, 0.0], [END + 50, STAND, false, 0.26, 0.0, 0.0]]
 		"sling":
-			return head + [[END + 22, sling_wind(), false, 0.34, 0.0, 70.0], [END + 33, sling_through(), false, 0.4, 0.0, -10.0],
-				[END + 38, sling_through(), false, 0.42, 0.0, -34.0], [END + 62, STAND, false, 0.42, 0.0, 0.0]]
+			return head + [[END + 22, sling_wind(), false, 0.34, 0.0, -70.0], [END + 33, sling_through(), false, 0.4, 0.0, 10.0],
+				[END + 38, sling_through(), false, 0.42, 0.0, 34.0], [END + 62, STAND, false, 0.42, 0.0, 0.0]]
+		"rip":
+			return head + [[END + 6, p("donut_lift"), false, 0.34, 0.0, 0.0], [END + 12, p("donut_rip"), false, 0.3, 0.0, 0.0],
+				[END + 20, p("donut_rip"), false, 0.3, 0.0, 0.0], [END + 40, STAND, false, 0.28, 0.0, 0.0]]
 		_:
 			return head + [[END + 26, slam_up(), false, 0.3, 0.0, 0.0], [END + 33, slam_down(), false, 0.46, 0.0, 0.0],
 				[END + 44, slam_down(), false, 0.46, 0.0, 0.0], [END + 66, STAND, false, 0.4, 0.0, 0.0]]
@@ -179,7 +186,9 @@ func release_frame() -> int:
 		"kick":
 			return END + 19
 		"sling":
-			return END + 31
+			return END + 30
+		"rip":
+			return END + 7
 		_:
 			return END + 31
 
@@ -189,7 +198,9 @@ func release_push() -> Vector3:
 		"kick":
 			return Vector3(7.0, 1.6, 0.0)
 		"sling":
-			return Vector3(1.0, 1.4, 0.0)
+			return Vector3(2.5, 1.4, 1.5)
+		"rip":
+			return Vector3(8.0, 2.4, 0.0)
 		_:
 			return Vector3(0.6, -6.0, 0.0)
 
@@ -236,6 +247,8 @@ func _ending_keys(f: int) -> void:
 			if f == END + 22:
 				clip.key("wound up")
 				clip.caption("Body winds back about 70 deg with them on the arm (mocap 111_33)", 40)
+		"rip":
+			pass
 		_:
 			if f == END + 26:
 				clip.key("overhead")
@@ -247,6 +260,12 @@ func _release() -> void:
 	pinned = false
 	b_vel = (clip.b_pivot.position - b_prev) * 60.0 + release_push()
 	b_vel.y = maxf(b_vel.y, -12.0)
+	if ending == "slam":
+		# Smashed straight down: keep little of the swing's sideways speed, already flat.
+		b_vel.x *= 0.3
+		b_vel.z *= 0.3
+		lie = 1.0
+		clip.b_pivot.rotation.z = 0.0
 	b_layer.apply(sample([[0, FLUNG, false]], 0))
 	var at: Vector3 = clip.b_model.hole_world_position(COMBAT.donut_hole_height)
 	if at != Vector3.INF:
@@ -260,6 +279,9 @@ func _release() -> void:
 		"sling":
 			clip.caption("Let go as the body passes square: flies off the arm", 40)
 			clip.key("released")
+		"rip":
+			clip.caption("Fist torn back out: 15 damage, flung", 40)
+			clip.key("ripped out, flung")
 		_:
 			clip.caption("Smashed down off the fist", 40)
 			clip.key("slammed off the fist")
@@ -275,7 +297,7 @@ func _fly(dt: float) -> void:
 		if pos.y <= 0.0 and b_vel.y < 0.0:
 			pos.y = 0.0
 			landed = true
-			b_vel = Vector3(b_vel.x, 0, b_vel.z) * 0.45
+			b_vel = Vector3(b_vel.x, 0, b_vel.z) * (0.08 if ending == "slam" else 0.45)
 			clip.impact(pos + Vector3.UP * 0.3, ending == "slam")
 			if ending == "slam":
 				clip.hitstop(0.12)
@@ -287,7 +309,7 @@ func _fly(dt: float) -> void:
 		lie = move_toward(lie, 1.0, dt * 6.0)
 	clip.b_pivot.position = pos
 	# On its back (as a knockout lies), the head away from the attacker.
-	clip.b_pivot.rotation.x = lerpf(clip.b_pivot.rotation.x, PI * 0.5 * clampf(lie, 0.0, 1.0), 0.25)
+	clip.b_pivot.rotation.x = lerpf(clip.b_pivot.rotation.x, PI * 0.5 * clampf(lie, 0.0, 1.0), 0.6 if ending == "slam" else 0.25)
 
 
 func phase(f: int) -> String:
@@ -328,8 +350,8 @@ class PinNode:
 			var turn := Quaternion(back, along)
 			var goal: Basis = Basis(turn) * c.b_pivot.global_basis.orthonormalized()
 			var e: Vector3 = goal.get_euler()
-			var tilt: float = PI * 0.5 if m.full_tilt else deg_to_rad(12.0)
+			var tilt: float = PI * 0.5 if m.full_tilt else 0.0
 			c.b_pivot.rotation = Vector3(clampf(e.x, -tilt, tilt), e.y, clampf(e.z, -tilt, tilt) if m.full_tilt else 0.0)
 		var hole: Vector3 = (anchor[0] as Node3D).global_transform * (anchor[1] as Vector3)
-		var target: Vector3 = hand.global_position - along * T.impale_fist_out
+		var target: Vector3 = hand.global_position - along * FIST_OUT
 		c.b_pivot.global_position += target - hole
