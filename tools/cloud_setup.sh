@@ -36,7 +36,8 @@ if [ -z "$godot" ]; then
 fi
 [ -x "$godot" ] || { log "no usable Godot at $godot"; exit 1; }
 
-# Character models (never committed; they live in the project's shared folder).
+# Character models (never committed). Cached in the shared folder (josuke, dio incl. ankle-fix
+# feet, from Elijah's PC `Jojo Game\converted\`); copied to user:// once per session.
 chars="$HOME/.local/share/godot/app_userdata/Untitled JoJo Game/characters"
 src=/mnt/project-files/art/models_anim_ready/characters_unzipped
 for id in "${ids[@]}"; do
