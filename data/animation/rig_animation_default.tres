@@ -177,7 +177,7 @@ heavy_chamber_pose = {
 "torso": Vector3(0, -20, 0)
 }
 aim_head_pose = {
-"arm_r": Vector3(24, 0, 0),
+"arm_r": Vector3(10, 0, 0),
 "head": Vector3(-4, 0, 0),
 "torso": Vector3(4, 0, 0)
 }
