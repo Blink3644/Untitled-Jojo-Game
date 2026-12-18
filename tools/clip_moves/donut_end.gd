@@ -23,6 +23,14 @@ const GRAVITY: float = 16.0
 const FIST_OUT: float = 0.12
 ## Where the hole ends up as the body slides off the end of the fist (past the knuckles).
 const FIST_CLEAR: float = -0.2
+## Impact tryout (Elijah, 2026-12-18), three labelled changes in one render:
+## 1 a longer freeze on the impale (the game's donut_impale.hitstop is 0.28),
+## 2 a big camera shake (the game shakes the attacker's camera 0.1 + hitstop),
+## 3 the body knocked back along the arm by the blow, then settling onto the fist.
+const IMPACT_HOLD: float = 0.5
+const IMPACT_SHAKE: float = 0.7
+const KNOCK: float = 0.2
+const KNOCK_PEAK: float = 3.0
 ## Springs that make the victim's limbs lag, overshoot and settle (per part, degrees).
 const LIMB_K: float = 70.0
 const LIMB_DAMP: float = 7.0
@@ -232,7 +240,16 @@ func slide_frames() -> int:
 func fist_out(f: int) -> float:
 	var s0: int = release_frame() - slide_frames()
 	var u: float = clampf(float(f - s0) / float(slide_frames()), 0.0, 1.0)
-	return lerpf(FIST_OUT, FIST_CLEAR, u * u)
+	return lerpf(FIST_OUT, FIST_CLEAR, u * u) - knock(f)
+
+
+## How far the blow has knocked the body out along the arm: rises to KNOCK over
+## KNOCK_PEAK frames after the freeze, then eases back onto the fist.
+func knock(f: int) -> float:
+	var t: float = float(f - CATCH)
+	if t <= 0.0:
+		return 0.0
+	return KNOCK * (t / KNOCK_PEAK) * exp(1.0 - t / KNOCK_PEAK)
 
 
 ## When the body comes off the fist, and the push it gets (metres/s, x = away from the
@@ -276,7 +293,8 @@ func tick(f: int) -> void:
 		clip.key("fist slides out")
 	if f == CATCH:
 		pinned = true
-		clip.hitstop(0.28)
+		clip.hitstop(IMPACT_HOLD)
+		clip.shake(IMPACT_SHAKE)
 		clip.b_model.punch_hole(COMBAT.donut_hole_height, COMBAT.donut_hole_radius)
 		var back: Vector3 = Vector3(1, 0, 0)
 		var at: Vector3 = clip.b_model.hole_world_position(COMBAT.donut_hole_height)
@@ -285,7 +303,7 @@ func tick(f: int) -> void:
 			var anchor: Array = clip.b_model.hole_anchor(COMBAT.donut_hole_height)
 			if not anchor.is_empty():
 				HitFx.drip(anchor[0], anchor[1])
-		clip.caption("Impale: 30 damage", 40)
+		clip.caption("Impale: 1 freeze 0.5 s (was 0.28)  2 screen shake  3 knocked back along the arm", 70)
 		clip.key("impale")
 	if f == CATCH + 16:
 		clip.key("hanging on the arm")

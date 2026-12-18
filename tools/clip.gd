@@ -30,6 +30,8 @@ var b_model: CharacterModel
 var a_anim: RigAnimator
 var b_anim: RigAnimator
 var cam: Camera3D
+## Camera shake strength (as CameraRig.shake: ~0.1 light, 0.3 heavy), dying away.
+var cam_shake: float = 0.0
 var cam_mid: Vector3 = Vector3.ZERO
 var title_label: Label
 var caption_label: Label
@@ -453,6 +455,11 @@ func caption(text: String, frames: int = 40) -> void:
 	_caption(text, frames)
 
 
+## Shakes the camera like CameraRig.shake (strength ~0.1 light, 0.3 heavy).
+func shake(strength: float) -> void:
+	cam_shake = maxf(cam_shake, strength)
+
+
 ## Puts the current render frame in the storyboard with this label.
 func key(label: String) -> void:
 	_key(label)
@@ -517,6 +524,7 @@ func _process(delta: float) -> bool:
 	for i: int in ticks:
 		_tick()
 	_track_velocity(delta)
+	cam_shake = maxf(0.0, cam_shake - delta * 2.0)
 	_place_camera(0.12)
 	_labels()
 	for p: Array in pending_keys.duplicate():
@@ -608,6 +616,8 @@ func _place_camera(ease_k: float) -> void:
 	var dist: float = maxf(3.9, (span + 1.6) / 1.22)
 	cam.position = cam_mid + Vector3(-0.3, 1.35, -dist)
 	cam.look_at(cam_mid + Vector3(0, 1.0, 0), Vector3.UP)
+	cam.h_offset = randf_range(-1.0, 1.0) * cam_shake * 0.25
+	cam.v_offset = randf_range(-1.0, 1.0) * cam_shake * 0.25
 
 
 func _labels() -> void:
