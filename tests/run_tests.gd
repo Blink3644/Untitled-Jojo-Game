@@ -40,6 +40,7 @@ func _initialize() -> void:
 	_test_net_fingerprint()
 	_test_net_recorder()
 	_test_replay_clip_files()
+	_test_anim_lint()
 
 
 ## Tests that need nodes inside the scene tree run on the first frame, once it is live.
@@ -55,6 +56,22 @@ func _check(condition: bool, label: String) -> void:
 	if not condition:
 		_failures += 1
 		printerr("FAIL: " + label)
+
+
+## The animation lint's maths (tools/anim_lint.gd): hinge angles and frame spans.
+func _test_anim_lint() -> void:
+	var Lint: GDScript = load("res://tools/anim_lint.gd")
+	_check(load("res://data/animation/anim_lint_limits.tres") is AnimLintLimits, "lint limits load")
+	var down := Vector3(0, -0.3, 0)
+	var straight: Vector2 = Lint.hinge_angles(down, Basis(), down)
+	_check(absf(straight.x) < 0.01 and absf(straight.y) < 0.01, "straight hinge is 0, 0")
+	var fold: Vector2 = Lint.hinge_angles(down, Basis(Vector3.RIGHT, deg_to_rad(70)), down)
+	_check(absf(fold.x - 70.0) < 0.1 and absf(fold.y) < 0.1, "fold about +X reads +70 (got %s)" % fold)
+	var back: Vector2 = Lint.hinge_angles(down, Basis(Vector3.RIGHT, deg_to_rad(-20)), down)
+	_check(absf(back.x + 20.0) < 0.1, "fold the other way reads -20 (got %s)" % back)
+	var sideways: Vector2 = Lint.hinge_angles(down, Basis(Vector3.BACK, deg_to_rad(30)), down)
+	_check(absf(absf(sideways.y) - 30.0) < 0.1, "sideways bend reads 30 (got %s)" % sideways)
+	_check(Lint._spans([3, 4, 5, 9, 10, 20]) == [[3, 5], [9, 10], [20, 20]], "frames fold into spans")
 
 
 func _test_hit_zones() -> void:

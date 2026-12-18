@@ -11,6 +11,7 @@ extends SceneTree
 ##   gap=    start distance between the fighters' feet in metres (default: from the move)
 ##   fx=     1 | 0, hit sparks (default 1)            title= text for the top label
 ##   finisher= a punch option for the barrage finisher (tools/clip_moves/finisher_options.gd)
+##   lint=   1 checks every frame for broken poses (tools/anim_lint.gd) and films a 3/4 view
 ##   out=    folder for the frames' log (clip.json)
 ## Frame data comes from data/combat/ and data/animation/, and each move is started the way
 ## Player._start_animation and Player.show_hit start it, so the clip shows what the game
@@ -21,9 +22,11 @@ const POST: int = 42
 const COMBAT_PATH: String = "res://data/combat/combat_tuning.tres"
 const MOVEMENT: MovementTuning = preload("res://data/movement_tuning.tres")
 const MoveScript := preload("res://tools/clip_move.gd")
+const AnimLint := preload("res://tools/anim_lint.gd")
 
 var combat: CombatTuning
 var opts: Dictionary = {}
+var lint: RefCounted = null
 var world: Node3D
 var a_pivot: Node3D
 var b_pivot: Node3D
@@ -119,6 +122,8 @@ func _initialize() -> void:
 	for c: Dictionary in chain:
 		if c.script != null:
 			c.script.begin()
+	if str(opts.get("lint", "0")) == "1":
+		lint = AnimLint.new(self)
 
 
 func _read_opts() -> void:
@@ -549,6 +554,8 @@ func _key(label: String) -> void:
 # --- Frame loop -----------------------------------------------------------------------
 
 func _process(delta: float) -> bool:
+	if lint != null:
+		lint.sample(frame)
 	if frame == 1:
 		for an: RigAnimator in [a_anim, b_anim]:
 			an.setup_from_model(an.get_parent() as CharacterModel)
@@ -739,3 +746,5 @@ func _write_log() -> void:
 	f.store_string(JSON.stringify({"title": title_label.text, "frames": frame, "keys": keys,
 		"phases": phases, "opts": opts}))
 	f.close()
+	if lint != null:
+		lint.finish(dir)
