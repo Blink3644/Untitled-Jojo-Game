@@ -210,11 +210,25 @@ func flush() -> void:
 	_apply_shapes(-1)
 
 
+## Last frame's main-thread cost (ms) per step, for the lab.
+var frame_cost: Dictionary = {}
+
+
 func _process(delta: float) -> void:
+	var t: int = Time.get_ticks_usec()
 	_spawn_pending(tuning.spawn_per_frame)
+	var t1: int = Time.get_ticks_usec()
 	_pump(false)
+	var t2: int = Time.get_ticks_usec()
+	_pump_collision(false)
+	_throttle_physics()
+	var t3: int = Time.get_ticks_usec()
 	_apply_shapes(2000)
+	var t4: int = Time.get_ticks_usec()
 	_sag_step(delta)
+	var t5: int = Time.get_ticks_usec()
+	frame_cost = {"spawn": (t1 - t) / 1000.0, "commit": (t2 - t1) / 1000.0, "collide": (t3 - t2) / 1000.0,
+		"shapes": (t4 - t3) / 1000.0, "sag": (t5 - t4) / 1000.0}
 
 
 ## Rebuilds pending chunk collision for up to budget_us microseconds (all if < 0).
@@ -243,6 +257,7 @@ func _exit_tree() -> void:
 
 ## Waits for worker work in flight (without committing it).
 func _finish_in_flight() -> void:
+	_pump_collision(true)
 	if _task >= 0:
 		WorkerThreadPool.wait_for_task_completion(_task)
 		_task = -1
@@ -634,8 +649,8 @@ func _mesh_item(i: int, job: Dictionary) -> void:
 		var pad: PackedByteArray = VoxelGreedyMesher.padded(grid, v0, n)
 		var surfaces: Dictionary = VoxelGreedyMesher.mesh(pad, n, grid.voxel_size, grid.origin + Vector3(v0) * grid.voxel_size)
 		var mesh: ArrayMesh = null if surfaces.is_empty() else VoxelGreedyMesher.to_array_mesh(surfaces, grid, materials)
-		var solid: Dictionary = VoxelGreedyMesher.mesh(VoxelGreedyMesher.solid_only(pad), n, grid.voxel_size, grid.origin + Vector3(v0) * grid.voxel_size)
-		job.mesh_out[i] = [mesh, VoxelGreedyMesher.to_faces(solid)]
+		# Collision is meshed after the break is drawn (_start_collision), from this copy.
+		job.mesh_out[i] = [mesh, VoxelGreedyMesher.solid_only(pad), n, grid.origin + Vector3(v0) * grid.voxel_size]
 		return
 	var np: Dictionary = job.new_pieces[i - chunks.size()]
 	if np.chips:
@@ -651,6 +666,67 @@ func _mesh_item(i: int, job: Dictionary) -> void:
 # ------------------------------------------------------------------ commands: commit
 
 ## Main thread: swaps in the new chunk meshes, spawns pieces, chips and dust.
+## Collision jobs in flight, oldest first: {chunks, items, faces, group}. The new stone
+## is drawn first and its collision follows a few frames later, so a break shows sooner.
+var _collide_jobs: Array = []
+
+
+func _start_collision(chunks: Array, out: Array) -> void:
+	if chunks.is_empty():
+		return
+	var cj: Dictionary = {"chunks": chunks.duplicate(), "items": [], "faces": []}
+	for k: int in chunks.size():
+		cj.items.append([out[k][1], out[k][2], out[k][3]])
+	(cj.faces as Array).resize(chunks.size())
+	if threaded:
+		cj.group = WorkerThreadPool.add_group_task(_collide_item.bind(cj), chunks.size(), maxi(1, OS.get_processor_count() - 1), true, "voxel collision")
+	else:
+		cj.group = -1
+		for k: int in chunks.size():
+			_collide_item(k, cj)
+	_collide_jobs.append(cj)
+
+
+func _collide_item(k: int, cj: Dictionary) -> void:
+	var it: Array = cj.items[k]
+	cj.faces[k] = VoxelGreedyMesher.to_faces(VoxelGreedyMesher.mesh(it[0], it[1], grid.voxel_size, it[2]))
+
+
+## Hands finished collision jobs, in order, to the shape queue (all of them if block).
+func _pump_collision(block: bool) -> void:
+	while not _collide_jobs.is_empty():
+		var cj: Dictionary = _collide_jobs[0]
+		if int(cj.group) >= 0:
+			if not block and not WorkerThreadPool.is_group_task_completed(cj.group):
+				return
+			WorkerThreadPool.wait_for_group_task_completion(cj.group)
+		_collide_jobs.pop_front()
+		for k: int in (cj.chunks as Array).size():
+			var c: Vector3i = cj.chunks[k]
+			if _chunks.has(c):
+				_pending_shapes[c] = cj.faces[k]
+
+
+## When the last physics step ran over budget, the slowest loose pieces settle into
+## rubble early (a few per frame), so a big pile can't push frames past their slot.
+## Only debris: players and combat keep every physics tick.
+func _throttle_physics() -> void:
+	if not simulate or tuning.physics_budget_ms <= 0.0:
+		return
+	if Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0 <= tuning.physics_budget_ms:
+		return
+	var slow: Array = []
+	for p: VoxelPiece in pieces.values():
+		if p.freeze or p.sleeping or p.hinge != null:
+			continue
+		var sp: float = p.linear_velocity.length()
+		if sp < tuning.throttle_speed:
+			slow.append([sp, p])
+	slow.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	for k: int in mini(tuning.throttle_per_frame, slow.size()):
+		(slow[k][1] as VoxelPiece).freeze = true
+
+
 ## Loose pieces waiting to be added: [new-piece entry, prebuilt mesh+shapes, transform].
 var _spawn_queue: Array = []
 
@@ -694,7 +770,8 @@ func _commit() -> void:
 	var chunks: Array = job.chunks
 	var out: Array = job.get("mesh_out", [])
 	for k: int in chunks.size():
-		_set_chunk(chunks[k], out[k][0], out[k][1])
+		_set_chunk(chunks[k], out[k][0], null)
+	_start_collision(chunks, out)
 	for c: Vector3i in job.get("empty_chunks", []):
 		_set_chunk(c, null, PackedVector3Array())
 	stats.commit_chunks_ms = (Time.get_ticks_usec() - t0) / 1000.0
@@ -1342,11 +1419,14 @@ func _rebuild_all() -> void:
 		for i: int in all.size():
 			_mesh_item(i, job)
 	for k: int in all.size():
-		_set_chunk(all[k], out[k][0], out[k][1])
+		_set_chunk(all[k], out[k][0], null)
+	_start_collision(all, out)
+	_pump_collision(true)
 	_apply_shapes(-1)
 
 
-func _set_chunk(c: Vector3i, mesh: ArrayMesh, faces: PackedVector3Array) -> void:
+## faces null: leave the collision as it is (a later collision job brings the new one).
+func _set_chunk(c: Vector3i, mesh: ArrayMesh, faces: Variant) -> void:
 	var e: Dictionary = _chunks.get(c, {})
 	if e.is_empty():
 		if mesh == null:
@@ -1364,7 +1444,8 @@ func _set_chunk(c: Vector3i, mesh: ArrayMesh, faces: PackedVector3Array) -> void
 		e = {"mesh": mi, "body": body, "shape": shape}
 		_chunks[c] = e
 	(e.mesh as MeshInstance3D).mesh = mesh
-	_pending_shapes[c] = faces
+	if faces != null:
+		_pending_shapes[c] = faces
 
 
 # ------------------------------------------------------------------ sag (layer 2)

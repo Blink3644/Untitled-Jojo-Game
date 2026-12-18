@@ -289,8 +289,8 @@ func _process(delta: float) -> bool:
 	if _frame > 2:
 		_frame_ms.append(delta * 1000.0)
 		if delta > 0.03:
-			print("[lab] slow frame t=%.2f %.1f ms pieces %d physics %.1f ms process %.1f ms awake %d shapes %d" % [_t, delta * 1000.0, _host.pieces.size(),
-					Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, _awake(), _take_shapes()])
+			print("[lab] slow frame t=%.2f %.1f ms pieces %d physics %.1f ms process %.1f ms awake %d shapes %d %s" % [_t, delta * 1000.0, _host.pieces.size(),
+					Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, _awake(), _take_shapes(), _host.frame_cost])
 	while not _schedule.is_empty() and float(_schedule[0][0]) <= _t:
 		var h: Array = _schedule.pop_front()
 		var r: float = _host.radius_for_damage(h[2])

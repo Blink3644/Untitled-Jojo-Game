@@ -183,6 +183,15 @@ extends Resource
 @export var chain_carve_scale: float = 0.0016
 ## Bodies that rest this long freeze in place as rubble.
 @export var sleep_freeze_time: float = 3.0
+## A piece turns its fast-motion (tunnel) check on while one tick moves it more than
+## this fraction of its thinnest side. Lower is safer, higher is cheaper.
+@export var ccd_fraction: float = 0.25
+## Physics step time (ms) past which slow loose pieces settle into rubble early. 0 = off.
+@export var physics_budget_ms: float = 12.0
+## Only pieces slower than this (m/s) may be settled early.
+@export var throttle_speed: float = 0.8
+## At most this many pieces settle early per frame.
+@export var throttle_per_frame: int = 2
 
 @export_group("Debris")
 ## Cosmetic cubes thrown per carve, at most.
