@@ -41,6 +41,7 @@ func _initialize() -> void:
 	_test_net_fingerprint()
 	_test_net_recorder()
 	_test_replay_clip_files()
+	_test_mocap_tracks()
 
 
 ## Tests that need nodes inside the scene tree run on the first frame, once it is live.
@@ -149,7 +150,26 @@ func _test_kicks() -> void:
 		_check(m.startup >= Combat.jabs[0].startup, "%s is no faster than a jab" % m.resource_path.get_file())
 		_check(m.active + m.recovery > m.blockstun, "%s is minus on block" % m.resource_path.get_file())
 	_check(Combat.low_kick.startup < Combat.front_kick.startup, "the low kick comes out faster than the front kick")
-	_check(not Combat.front_kick.guard_break and not Combat.low_kick.guard_break, "kicks don't break guard")
+	_check(not Combat.front_kick.guard_break and not Combat.low_kick.guard_break, "front and low kicks don't break guard")
+	# Stick forward + kick: the heavy round kick, slower than the heavy, breaks guard, very minus.
+	var fwd_kick := _buttons()
+	fwd_kick.kick = true
+	fwd_kick.stick = Vector2(0.0, -1.0)
+	s = FighterState.new()
+	FighterSim.step(s, fwd_kick, Combat)
+	_check(s.action == FighterState.Action.ROUND_KICK and s.is_kick(), "kick with the stick forward is the round kick")
+	var rk: MoveData = Combat.round_kick
+	_check(rk.guard_break, "the round kick breaks guard")
+	_check(rk.startup > Combat.heavy.startup and rk.damage >= Combat.heavy.damage, "the round kick is slower and at least as hard as the heavy")
+	_check(rk.active + rk.recovery - rk.blockstun >= 15, "the round kick is very punishable on block")
+	_check(not anim_t_kicks().round_kick_keys.is_empty(), "the round kick plays its mocap key track")
+	s = FighterState.new()
+	FighterSim.step(s, fwd_kick, Combat)
+	hits = 0
+	for i: int in rk.total_frames() + 2:
+		if FighterSim.step(s, idle, Combat).hit_move == rk:
+			hits += 1
+	_check(hits == 1 and s.action == FighterState.Action.NONE, "the round kick hits once and ends")
 	# A kick can't come out mid-jab.
 	s = FighterState.new()
 	var light := _buttons()
@@ -1509,3 +1529,36 @@ func _test_replay_clip_files() -> void:
 		DirAccess.remove_absolute(root.path_join(name))
 	DirAccess.remove_absolute(path)
 	DirAccess.remove_absolute(root)
+
+
+## Every mocap key track (tools/mocap/retarget.py) loads and plays as a kick track would:
+## keys sorted on u from 0 to 3, every pose part a real rig part, a credit for the data.
+func _test_mocap_tracks() -> void:
+	var dir: String = "res://data/animation/mocap"
+	var files: PackedStringArray = DirAccess.get_files_at(dir)
+	var n: int = 0
+	for file: String in files:
+		if not file.ends_with(".tres"):
+			continue
+		n += 1
+		var t: KeyTrack = load(dir.path_join(file)) as KeyTrack
+		_check(t != null and t.keys.size() >= 4, "mocap %s: loads as a KeyTrack with keys" % file)
+		if t == null:
+			continue
+		var last: float = -1.0
+		var ok_parts: bool = true
+		var ok_values: bool = true
+		for k: Dictionary in t.keys:
+			var u: float = float(k.get("u", -1.0))
+			_check(u > last and u >= 0.0 and u <= 3.0, "mocap %s: keys rise on u inside 0..3" % file)
+			last = u
+			for part: String in k.get("pose", {}):
+				ok_parts = ok_parts and CharacterModel.PART_NODES.has(part)
+				ok_values = ok_values and k["pose"][part] is Vector3
+			ok_values = ok_values and k.get("hips", Vector3.ZERO) is Vector3
+		_check(ok_parts, "mocap %s: every pose part is a rig part" % file)
+		_check(ok_values, "mocap %s: rotations and hips are Vector3" % file)
+		_check(is_equal_approx(float(t.keys[0]["u"]), 0.0) and is_equal_approx(float(t.keys[-1]["u"]), 3.0), "mocap %s: track spans the whole move" % file)
+		_check(t.license != "" and t.credit != "" and t.source != "", "mocap %s: source, licence and credit noted" % file)
+		_check(t.mocap_frames.size() == 4, "mocap %s: records its four mocap cut frames" % file)
+	_check(n > 0, "mocap: the library has tracks")

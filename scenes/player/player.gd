@@ -393,8 +393,8 @@ func _bot_input(f: NetCodec.InputFrame) -> void:
 	if beat == 10 or beat == 22 or beat == 34:
 		_light_buffer = movement.input_buffer_time
 	elif beat == 64 and cycle % 2 == 0:
-		# Kicks on even cycles (no grab then): a front kick, or every other time a low kick
-		# with the stick pulled back. The heavy at 80 waits for the kick to end.
+		# Kicks on even cycles (no grab then): front, low and round kicks in turn (the stick
+		# is set below). The heavy at 80 waits for the kick to end.
 		_kick_buffer = movement.input_buffer_time
 	elif beat == 80:
 		_heavy_buffer = movement.input_buffer_time
@@ -408,8 +408,16 @@ func _bot_input(f: NetCodec.InputFrame) -> void:
 			_light_buffer = movement.input_buffer_time
 		else:
 			_heavy_buffer = movement.input_buffer_time
-	if beat >= 64 and beat < 68 and cycle % 4 == 2:
-		f.move = Vector2(0.0, 1.0)
+	# Kick direction while the press waits: back (low kick), forward (round kick) or none
+	# (front kick), in turn over the kicking cycles.
+	if beat >= 64 and beat < 68 and cycle % 2 == 0:
+		match cycle % 6:
+			2:
+				f.move = Vector2(0.0, 1.0)
+			4:
+				f.move = Vector2(0.0, -1.0)
+			_:
+				f.move = Vector2.ZERO
 	f.guard = beat >= 120 and beat < 150
 	f.barrage = beat >= 160 and beat < 190 and cycle % 2 == 1
 	# Every other cycle: breathe instead of barraging, let go (the meter banks), then
@@ -1011,10 +1019,10 @@ func _start_animation(s: FighterState) -> void:
 			var kind: StringName = &"knee" if knee else &"dash_jab"
 			if not _anim_call(&"play_move_kind", ["r", kind, dm.startup, dm.active, dm.recovery]):
 				_animator.play_move("r", knee, dm.startup, dm.active, dm.recovery)
-		A.FRONT_KICK, A.LOW_KICK:
-			# Both kicks are thrown with the rear (right) leg.
+		A.FRONT_KICK, A.LOW_KICK, A.ROUND_KICK:
+			# Every kick is thrown with the rear (right) leg.
 			var km: MoveData = FighterSim.move_of(s, combat)
-			var kick_kind: StringName = &"front_kick" if s.action == A.FRONT_KICK else &"low_kick"
+			var kick_kind: StringName = &"front_kick" if s.action == A.FRONT_KICK else (&"round_kick" if s.action == A.ROUND_KICK else &"low_kick")
 			if not _anim_call(&"play_move_kind", ["r", kick_kind, km.startup, km.active, km.recovery]):
 				_animator.play_move("r", true, km.startup, km.active, km.recovery)
 		A.BARRAGE, A.DASH_BARRAGE:

@@ -1,4 +1,4 @@
-[gd_resource type="Resource" script_class="CombatTuning" load_steps=20 format=3]
+[gd_resource type="Resource" script_class="CombatTuning" load_steps=21 format=3]
 
 [ext_resource type="Script" path="res://scripts/combat/combat_tuning.gd" id="1"]
 [ext_resource type="Resource" path="res://data/combat/jab_1.tres" id="2"]
@@ -19,6 +19,7 @@
 [ext_resource type="Resource" path="res://data/combat/barrage_finisher.tres" id="17"]
 [ext_resource type="Resource" path="res://data/combat/front_kick.tres" id="18"]
 [ext_resource type="Resource" path="res://data/combat/low_kick.tres" id="19"]
+[ext_resource type="Resource" path="res://data/combat/round_kick.tres" id="rk"]
 
 [resource]
 script = ExtResource("1")
@@ -55,6 +56,7 @@ dash_jab = ExtResource("10")
 dash_heavy = ExtResource("11")
 front_kick = ExtResource("18")
 low_kick = ExtResource("19")
+round_kick = ExtResource("rk")
 dash_barrage = ExtResource("12")
 dash_attack_from = 8
 dash_attack_grace = 8

@@ -1163,6 +1163,8 @@ func _kick_keys() -> Array:
 		return tuning.front_kick_keys
 	if _move_kind == "low_kick":
 		return tuning.low_kick_keys
+	if _move_kind == "round_kick":
+		return tuning.round_kick_keys
 	return []
 
 
@@ -1173,11 +1175,33 @@ func _kick_u(f: float) -> float:
 	var st: float = float(maxi(_p_startup, 1))
 	var hold: float = float(maxi(_p_active + _follow_frames(), 1))
 	var rest: float = maxf(float(_p_recovery - _follow_frames()), 1.0)
+	if _move_kind == "round_kick":
+		return _round_kick_u(f, st, hold, rest)
 	if f < st:
 		return f / st
 	if f < st + hold:
 		return 1.0 + (f - st) / hold
 	return minf(2.0 + (f - st - hold) / rest, 3.0)
+
+
+## The round kick's own speed curve (see round_kick_chamber_frames in the tuning):
+## slow wind-up, a held chamber, a fast whip into contact, a snap back, a slow settle.
+func _round_kick_u(f: float, st: float, hold: float, rest: float) -> float:
+	if f < st:
+		var c0: float = minf(float(tuning.round_kick_chamber_frames), st - 2.0)
+		var c1: float = minf(c0 + float(tuning.round_kick_chamber_hold), st - 1.0)
+		if f < c0:
+			return f / c0 * tuning.round_kick_chamber_u
+		if f < c1:
+			return lerpf(tuning.round_kick_chamber_u, tuning.round_kick_chamber_end_u, (f - c0) / (c1 - c0))
+		return lerpf(tuning.round_kick_chamber_end_u, 1.0, (f - c1) / (st - c1))
+	if f < st + hold:
+		return 1.0 + (f - st) / hold
+	var r: float = f - st - hold
+	var snap: float = minf(float(tuning.round_kick_snap_frames), rest - 1.0)
+	if r < snap:
+		return 2.0 + r / snap * tuning.round_kick_snap_u
+	return minf(2.0 + tuning.round_kick_snap_u + (r - snap) / (rest - snap) * (1.0 - tuning.round_kick_snap_u), 3.0)
 
 
 ## Lays the kick's keyframe track over `pose` at the current frame. Each key is
@@ -1213,6 +1237,34 @@ func _apply_kick_keys(pose: Dictionary, keys: Array) -> void:
 	_hips_offset += _track_curve(times, hips_vals, u) as Vector3
 	_kick_heel = clampf((_track_curve(times, heel_vals, u) as Vector3).x, 0.0, 1.0)
 	_kick_turn = (_track_curve(times, turn_vals, u) as Vector3).x * mirror
+	if _move_kind == "round_kick":
+		_round_kick_pull(u)
+		# The kicking side's hand moves clear of the knee as it re-chambers.
+		var arm: String = "arm_" + _punch_side
+		var aw: float = 0.0
+		if u > 1.8 and u < 2.7:
+			aw = smoothstep(1.8, 2.05, u) if u < 2.05 else 1.0 - smoothstep(2.35, 2.7, u)
+		var off: Vector3 = tuning.round_kick_arm_clear
+		off = Vector3(off.x, off.y * mirror, off.z * mirror)
+		pose[arm] = (pose.get(arm, Vector3.ZERO) as Vector3) + off * aw
+
+
+## Stops the round kick's foot at the opponent's body instead of sinking into it: when the
+## opponent stands closer than the foot reaches, the hips draw back by the overlap (only
+## back, never forward), easing in through the whip and out through the snap back.
+func _round_kick_pull(u: float) -> void:
+	if not look_enabled or _rig_root == null:
+		return
+	var to: Vector3 = look_target - _rig_root.global_position
+	to.y = 0.0
+	var room: float = to.length() - tuning.round_kick_contact_depth
+	var over: float = maxf(tuning.round_kick_foot_reach - room, 0.0)
+	var w: float = 0.0
+	var u0: float = tuning.round_kick_chamber_end_u
+	var u3: float = 2.0 + tuning.round_kick_snap_u
+	if u > u0 and u < u3:
+		w = smoothstep(u0, 1.0, u) if u < 1.0 else (1.0 - smoothstep(2.0, u3, u) if u > 2.0 else 1.0)
+	_hips_offset.z += minf(over, tuning.round_kick_pull_max) * w
 
 
 ## Value at time u of a smooth curve through vals at times (sorted): cubic Hermite with
@@ -1278,10 +1330,12 @@ func _kick_recoil_weight(f: float) -> float:
 
 
 func _is_kick() -> bool:
-	return _move_kind == "front_kick" or _move_kind == "low_kick"
+	return _move_kind == "front_kick" or _move_kind == "low_kick" or _move_kind == "round_kick"
 
 
 func _follow_frames() -> int:
+	if _move_kind == "round_kick":
+		return tuning.round_kick_follow_frames
 	if _is_kick():
 		return tuning.kick_follow_frames
 	return tuning.heavy_follow_frames if _punch_heavy else tuning.follow_frames

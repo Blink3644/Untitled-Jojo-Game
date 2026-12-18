@@ -273,6 +273,8 @@ func _move_data(n: String, index: int) -> MoveData:
 			return combat.front_kick
 		"low_kick":
 			return combat.low_kick
+		"round_kick":
+			return combat.round_kick
 		"clash":
 			return combat.barrage
 	return null
@@ -366,7 +368,7 @@ func _animate_start(k: String, m: MoveData) -> void:
 		a_anim.play_move("r" if k == "hamon_special" else "l", true, m.startup, m.active, m.recovery)
 	elif k == "dash_jab" or k == "knee" or k == "dash_heavy":
 		a_anim.play_move_kind("r", &"knee" if k != "dash_jab" else &"dash_jab", m.startup, m.active, m.recovery)
-	elif k == "front_kick" or k == "low_kick":
+	elif k == "front_kick" or k == "low_kick" or k == "round_kick":
 		a_anim.play_move_kind("r", StringName(k), m.startup, m.active, m.recovery)
 	elif k.contains("barrage") and not _is_finisher(k):
 		a_anim.cancel_moves()
