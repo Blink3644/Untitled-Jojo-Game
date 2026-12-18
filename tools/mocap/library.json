@@ -83,7 +83,7 @@
    "category": "kicks",
    "take": "135_04",
    "license": "cmu",
-   "description": "Front kick (mae-geri), right leg, head high. The source of the current front kick.",
+   "description": "Front kick (mae-geri), right leg, head high, as captured. front_kick_gut_135_04 is the lowered version the game plays.",
    "frames": [
     750,
     810,
@@ -94,6 +94,48 @@
    "support": "l",
    "facing": "target:foot_r",
    "move": "front_kick"
+  },
+  {
+   "name": "front_kick_gut_135_04",
+   "category": "kicks",
+   "take": "135_04",
+   "license": "cmu",
+   "description": "The front kick 135_04 aimed at the gut: the kicking leg swings 12 degrees lower about the hip (\"lower\"), scaled by how high the thigh is. It ends at frame 840 with the knee re-chambered (the take steps through and plants the foot forward; the game pulls the leg back to the stance instead). What the game's front kick plays.",
+   "frames": [
+    750,
+    810,
+    816,
+    840
+   ],
+   "side": "r",
+   "support": "l",
+   "facing": "target:foot_r",
+   "move": "front_kick",
+   "lower": 12,
+   "settle": 0.5,
+   "settle_keys": [
+    {
+     "u": 2.8,
+     "pose": {
+      "leg_r": [
+       0,
+       18,
+       6
+      ],
+      "shin_r": [
+       -75,
+       0,
+       0
+      ],
+      "foot_r": [
+       30,
+       0,
+       0
+      ]
+     },
+     "heel": 0.4
+    }
+   ]
   },
   {
    "name": "round_kick_135_07",

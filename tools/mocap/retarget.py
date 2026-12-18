@@ -29,6 +29,7 @@ import argparse
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 
@@ -319,7 +320,7 @@ def rig_rest() -> dict[str, np.ndarray]:
 
 class Clip:
     def __init__(self, sk: bvh.Skeleton, frames: list[int], side: str, facing: str,
-                 mirror: bool) -> None:
+                 mirror: bool, lower: float = 0.0) -> None:
         self.sk = sk
         self.frames = frames
         self.side = side
@@ -348,12 +349,44 @@ class Clip:
         right = np.cross(self.fwd, UP)
         # Mocap world -> rig space (x right, y up, z back).
         self.M = np.array([right, UP, -self.fwd])
+        if lower:
+            self._lower_leg(lower)
         # Size: rig leg length over mocap leg length.
         rig = rig_rest()
         rig_leg = np.linalg.norm(rig["leg_r"] - rig["shin_r"]) + np.linalg.norm(rig["shin_r"] - rig["foot_r"])
         moc_leg = np.linalg.norm(sk.offsets[j("RightLeg")]) + np.linalg.norm(sk.offsets[j("RightFoot")])
         self.scale = rig_leg / moc_leg
         self.rig = rig
+
+    def _lower_leg(self, deg: float) -> None:
+        """Aims the kick lower: swings the striking leg (thigh and everything below it)
+        down about the hip by up to `deg`, on the mocap itself, so every later step (hinge
+        solve, feet, viewer) sees the lowered leg. The swing scales with how far the thigh
+        is raised (none at the stance, all of it from the contact height up), so the stance
+        and the set-down are untouched and the chamber drops in proportion."""
+        j = self.sk.index
+        hip = j("RightUpLeg" if self.side == "r" else "LeftUpLeg")
+        knee = j("RightLeg" if self.side == "r" else "LeftLeg")
+        below = [hip]
+        for k in range(len(self.sk.names)):
+            p = self.sk.parents[k]
+            while p >= 0 and p != hip:
+                p = self.sk.parents[p]
+            if p == hip:
+                below.append(k)
+        thigh = unit(self.pos[:, knee] - self.pos[:, hip])
+        raise_deg = np.degrees(np.arccos(np.clip(thigh @ -UP, -1.0, 1.0)))
+        c = self.frames[1] - self.frames[0]
+        lo, hi = raise_deg[0], raise_deg[c]
+        w = np.clip((raise_deg - lo) / max(hi - lo, 1e-3), 0.0, 1.0)
+        w = w * w * (3.0 - 2.0 * w)
+        right = np.cross(self.fwd, UP)  # turning about it by a positive angle lifts forward
+        for f in range(len(self.pos)):
+            r = _axis_angle(right, -math.radians(deg * w[f]))
+            o = self.pos[f, hip].copy()
+            for k in below:
+                self.pos[f, k] = o + r @ (self.pos[f, k] - o)
+                self.rot[f, k] = r @ self.rot[f, k]
 
     def _rest_bone(self, part: str) -> np.ndarray | None:
         joint, chain, _, _ = PARTS[part]
@@ -551,8 +584,22 @@ def mirror_pose(p: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
     return out
 
 
-def retime_u(frames: list[int]) -> np.ndarray:
-    """Track time u of every mocap frame from frames[0] to frames[3]."""
+def stance_pose() -> dict[str, np.ndarray]:
+    """The game's stance (stance_pose in rig_animation_default.tres), degrees per part."""
+    path = os.path.join(ROOT, "data", "animation", "rig_animation_default.tres")
+    txt = open(path, encoding="utf-8").read()
+    block = txt[txt.index("stance_pose = {"):]
+    block = block[: block.index("}") + 1]
+    out = {}
+    for name, vec in re.findall(r'"(\w+)": Vector3\(([^)]*)\)', block):
+        out[name] = np.array([float(x) for x in vec.split(",")])
+    return out
+
+
+def retime_u(frames: list[int], settle: float = 0.0) -> np.ndarray:
+    """Track time u of every mocap frame from frames[0] to frames[3]. With settle > 0 the
+    recovery frames end at u 3 - settle, leaving the rest of the recovery to ease back
+    into the stance (a clip cut mid-motion would otherwise pop to the stance at the end)."""
     a, b, c, d = frames
     out = []
     for f in range(a, d + 1):
@@ -561,7 +608,7 @@ def retime_u(frames: list[int]) -> np.ndarray:
         elif f <= c:
             out.append(1.0 + (f - b) / max(c - b, 1))
         else:
-            out.append(2.0 + (f - c) / max(d - c, 1))
+            out.append(2.0 + (f - c) / max(d - c, 1) * (1.0 - settle))
     return np.array(out)
 
 
@@ -571,7 +618,8 @@ def build(spec: dict, bvh_path: str, args: argparse.Namespace) -> dict:
     if not (0 <= frames[0] < frames[1] <= frames[2] < frames[3] < len(sk.motion)):
         raise SystemExit(f"{spec['name']}: frames {frames} must rise and fit in {len(sk.motion)} frames")
     side = spec.get("side", "r")
-    clip = Clip(sk, frames, side, spec.get("facing", "pelvis"), mirror=(side == "l"))
+    clip = Clip(sk, frames, side, spec.get("facing", "pelvis"), mirror=(side == "l"),
+                lower=float(spec.get("lower", 0.0)))
     parts = []
     for p in spec.get("parts", "all").split("+"):
         parts += GROUPS.get(p, [p])
@@ -581,7 +629,8 @@ def build(spec: dict, bvh_path: str, args: argparse.Namespace) -> dict:
     travel = float(spec.get("travel", args.travel))
     hips[:, 0] *= travel
     hips[:, 2] *= travel
-    u = retime_u(frames)
+    settle = float(spec.get("settle", 0.0))
+    u = retime_u(frames, settle)
 
     # Channels to thin together: every part's Euler degrees, hips (cm), heel, turn.
     chans = [eul[p] for p in parts]
@@ -613,13 +662,41 @@ def build(spec: dict, bvh_path: str, args: argparse.Namespace) -> dict:
         if support:
             key["heel"] = round(float(heel[i]), 3)
             key["turn"] = round(float(turn[i]), 1)
-        first, last = n == 0, n == len(keep) - 1
+        first, last = n == 0, n == len(keep) - 1 and not settle
         if (first and ends in ("stance", "start")) or (last and ends in ("stance", "end")):
             key = {"u": key["u"], "pose": {}, "hips": np.zeros(3)}
             if support:
                 key["heel"] = 0.0
                 key["turn"] = 0.0
         keys.append(key)
+    if settle:
+        # The clip's last frame is a real key; the stance follows at the end of the recovery.
+        # settle_keys shape the way there (a clip cut mid-motion, e.g. a kick that steps
+        # through, needs the leg pulled back in the air): each gives "u" and any of "pose"
+        # (parts, degrees), "heel", "turn"; everything it leaves out runs in a straight
+        # line from the last mocap key to the stance (stance_pose in the rig tuning).
+        stance = stance_pose()
+        last = keys[-1]
+        u_last = float(last["u"])
+        for sk_ in spec.get("settle_keys", []):
+            uk = float(sk_["u"])
+            w = (uk - u_last) / max(3.0 - u_last, 1e-6)
+            pose = {}
+            for p_ in parts:
+                a_ = np.asarray(last["pose"].get(p_, stance.get(p_, np.zeros(3))), dtype=float)
+                b_ = stance.get(p_, np.zeros(3))
+                pose[p_] = np.asarray(sk_.get("pose", {}).get(p_, a_ + (b_ - a_) * w), dtype=float)
+            key = {"u": uk, "pose": pose, "hips": np.asarray(last["hips"]) * (1.0 - w)}
+            if support:
+                key["heel"] = float(sk_.get("heel", last["heel"] * (1.0 - w)))
+                key["turn"] = float(sk_.get("turn", last["turn"] * (1.0 - w)))
+            keys.append(key)
+        end = {"u": 3.0, "pose": {} if ends in ("stance", "end") else dict(keys[-1]["pose"]),
+               "hips": np.zeros(3) if ends in ("stance", "end") else keys[-1]["hips"]}
+        if support:
+            end["heel"] = 0.0 if ends in ("stance", "end") else keys[-1]["heel"]
+            end["turn"] = 0.0 if ends in ("stance", "end") else keys[-1]["turn"]
+        keys.append(end)
 
     fps = sk.fps
     native = [round((frames[1] - frames[0]) * 60.0 / fps), round((frames[2] - frames[1]) * 60.0 / fps),

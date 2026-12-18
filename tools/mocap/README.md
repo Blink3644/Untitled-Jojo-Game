@@ -87,6 +87,18 @@ a kick plays its track in the game; feet can slide where the real game would pla
    lower, upper, arms, or parts joined with +), `ends`, `travel`, `max_keys`, `license`.
 3. `retarget.py <name>`, then `view.sh <name>`. Compare against the move before showing it.
 
+Fields that bend a clip to the game (front_kick_gut_135_04 uses all three):
+- `lower` (degrees): swings the striking leg down about the hip by up to that much, scaled
+  by how high the thigh is (none at the stance), on the mocap itself. Aims a head-high kick
+  at the gut without touching the posture (12 deg: 1.18 m -> 1.04 m contact).
+- `settle` (0..1 of the recovery): the cut's last frame lands at u 3 - settle and the rest
+  eases into the stance. Use it when a clip is cut mid-motion (a kick that steps through),
+  else the last keys pop to the stance in a frame or two.
+- `settle_keys`: hand keys inside that settle, `{"u", "pose", "heel", "turn"}`; whatever a
+  key leaves out runs in a straight line from the last mocap key to `stance_pose`. The
+  front kick's one key keeps the knee bent so the foot comes back in the air, not along
+  the floor.
+
 A non-CMU BVH works too: `retarget.py file.bvh --frames a,b,c,d --side r --name x`, but
 the joint names in `PARTS` are CMU's (cgspeed conversion); other skeletons need a name map.
 
