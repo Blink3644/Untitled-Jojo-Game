@@ -634,7 +634,8 @@ func _mesh_item(i: int, job: Dictionary) -> void:
 		var pad: PackedByteArray = VoxelGreedyMesher.padded(grid, v0, n)
 		var surfaces: Dictionary = VoxelGreedyMesher.mesh(pad, n, grid.voxel_size, grid.origin + Vector3(v0) * grid.voxel_size)
 		var mesh: ArrayMesh = null if surfaces.is_empty() else VoxelGreedyMesher.to_array_mesh(surfaces, grid, materials)
-		job.mesh_out[i] = [mesh, VoxelGreedyMesher.to_faces(surfaces)]
+		var solid: Dictionary = VoxelGreedyMesher.mesh(VoxelGreedyMesher.solid_only(pad), n, grid.voxel_size, grid.origin + Vector3(v0) * grid.voxel_size)
+		job.mesh_out[i] = [mesh, VoxelGreedyMesher.to_faces(solid)]
 		return
 	var np: Dictionary = job.new_pieces[i - chunks.size()]
 	if np.chips:

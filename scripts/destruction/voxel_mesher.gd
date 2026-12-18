@@ -33,6 +33,18 @@ static func padded(grid: VoxelGrid, lo: Vector3i, n: Vector3i) -> PackedByteArra
 	return out
 
 
+## The same padded region with every solid voxel as one byte. Meshing it gives the exact
+## same solid surface as the drawn mesh, but faces of different stone, crack tint or fresh
+## break merge into bigger quads: far fewer triangles for collision.
+static func solid_only(pad: PackedByteArray) -> PackedByteArray:
+	var out := PackedByteArray()
+	out.resize(pad.size())
+	for i: int in pad.size():
+		if pad[i] != 0:
+			out[i] = 1
+	return out
+
+
 ## Meshes a padded region. offset = local position of the region's low corner.
 ## Returns {material_index (1..15): [verts, normals, colors, indices]}.
 static func mesh(pad: PackedByteArray, n: Vector3i, voxel_size: float, offset: Vector3) -> Dictionary:
