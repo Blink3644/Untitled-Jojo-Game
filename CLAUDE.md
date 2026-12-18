@@ -69,6 +69,17 @@ All design decisions: `docs/game-design.md`, organized by milestone. Before star
 - Blocking reduces damage and is broken by specific guard-break moves
 - When I say something "feels off," change one tunable at a time and tell me which value changed
 
+## Standing Rules (from Elijah, the owner)
+- Priorities: 1. quality, 2. token efficiency. Never trade the first for the second. The "Token Efficiency" section below has the how.
+- Diagnose first, always: when something looks wrong, work out WHY, tell Elijah the diagnosis and the fix you'd make, then wait for his OK before changing anything.
+- Use installed skills wherever they fit: `godot-optimization` (perf, destruction), `systematic-debugging` (any bug), `code-review` (before a PR), `verification-before-completion` (before saying "done"). Starting a thread with the right skill named is part of the job.
+- Fresh threads: new work starts in a new thread with a short carried-over summary, not on top of a long one.
+- Reviews are lean: one half-speed clip plus one storyboard (key frames), numbers before renders. Onion skins are optional and never the main visual. Elijah often reviews on an iPhone, so keep images readable small.
+- Every move or animation change: read `docs/animation-guide.md` first, compare against mocap (`/mnt/project-files/mocap/README.md`), run the anim lint (`lint=1`), measure the real contact height with `tools/clip.sh`, and make the `hit_zones` tag and flinch match it. Report the numbers with the review. Animation takes several rounds, so catch problems before he sees it.
+- Learning rule: when a mistake or fix teaches something, add a row to the mistakes table in `docs/animation-guide.md` (or the relevant doc) before finishing the thread.
+- Destruction goal: procedural, emergent destruction like THE FINALS. Columns bow deep and crack realistically, driven by load and stress, never scripted.
+- Git: one `claude/<feature>` branch per piece of work, PR into `main`, assign Elijah as reviewer. Ask before adding systems, packages or addons. Keep `project.godot` edits minimal and name each one. Docs, tool and test PRs skip the `changes/` note.
+
 ## Workflow
 - Before coding a feature, state the plan in a few bullets and the files you will touch
 - After changes, run the project headless (`godot --headless`) to catch script errors, and run tests in `tests/`
