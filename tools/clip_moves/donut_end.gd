@@ -412,7 +412,7 @@ func _victim_pose(f: int) -> void:
 			# The punch whips the head forward and the legs back.
 			_seed_limbs(target)
 			_kick_limbs({"head": Vector3(400, 0, 0), "torso": Vector3(200, 0, 0), "leg_l": Vector3(-300, 0, 0), "leg_r": Vector3(-260, 0, 0),
-				"arm_l": Vector3(-200, 0, 120), "arm_r": Vector3(-200, 0, -120), "shin_l": Vector3(-200, 0, 0), "shin_r": Vector3(-160, 0, 0)})
+				"arm_l": Vector3(-67, 0, 40), "arm_r": Vector3(-67, 0, -40), "shin_l": Vector3(-200, 0, 0), "shin_r": Vector3(-160, 0, 0)})
 		if f == CATCH + 22 or f == CATCH + 35:
 			# A weak twitch of one leg.
 			_kick_limbs({"leg_r" if f == CATCH + 22 else "leg_l": Vector3(220, 0, 0), "shin_r" if f == CATCH + 22 else "shin_l": Vector3(-260, 0, 0)})
