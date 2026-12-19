@@ -358,9 +358,12 @@ func _carve_work(job: Dictionary) -> void:
 		job.removed = removed
 		job.old = res.old
 		var stress_scale: float = float(cmd[6]) if cmd.size() > 6 else 1.0
+		var tc: int = Time.get_ticks_usec()
+		stats.carve_ms = (tc - t0) / 1000.0
 		var cr: Dictionary = grid.crack(center, tuning.damage_for_radius(radius) * stress_scale, tuning.crack_params(), tuning.toughness,
 				_tough_cells(center), strain.cdim, strain.cs)
 		var opened: PackedInt32Array = cr.opened
+		stats.crack_ms = (Time.get_ticks_usec() - tc) / 1000.0
 		stats.opened = opened.size()
 		job.opened = opened
 		if removed.is_empty() and opened.is_empty():
@@ -375,7 +378,9 @@ func _carve_work(job: Dictionary) -> void:
 		removed.append_array(opened)
 		strain.refresh(lo, hi)
 		_add_chunks(chunk_set, lo - Vector3i.ONE, hi + Vector3i.ONE)
+		var tb: int = Time.get_ticks_usec()
 		_breakout(job, removed, push, chunk_set)
+		stats.breakout_ms = (Time.get_ticks_usec() - tb) / 1000.0
 	stats.strain_ms = 0.0
 	stats.islands_ms = 0.0
 	var count: int = int(stats.get("pieces", 0))
@@ -1323,6 +1328,9 @@ func _local_islands(removed: PackedInt32Array) -> Array:
 ## Flood fill from voxel s through solid voxels, never across a snapped strain link.
 ## Returns [visited, supported]; stops early once it reaches an anchor, a voxel
 ## already proven supported, or `cap` voxels (big enough to count as attached).
+const _FLOOD_ORDER: PackedInt32Array = [2, 0, 1, 4, 5, 3]
+
+
 func _flood(s: int, cap: int) -> Array:
 	var visited := PackedInt32Array()
 	var stack := PackedInt32Array([s])
@@ -1333,28 +1341,56 @@ func _flood(s: int, cap: int) -> Array:
 	_stamp += 1
 	_seen[s] = _stamp
 	var sx: int = grid.size.x
-	var sxy: int = sx * grid.size.y
+	var sy: int = grid.size.y
+	var sz: int = grid.size.z
+	var sxy: int = sx * sy
+	var data: PackedByteArray = grid.data
+	var anchor: PackedByteArray = grid.anchor
+	var cs: int = strain.cs
+	var open: int = VoxelGrid.OPEN
 	while not stack.is_empty():
 		var i: int = stack[stack.size() - 1]
 		stack.resize(stack.size() - 1)
 		visited.push_back(i)
-		if grid.anchor[i] or _mark[i] == 2 or visited.size() >= cap:
+		if anchor[i] or _mark[i] == 2 or visited.size() >= cap:
 			return [visited, true]
-		var v: Vector3i = grid.coords(i)
+		var x: int = i % sx
+		var y: int = (i / sx) % sy
+		var z: int = i / sxy
+		var di: int = data[i]
 		# Down last so it is tried first (columns prove support fastest that way).
-		for k: int in [2, 0, 1, 4, 5, 3]:
+		for k: int in _FLOOD_ORDER:
+			var j: int
+			var c: int   # coordinate along the step's axis, before the step
 			var axis: int = k >> 1
 			var plus: bool = (k & 1) == 0
-			var w: Vector3i = v
-			w[axis] += 1 if plus else -1
-			if w[axis] < 0 or w[axis] >= grid.size[axis]:
+			match k:
+				0:
+					if x + 1 >= sx: continue
+					j = i + 1; c = x
+				1:
+					if x == 0: continue
+					j = i - 1; c = x
+				2:
+					if y + 1 >= sy: continue
+					j = i + sx; c = y
+				3:
+					if y == 0: continue
+					j = i - sx; c = y
+				4:
+					if z + 1 >= sz: continue
+					j = i + sxy; c = z
+				_:
+					if z == 0: continue
+					j = i - sxy; c = z
+			var dj: int = data[j]
+			if dj == 0 or _seen[j] == _stamp or _mark[j] == 3:
 				continue
-			var j: int = w.x + w.y * sx + w.z * sxy
-			if grid.data[j] == 0 or _seen[j] == _stamp or _mark[j] == 3:
+			if (di | dj) & open != 0 and grid.crack_blocks(i, j):
 				continue
-			if grid.crack_blocks(i, j):
-				continue
-			if strain.crosses_broken(v, axis, plus):
+			# Strain cell faces only lie between two cells along this axis.
+			var lo: int = c if plus else c - 1
+			if (lo + 1) % cs == 0 and strain.crosses_broken(Vector3i(x, y, z), axis, plus):
 				continue
 			_seen[j] = _stamp
 			stack.push_back(j)
