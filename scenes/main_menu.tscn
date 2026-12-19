@@ -27,14 +27,13 @@ mouse_filter = 2
 script = ExtResource("2_backdrop")
 style = ExtResource("5_style")
 
-[node name="Preview" type="SubViewportContainer" parent="."]
+[node name="Preview" type="TextureRect" parent="."]
 layout_mode = 1
 anchor_left = 0.56
 anchor_top = 0.035
 anchor_right = 0.985
 anchor_bottom = 0.715
 mouse_filter = 2
-stretch = true
 script = ExtResource("3_preview")
 style = ExtResource("5_style")
 

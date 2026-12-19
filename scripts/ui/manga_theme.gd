@@ -19,10 +19,17 @@ static func build(style: MenuStyle) -> Theme:
 	down.bg_color = style.yellow.darkened(0.15)
 	down.shadow_offset = style.focus_shadow * 0.4
 	var off: StyleBoxFlat = _box(Color(0, 0, 0, 0), style.muted.darkened(0.5), style)
+	# Godot draws the focus box on top of every other state (disabled and pressed too),
+	# so it is only a yellow outline. ModeButton swaps in the full yellow box itself.
+	var ring: StyleBoxFlat = _box(Color(0, 0, 0, 0), style.yellow, style)
+	ring.expand_margin_left = 4
+	ring.expand_margin_right = 4
+	ring.expand_margin_top = 4
+	ring.expand_margin_bottom = 4
 	for kind: StringName in [&"Button", &"OptionButton"]:
 		theme.set_stylebox("normal", kind, idle)
 		theme.set_stylebox("hover", kind, hot)
-		theme.set_stylebox("focus", kind, hot)
+		theme.set_stylebox("focus", kind, ring)
 		theme.set_stylebox("pressed", kind, down)
 		theme.set_stylebox("hover_pressed", kind, down)
 		theme.set_stylebox("disabled", kind, off)
@@ -49,6 +56,11 @@ static func build(style: MenuStyle) -> Theme:
 		lifted.content_margin_bottom = 30
 		theme.set_stylebox(state, &"ModeButton", lifted)
 		theme.set_stylebox(state, &"PlayButton", lifted)
+	var hot_lifted: StyleBoxFlat = theme.get_stylebox("hover", &"ModeButton")
+	for kind: StringName in [&"ModeButton", &"PlayButton"]:
+		theme.set_stylebox("focus", kind, StyleBoxEmpty.new())
+		# What ModeButton shows while focused (see ModeButton._restyle).
+		theme.set_stylebox("selected", kind, hot_lifted)
 	theme.set_type_variation(&"PlayButton", &"Button")
 	theme.set_font("font", &"PlayButton", style.display_font)
 	theme.set_font_size("font_size", &"PlayButton", style.play_size)
@@ -99,7 +111,6 @@ static func build(style: MenuStyle) -> Theme:
 	field.set_border_width_all(2)
 	var field_focus: StyleBoxFlat = field.duplicate()
 	field_focus.border_color = style.yellow
-	field_focus.bg_color = Color(0, 0, 0, 0)
 	theme.set_stylebox("normal", &"LineEdit", field)
 	theme.set_stylebox("focus", &"LineEdit", field_focus)
 	theme.set_stylebox("read_only", &"LineEdit", field)

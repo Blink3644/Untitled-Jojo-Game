@@ -1,5 +1,5 @@
 class_name MenuCharacterPreview
-extends SubViewportContainer
+extends TextureRect
 ## The picked character standing in the menu's stage panel, swaying slowly side to side. "Default"
 ## (no pick, or a model that won't load) shows an inked "?" asking for a pick instead. Transparent, so the
 ## backdrop's speed lines show behind it.
@@ -16,8 +16,9 @@ var _ask: Label
 
 
 func _ready() -> void:
-	stretch = true
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	stretch_mode = TextureRect.STRETCH_SCALE
 	_viewport = SubViewport.new()
 	_viewport.transparent_bg = true
 	_viewport.own_world_3d = true
@@ -48,6 +49,12 @@ func _ready() -> void:
 	_viewport.add_child(world_env)
 	_turntable = Node3D.new()
 	_viewport.add_child(_turntable)
+	texture = _viewport.get_texture()
+	# Render at screen pixels, not 720 p layout units, so the model stays sharp when the
+	# menu scales up for a big window (see main_menu.gd _scale_to_window).
+	resized.connect(_fit_viewport)
+	get_window().size_changed.connect(_fit_viewport)
+	_fit_viewport()
 	_ask = Label.new()
 	_ask.text = "?"
 	_ask.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -62,6 +69,13 @@ func _ready() -> void:
 	_ask.add_theme_constant_override("outline_size", 24)
 	_ask.hide()
 	add_child(_ask)
+
+
+func _fit_viewport() -> void:
+	if not is_inside_tree() or _viewport == null:
+		return
+	var scale_by: float = maxf(get_window().content_scale_factor, 1.0)
+	_viewport.size = Vector2i((size * scale_by).round()).max(Vector2i.ONE)
 
 
 ## Show the model `id` ("" = no pick: a silhouette). Same id again does nothing.

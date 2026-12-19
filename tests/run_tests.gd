@@ -81,7 +81,12 @@ func _test_mode_button() -> void:
 	if hint != null:
 		var idle: Color = hint.get_theme_color("font_color")
 		button.grab_focus()
+		button._process(0.0)
 		_check(hint.get_theme_color("font_color") != idle, "a focused mode button recolours its hint")
+		_check(button.has_theme_stylebox_override("normal"), "a focused mode button shows the selected box")
+		button.disabled = true
+		button._process(0.0)
+		_check(hint.get_theme_color("font_color") == idle and not button.has_theme_stylebox_override("normal"), "a disabled mode button drops the selected look even with focus")
 	button.free()
 
 
@@ -295,8 +300,13 @@ func _test_menu_theme() -> void:
 	var theme: Theme = MangaTheme.build(style)
 	for state: String in ["normal", "hover", "focus", "pressed", "disabled"]:
 		_check(theme.has_stylebox(state, "Button"), "menu theme has a Button %s style" % state)
+	var hover := theme.get_stylebox("hover", "Button") as StyleBoxFlat
+	_check(hover != null and hover.bg_color == style.yellow, "hovered buttons turn yellow")
 	var focus := theme.get_stylebox("focus", "Button") as StyleBoxFlat
-	_check(focus != null and focus.bg_color == style.yellow, "focused buttons turn yellow")
+	_check(focus != null and is_zero_approx(focus.bg_color.a), "the focus box is an outline, so disabled and pressed looks show through")
+	_check(theme.get_stylebox("focus", "ModeButton") is StyleBoxEmpty, "mode buttons draw their own focus look")
+	var typing := theme.get_stylebox("focus", "LineEdit") as StyleBoxFlat
+	_check(typing != null and is_equal_approx(typing.bg_color.a, 1.0), "a text field stays solid while typing, so white text shows on the white panel")
 	var normal := theme.get_stylebox("normal", "Button") as StyleBoxFlat
 	_check(normal != null and not is_zero_approx(normal.skew.x), "menu buttons are slanted")
 	_check(theme.get_font("font", "Button") == style.body_font, "buttons use the body font")
