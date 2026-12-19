@@ -1,6 +1,10 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene load_steps=6 format=3]
 
 [ext_resource type="Script" path="res://scripts/ui/main_menu.gd" id="1_menu"]
+[ext_resource type="Script" path="res://scripts/ui/manga_backdrop.gd" id="2_backdrop"]
+[ext_resource type="Script" path="res://scripts/ui/menu_character_preview.gd" id="3_preview"]
+[ext_resource type="Script" path="res://scripts/ui/mode_button.gd" id="4_mode"]
+[ext_resource type="Resource" path="res://data/ui/menu_style.tres" id="5_style"]
 
 [node name="MainMenu" type="Control"]
 layout_mode = 3
@@ -10,140 +14,211 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1_menu")
+style = ExtResource("5_style")
 
-[node name="Background" type="ColorRect" parent="."]
+[node name="Backdrop" type="Control" parent="."]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.12, 0.08, 0.16, 1)
+mouse_filter = 2
+script = ExtResource("2_backdrop")
+style = ExtResource("5_style")
 
-[node name="Center" type="CenterContainer" parent="."]
+[node name="Preview" type="SubViewportContainer" parent="."]
 layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
+anchor_left = 0.56
+anchor_top = 0.035
+anchor_right = 0.985
+anchor_bottom = 0.715
+mouse_filter = 2
+stretch = true
+script = ExtResource("3_preview")
+style = ExtResource("5_style")
 
-[node name="Box" type="VBoxContainer" parent="Center"]
-custom_minimum_size = Vector2(360, 0)
-layout_mode = 2
+[node name="MenuContent" type="VBoxContainer" parent="."]
+layout_mode = 1
+anchor_left = 0.034
+anchor_top = 0.05
+anchor_right = 0.41
+anchor_bottom = 0.95
 theme_override_constants/separation = 10
 
-[node name="Title" type="Label" parent="Center/Box"]
+[node name="Title" type="Label" parent="MenuContent"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 36
-text = "Untitled JoJo Game"
-horizontal_alignment = 1
+theme_type_variation = &"TitleLabel"
+text = "UNTITLED
+JOJO GAME"
 
-[node name="NameLabel" type="Label" parent="Center/Box"]
-layout_mode = 2
-text = "Name"
-
-[node name="NameEdit" type="LineEdit" parent="Center/Box"]
-unique_name_in_owner = true
-layout_mode = 2
-max_length = 16
-placeholder_text = "Your name"
-
-[node name="CharacterLabel" type="Label" parent="Center/Box"]
-layout_mode = 2
-text = "Character"
-
-[node name="CharacterPick" type="OptionButton" parent="Center/Box"]
-unique_name_in_owner = true
-layout_mode = 2
-tooltip_text = "Models in your character pack or user://characters/ show up here."
-
-[node name="PlayButton" type="Button" parent="Center/Box"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 48)
-layout_mode = 2
-theme_override_font_sizes/font_size = 22
-text = "Play"
-
-[node name="PlayBox" type="VBoxContainer" parent="Center/Box"]
+[node name="Subtitle" type="Label" parent="MenuContent"]
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
-theme_override_constants/separation = 10
+theme_type_variation = &"SubtitleLabel"
+text = "Play"
 
-[node name="AddressLabel" type="Label" parent="Center/Box/PlayBox"]
+[node name="Gap" type="Control" parent="MenuContent"]
+custom_minimum_size = Vector2(0, 24)
 layout_mode = 2
-text = "Friend's IP (to join them)"
 
-[node name="AddressEdit" type="LineEdit" parent="Center/Box/PlayBox"]
+[node name="PlayButton" type="Button" parent="MenuContent"]
 unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 150)
 layout_mode = 2
-placeholder_text = "e.g. 100.101.102.103 (their Tailscale IP)"
+theme_type_variation = &"PlayButton"
+text = "Play"
+script = ExtResource("4_mode")
+hint = "Host, join, practice or fight the CPU"
 
-[node name="Buttons" type="HBoxContainer" parent="Center/Box/PlayBox"]
-layout_mode = 2
-theme_override_constants/separation = 10
-
-[node name="HostButton" type="Button" parent="Center/Box/PlayBox/Buttons"]
+[node name="PlayBox" type="VBoxContainer" parent="MenuContent"]
 unique_name_in_owner = true
+visible = false
 layout_mode = 2
-size_flags_horizontal = 3
+theme_override_constants/separation = 14
+
+[node name="HostButton" type="Button" parent="MenuContent/PlayBox"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 74)
+layout_mode = 2
 text = "Host"
+script = ExtResource("4_mode")
+hint = "Open your world, friends join you"
 
-[node name="JoinButton" type="Button" parent="Center/Box/PlayBox/Buttons"]
+[node name="JoinButton" type="Button" parent="MenuContent/PlayBox"]
 unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 74)
 layout_mode = 2
-size_flags_horizontal = 3
 text = "Join"
+script = ExtResource("4_mode")
+hint = "Fight in a friend's world"
 
-[node name="RangeButton" type="Button" parent="Center/Box/PlayBox"]
+[node name="AddressEdit" type="LineEdit" parent="MenuContent/PlayBox/JoinButton"]
 unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 6
+anchor_left = 1.0
+anchor_top = 0.5
+anchor_right = 1.0
+anchor_bottom = 0.5
+offset_left = -250.0
+offset_top = -19.0
+offset_right = -20.0
+offset_bottom = 19.0
+grow_horizontal = 0
+grow_vertical = 2
+placeholder_text = "Friend's Tailscale IP"
+tooltip_text = "Your friend's Tailscale IP, e.g. 100.101.102.103"
+
+[node name="RangeButton" type="Button" parent="MenuContent/PlayBox"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 74)
 layout_mode = 2
 tooltip_text = "Practice alone against a training dummy. Friends can still join you."
 text = "Test range"
+script = ExtResource("4_mode")
+hint = "Practice on the dummy"
 
-[node name="CpuRow" type="HBoxContainer" parent="Center/Box/PlayBox"]
-layout_mode = 2
-theme_override_constants/separation = 10
-
-[node name="CpuButton" type="Button" parent="Center/Box/PlayBox/CpuRow"]
+[node name="CpuButton" type="Button" parent="MenuContent/PlayBox"]
 unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 74)
 layout_mode = 2
-size_flags_horizontal = 3
 tooltip_text = "Fight a CPU opponent on your own. Friends can still join you."
 text = "Vs CPU"
+script = ExtResource("4_mode")
+hint = "Fight a computer opponent"
 
-[node name="CpuDifficulty" type="OptionButton" parent="Center/Box/PlayBox/CpuRow"]
+[node name="CpuDifficulty" type="OptionButton" parent="MenuContent/PlayBox/CpuButton"]
 unique_name_in_owner = true
-layout_mode = 2
-size_flags_horizontal = 3
+layout_mode = 1
+anchors_preset = 6
+anchor_left = 1.0
+anchor_top = 0.5
+anchor_right = 1.0
+anchor_bottom = 0.5
+offset_left = -170.0
+offset_top = -20.0
+offset_right = -20.0
+offset_bottom = 20.0
+grow_horizontal = 0
+grow_vertical = 2
 tooltip_text = "How well the CPU fights."
 
-[node name="BackButton" type="Button" parent="Center/Box/PlayBox"]
+[node name="BackButton" type="Button" parent="MenuContent/PlayBox"]
 unique_name_in_owner = true
 layout_mode = 2
-text = "Back"
+size_flags_horizontal = 0
+theme_type_variation = &"GhostButton"
+text = "Back  (Esc)"
 
-[node name="HostInfo" type="HBoxContainer" parent="Center/Box"]
-layout_mode = 2
-theme_override_constants/separation = 8
-
-[node name="HostIpLabel" type="Label" parent="Center/Box/HostInfo"]
+[node name="StatusLabel" type="Label" parent="MenuContent"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(260, 0)
+layout_mode = 2
+theme_type_variation = &"StatusLabel"
+autowrap_mode = 3
+
+[node name="InfoContent" type="HBoxContainer" parent="."]
+layout_mode = 1
+anchor_left = 0.52
+anchor_top = 0.755
+anchor_right = 0.975
+anchor_bottom = 0.955
+theme_override_constants/separation = 20
+
+[node name="Fields" type="GridContainer" parent="InfoContent"]
 layout_mode = 2
 size_flags_horizontal = 3
-autowrap_mode = 3
+size_flags_vertical = 4
+theme_override_constants/h_separation = 12
+theme_override_constants/v_separation = 10
+columns = 2
 
-[node name="CopyIpButton" type="Button" parent="Center/Box/HostInfo"]
+[node name="NameLabel" type="Label" parent="InfoContent/Fields"]
+layout_mode = 2
+theme_type_variation = &"InkLabel"
+text = "Name"
+
+[node name="NameEdit" type="LineEdit" parent="InfoContent/Fields"]
 unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 40)
+layout_mode = 2
+size_flags_horizontal = 3
+max_length = 16
+placeholder_text = "Your name"
+
+[node name="CharacterLabel" type="Label" parent="InfoContent/Fields"]
+layout_mode = 2
+theme_type_variation = &"InkLabel"
+text = "Character"
+
+[node name="CharacterPick" type="OptionButton" parent="InfoContent/Fields"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 40)
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"InkOptionButton"
+tooltip_text = "Models in your character pack or user://characters/ show up here."
+
+[node name="HostInfo" type="PanelContainer" parent="InfoContent"]
+custom_minimum_size = Vector2(250, 0)
 layout_mode = 2
 size_flags_vertical = 4
-text = "Copy"
+theme_type_variation = &"StickerPanel"
 
-[node name="StatusLabel" type="Label" parent="Center/Box"]
+[node name="Row" type="VBoxContainer" parent="InfoContent/HostInfo"]
+layout_mode = 2
+
+[node name="HostIpLabel" type="Label" parent="InfoContent/HostInfo/Row"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(360, 0)
+custom_minimum_size = Vector2(226, 0)
 layout_mode = 2
 autowrap_mode = 3
-horizontal_alignment = 1
+
+[node name="CopyIpButton" type="Button" parent="InfoContent/HostInfo/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 8
+theme_type_variation = &"GhostButton"
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+text = "Copy IP"

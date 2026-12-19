@@ -22,8 +22,12 @@ extends Resource
 @export_group("Sizes")
 ## Font sizes at the 720 p reference height; the menu scales with the window.
 @export var title_size: int = 58
+## Negative pulls the title's two lines together.
+@export var title_line_spacing: int = -22
 @export var subtitle_size: int = 30
 @export var button_size: int = 28
+## The first screen's big Play button.
+@export var play_size: int = 56
 @export var hint_size: int = 16
 @export var body_size: int = 18
 ## Slant of buttons and fields (StyleBoxFlat.skew.x).
@@ -40,5 +44,6 @@ extends Resource
 ## Halftone dot spacing and radius in the character panel.
 @export var dot_spacing: float = 10.0
 @export var dot_radius: float = 1.5
-## Seconds per turn of the character in the preview.
+## Seconds per side-to-side sway of the character in the preview, and how far it turns.
 @export var preview_turn_seconds: float = 9.0
+@export var preview_swing_degrees: float = 25.0

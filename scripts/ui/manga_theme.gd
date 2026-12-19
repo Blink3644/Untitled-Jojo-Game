@@ -42,9 +42,16 @@ static func build(style: MenuStyle) -> Theme:
 	theme.set_type_variation(&"ModeButton", &"Button")
 	theme.set_font("font", &"ModeButton", style.display_font)
 	theme.set_font_size("font_size", &"ModeButton", style.button_size)
+	# Room under the label for the hint line.
+	for state: String in ["normal", "hover", "focus", "pressed", "hover_pressed", "disabled"]:
+		var lifted: StyleBoxFlat = theme.get_stylebox(state, &"Button").duplicate()
+		lifted.content_margin_top = 4
+		lifted.content_margin_bottom = 30
+		theme.set_stylebox(state, &"ModeButton", lifted)
+		theme.set_stylebox(state, &"PlayButton", lifted)
 	theme.set_type_variation(&"PlayButton", &"Button")
 	theme.set_font("font", &"PlayButton", style.display_font)
-	theme.set_font_size("font_size", &"PlayButton", style.button_size + 12)
+	theme.set_font_size("font_size", &"PlayButton", style.play_size)
 	# Quiet text-only buttons (Back, Copy, Guide).
 	theme.set_type_variation(&"GhostButton", &"Button")
 	var ghost: StyleBoxFlat = _box(Color(0, 0, 0, 0), Color(0, 0, 0, 0), style)
@@ -57,6 +64,7 @@ static func build(style: MenuStyle) -> Theme:
 	theme.set_font("font", &"TitleLabel", style.display_font)
 	theme.set_font_size("font_size", &"TitleLabel", style.title_size)
 	theme.set_color("font_color", &"TitleLabel", style.paper)
+	theme.set_constant("line_spacing", &"TitleLabel", style.title_line_spacing)
 	theme.set_type_variation(&"SubtitleLabel", &"Label")
 	theme.set_font("font", &"SubtitleLabel", style.display_font)
 	theme.set_font_size("font_size", &"SubtitleLabel", style.subtitle_size)
@@ -71,6 +79,20 @@ static func build(style: MenuStyle) -> Theme:
 	theme.set_font("font", &"InkTitleLabel", style.display_font)
 	theme.set_font_size("font_size", &"InkTitleLabel", style.subtitle_size + 8)
 	theme.set_color("font_color", &"InkTitleLabel", style.ink)
+
+	# Drop-down on the white info panel: solid ink so it shows on white.
+	theme.set_type_variation(&"InkOptionButton", &"OptionButton")
+	var ink_box: StyleBoxFlat = _box(style.ink, style.ink, style)
+	theme.set_stylebox("normal", &"InkOptionButton", ink_box)
+	# A pink "sticker" for connection notes on the info panel.
+	theme.set_type_variation(&"StickerPanel", &"PanelContainer")
+	var sticker: StyleBoxFlat = _box(style.pink, style.pink, style)
+	sticker.skew = Vector2.ZERO
+	sticker.content_margin_left = 12
+	sticker.content_margin_right = 12
+	theme.set_stylebox("panel", &"StickerPanel", sticker)
+	theme.set_type_variation(&"StatusLabel", &"Label")
+	theme.set_color("font_color", &"StatusLabel", style.pink.lightened(0.35))
 
 	# Text fields: black slanted box with a yellow edge when focused.
 	var field: StyleBoxFlat = _box(style.ink, style.paper, style)

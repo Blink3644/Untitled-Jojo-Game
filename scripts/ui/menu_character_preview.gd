@@ -1,0 +1,88 @@
+class_name MenuCharacterPreview
+extends SubViewportContainer
+## The picked character standing in the menu's stage panel, swaying slowly side to side. "Default"
+## (no pick) shows a black silhouette instead of a model. Transparent, so the
+## backdrop's speed lines show behind it.
+
+@export var style: MenuStyle
+
+var _viewport: SubViewport
+var _turntable: Node3D
+var _model: CharacterModel
+var _animator: RigAnimator
+var _shown_id: String = "-"
+var _time: float = 0.0
+
+
+func _ready() -> void:
+	stretch = true
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_viewport = SubViewport.new()
+	_viewport.transparent_bg = true
+	_viewport.own_world_3d = true
+	_viewport.msaa_3d = Viewport.MSAA_4X
+	add_child(_viewport)
+	var camera := Camera3D.new()
+	camera.fov = 30.0
+	camera.position = Vector3(0, 1.05, 4.3)
+	camera.rotation_degrees = Vector3(-3, 0, 0)
+	_viewport.add_child(camera)
+	var key := DirectionalLight3D.new()
+	key.rotation_degrees = Vector3(-35, 35, 0)
+	key.light_energy = 2.0
+	_viewport.add_child(key)
+	# Pink rim from behind, to tie the model to the panel's colours.
+	var rim := DirectionalLight3D.new()
+	rim.rotation_degrees = Vector3(-10, 200, 0)
+	rim.light_color = style.pink if style != null else Color.HOT_PINK
+	rim.light_energy = 3.0
+	_viewport.add_child(rim)
+	var env := Environment.new()
+	env.background_mode = Environment.BG_CLEAR_COLOR
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.55, 0.5, 0.65)
+	env.ambient_light_energy = 0.6
+	var world_env := WorldEnvironment.new()
+	world_env.environment = env
+	_viewport.add_child(world_env)
+	_turntable = Node3D.new()
+	_viewport.add_child(_turntable)
+
+
+## Show the model `id` ("" = no pick: a silhouette). Same id again does nothing.
+func show_character(id: String) -> void:
+	if id == _shown_id or _turntable == null:
+		return
+	_shown_id = id
+	if _model != null:
+		_model.queue_free()
+		_model = null
+	if _animator != null:
+		_animator.queue_free()
+		_animator = null
+	_model = CharacterModel.new()
+	_model.model_id = id
+	# Models face +X; turn them to face the camera to start.
+	_model.yaw_offset_degrees = 135.0
+	_turntable.add_child(_model)
+	if id.is_empty() or _model.loaded_path.is_empty():
+		var ink := StandardMaterial3D.new()
+		ink.albedo_color = Color.BLACK
+		ink.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_model.material_override = ink
+		return
+	if not _model.parts.is_empty():
+		_animator = RigAnimator.new()
+		_animator.fight_stance = true
+		_animator.treadmill = true
+		_turntable.add_child(_animator)
+		_animator.setup_from_model(_model)
+
+
+func _process(delta: float) -> void:
+	if _turntable == null:
+		return
+	_time += delta
+	var seconds: float = style.preview_turn_seconds if style != null else 9.0
+	var swing: float = style.preview_swing_degrees if style != null else 25.0
+	_turntable.rotation.y = deg_to_rad(swing) * sin(TAU * _time / maxf(seconds, 1.0))

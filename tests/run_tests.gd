@@ -49,9 +49,40 @@ func _initialize() -> void:
 ## Tests that need nodes inside the scene tree run on the first frame, once it is live.
 func _process(_delta: float) -> bool:
 	_test_loose_parts()
+	_test_menu_panels()
+	_test_mode_button()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures > 0 else 0)
 	return true
+
+
+func _test_menu_panels() -> void:
+	for size: Vector2 in [Vector2(1280, 720), Vector2(1920, 1080), Vector2(1024, 600)]:
+		var panels: Dictionary = MangaBackdrop.panel_polygons(size, 16.0)
+		var menu: PackedVector2Array = panels["menu"]
+		var stage: PackedVector2Array = panels["stage"]
+		var info: PackedVector2Array = panels["info"]
+		_check(menu.size() == 4 and stage.size() == 4 and info.size() == 4, "menu has three panels at %s" % size)
+		_check(Geometry2D.intersect_polygons(menu, stage).is_empty() and Geometry2D.intersect_polygons(menu, info).is_empty() and Geometry2D.intersect_polygons(stage, info).is_empty(), "menu panels don't overlap at %s" % size)
+		var inside: bool = true
+		for poly: PackedVector2Array in [menu, stage, info]:
+			for p: Vector2 in poly:
+				inside = inside and p.x >= 0.0 and p.y >= 0.0 and p.x <= size.x and p.y <= size.y
+		_check(inside, "menu panels stay on screen at %s" % size)
+
+
+func _test_mode_button() -> void:
+	var button := ModeButton.new()
+	button.text = "Join"
+	button.hint = "Fight in a friend's world"
+	root.add_child(button)
+	var hint: Label = button.get_node_or_null("Hint") as Label
+	_check(hint != null and hint.text == "Fight in a friend's world", "mode buttons show their hint")
+	if hint != null:
+		var idle: Color = hint.get_theme_color("font_color")
+		button.grab_focus()
+		_check(hint.get_theme_color("font_color") != idle, "a focused mode button recolours its hint")
+	button.free()
 
 
 func _check(condition: bool, label: String) -> void:
