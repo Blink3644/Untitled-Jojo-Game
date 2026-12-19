@@ -41,6 +41,8 @@ const SLOW_SPANS: Array = [[1.85, 3.0], [3.3, 4.2], [4.5, 5.6], [7.5, 8.4], [9.2
 
 
 func _initialize() -> void:
+	if not CharacterModel.require_rigged(self, [OS.get_environment("CLIP_CHAR") if OS.get_environment("CLIP_CHAR") != "" else "josuke"]):
+		return
 	var w := Node3D.new()
 	root.add_child(w)
 	_build_stage(w)

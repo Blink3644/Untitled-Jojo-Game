@@ -82,6 +82,8 @@ const KickOptions := preload("res://tools/clip_moves/kick_options.gd")
 func _initialize() -> void:
 	combat = load(COMBAT_PATH) as CombatTuning
 	_read_opts()
+	if not CharacterModel.require_rigged(self, [str(opts.a), str(opts.b)]):
+		return
 	_build_stage()
 	a_pivot = _fighter(str(opts.a), -1.0)
 	b_pivot = _fighter(str(opts.b), 1.0)

@@ -273,7 +273,7 @@ func _test_menu_settings_roundtrip() -> void:
 
 
 func _test_character_pack_paths() -> void:
-	_check(CharacterPack.is_safe_relative("characters/duelist_a.vox"), "pack accepts a plain relative path")
+	_check(CharacterPack.is_safe_relative("characters/josuke.vox"), "pack accepts a plain relative path")
 	_check(not CharacterPack.is_safe_relative("../secrets.txt"), "pack rejects ..")
 	_check(not CharacterPack.is_safe_relative("characters\\..\\..\\x"), "pack rejects backslash ..")
 	_check(not CharacterPack.is_safe_relative("/etc/passwd"), "pack rejects absolute paths")
@@ -282,7 +282,7 @@ func _test_character_pack_paths() -> void:
 	# Every Dummy page health value has a matching behaviour (Infinite, Refill, Respawn).
 	_check(DummyBrain.value_count(&"health") == DummyBrain.Health.size(), "dummy health row matches its modes")
 	# The training dummy must wear an animated model when one exists (a partless one stands frozen).
-	_check(not CharacterModel.has_rig("duelist_a"), "built-in duelist has no animation parts")
+	_check(not CharacterModel.has_rig("no_such_model"), "a missing model has no animation parts")
 	var dummy_ids: PackedStringArray = CharacterModel.animated_models()
 	var any_rigged: bool = false
 	for id: String in CharacterModel.list_models():
