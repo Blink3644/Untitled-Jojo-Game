@@ -466,7 +466,7 @@ func _bot_donut_demo(f: NetCodec.InputFrame) -> void:
 	var cam_yaw: float = _camera_rig.yaw if _camera_rig != null else 0.0
 	# --film-donut: first walk out to the open middle of the arena (a chasing dummy
 	# follows), so the close camera behind the victim isn't in a wall.
-	if Lobby.film_donut and _seq < 150 and Vector2(global_position.x, global_position.z).length() > 1.0:
+	if (Lobby.film_donut or Lobby.film_side) and _seq < 150 and Vector2(global_position.x, global_position.z).length() > 1.0:
 		var centre: Vector3 = Basis(Vector3.UP, -cam_yaw) * Vector3(-global_position.x, 0.0, -global_position.z)
 		f.move = Vector2(centre.x, centre.z).normalized()
 		return
@@ -1197,6 +1197,8 @@ func _impale_knock(attacker: Player) -> float:
 func _update_impale_springs(s: FighterState) -> void:
 	if not _animator.has_method(&"set_impale_springs"):
 		return
+	if Lobby.film_side or Lobby.film_donut:
+		_film_marks(s)
 	if s.action == A.IMPALED:
 		_donut_flung = true
 		_donut_landed = false
@@ -1210,6 +1212,21 @@ func _update_impale_springs(s: FighterState) -> void:
 		_donut_landed = true
 		_bounce_t = 0.0
 	_animator.set_impale_springs(RigAnimator.Springs.GROUND if _donut_landed else RigAnimator.Springs.FLUNG)
+
+
+## Dev (--record-side, --film-donut): prints the movie frame of each Donut beat on the victim, for
+## turning a recording into a labelled storyboard.
+var _film_last: String = ""
+func _film_marks(s: FighterState) -> void:
+	var label: String = ""
+	if s.action == A.IMPALED:
+		var f: float = combat.donut_draw_frame(float(s.frame))
+		label = "catch" if s.frame == 0 else ("contact: impale freeze" if f <= 1.0 else ("through" if f < 17.0 else ("hanging" if f < float(_animator.tuning.impale_release_frame) else "arm tears out")))
+	elif s.action == A.KNOCKDOWN and _donut_flung:
+		label = "ripped, flung" if not _donut_landed else ("lands" if _lying_down(s) else "gets up")
+	if label != "" and label != _film_last:
+		print("[donut-film] %s at movie frame %d (victim at %s)" % [label, Engine.get_frames_drawn(), global_position.snappedf(0.1)])
+	_film_last = label
 
 
 ## Flung off Donut's arm: one small bounce when the body first lands. Height in metres.
