@@ -42,6 +42,8 @@ func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if style != null:
 		theme = MangaTheme.build(style)
+	_scale_to_window()
+	get_window().size_changed.connect(_scale_to_window)
 	_settings = MenuSettings.load_from()
 	# A --name on the command line wins over the remembered name.
 	var named_on_cmdline: bool = NetCodec.parse_user_args(OS.get_cmdline_user_args()).has("name")
@@ -147,6 +149,28 @@ func _show_play_box(show_modes: bool) -> void:
 	_play_button.visible = not show_modes
 	_subtitle.visible = show_modes
 	(_host_button if show_modes else _play_button).grab_focus()
+
+
+## The menu is laid out at 720 p; bigger windows scale it up so text keeps its size
+## on screen. The game's own scale comes back when the menu closes.
+var _window_scale_before: float = 1.0
+
+
+func _scale_to_window() -> void:
+	var window: Window = get_window()
+	if window == null or window.size.y <= 0:
+		return
+	if not window.has_meta(&"menu_scaled"):
+		_window_scale_before = window.content_scale_factor
+		window.set_meta(&"menu_scaled", true)
+	window.content_scale_factor = maxf(float(window.size.y) / 720.0, 1.0)
+
+
+func _exit_tree() -> void:
+	var window: Window = get_window()
+	if window != null and window.has_meta(&"menu_scaled"):
+		window.content_scale_factor = _window_scale_before
+		window.remove_meta(&"menu_scaled")
 
 
 ## Esc (or a controller's B) on the Play screen goes back, like the Back button.

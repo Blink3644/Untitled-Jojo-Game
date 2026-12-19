@@ -1,7 +1,7 @@
 class_name MenuCharacterPreview
 extends SubViewportContainer
 ## The picked character standing in the menu's stage panel, swaying slowly side to side. "Default"
-## (no pick) shows a black silhouette instead of a model. Transparent, so the
+## (no pick, or a model that won't load) shows an inked "?" asking for a pick instead. Transparent, so the
 ## backdrop's speed lines show behind it.
 
 @export var style: MenuStyle
@@ -12,6 +12,7 @@ var _model: CharacterModel
 var _animator: RigAnimator
 var _shown_id: String = "-"
 var _time: float = 0.0
+var _ask: Label
 
 
 func _ready() -> void:
@@ -47,6 +48,20 @@ func _ready() -> void:
 	_viewport.add_child(world_env)
 	_turntable = Node3D.new()
 	_viewport.add_child(_turntable)
+	_ask = Label.new()
+	_ask.text = "?"
+	_ask.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_ask.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_ask.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_ask.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if style != null:
+		_ask.add_theme_font_override("font", style.display_font)
+		_ask.add_theme_color_override("font_color", style.lilac)
+		_ask.add_theme_color_override("font_outline_color", style.ink)
+	_ask.add_theme_font_size_override("font_size", 220)
+	_ask.add_theme_constant_override("outline_size", 24)
+	_ask.hide()
+	add_child(_ask)
 
 
 ## Show the model `id` ("" = no pick: a silhouette). Same id again does nothing.
@@ -65,11 +80,10 @@ func show_character(id: String) -> void:
 	# Models face +X; turn them to face the camera to start.
 	_model.yaw_offset_degrees = 135.0
 	_turntable.add_child(_model)
-	if id.is_empty() or _model.loaded_path.is_empty():
-		var ink := StandardMaterial3D.new()
-		ink.albedo_color = Color.BLACK
-		ink.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_model.material_override = ink
+	var missing: bool = id.is_empty() or _model.loaded_path.is_empty()
+	_ask.visible = missing
+	_model.visible = not missing
+	if missing:
 		return
 	if not _model.parts.is_empty():
 		_animator = RigAnimator.new()

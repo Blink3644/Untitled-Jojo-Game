@@ -144,6 +144,7 @@ offset_bottom = 20.0
 grow_horizontal = 0
 grow_vertical = 2
 tooltip_text = "How well the CPU fights."
+theme_type_variation = &"InkOptionButton"
 
 [node name="BackButton" type="Button" parent="MenuContent/PlayBox"]
 unique_name_in_owner = true
