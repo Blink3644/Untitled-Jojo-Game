@@ -11,6 +11,9 @@ const MAT_MASK: int = 15
 const CRACKED: int = 16
 ## Fresh break face (where a part snapped off): drawn as lighter, dusty stone.
 const FRESH: int = 32
+## Cracked by a hit (beside an opened crack): weaker in the strain layer. Kept apart
+## from CRACKED, which the sag's bend lines also set and which must stay full strength.
+const HIT_CRACKED: int = 64
 
 var size: Vector3i
 var voxel_size: float = 0.05
@@ -249,7 +252,7 @@ func crack(center: Vector3, damage: float, p: Dictionary, toughness: Dictionary 
 	for i: int in opened:
 		for j: int in [i + 1, i - 1, i + sx, i - sx, i + sxy, i - sxy]:
 			if j >= 0 and j < n and data[j] != 0:
-				data[j] = data[j] | CRACKED
+				data[j] = data[j] | CRACKED | HIT_CRACKED
 	if hi.x < 0:
 		lo = Vector3i.ZERO
 		hi = Vector3i.ZERO

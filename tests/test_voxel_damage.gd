@@ -40,6 +40,12 @@ func _run() -> void:
 	_test_no_breakout_anchored()
 	_test_thin_wall_punch()
 	_test_no_breakout_sagging()
+	_test_column_two_heavies()
+	_test_column_one_heavy_stands()
+	_test_column_offset_three()
+	_test_cracks_weaken()
+	# _test_half_cut_column_fails(): waits on Elijah's call on how a half-cut column fails
+	# (compression creep); today a half-cut column holds, as the strain layer is built.
 	print("voxel damage: %d failure(s)" % failures)
 	quit(1 if failures > 0 else 0)
 
@@ -314,7 +320,10 @@ func _slice(g: VoxelGrid, y: float) -> int:
 
 
 func _test_column_big_bite() -> void:
-	for d: Array in [[[18.0], 0.2, "heavy"], [[6.0, 6.0, 10.0], 0.25, "jab combo"]]:
+	# A heavy only bites a loaded column (it cracks it; the second one brings it down),
+	# a jab combo more. Load-bearing stone is tuned (load_toughness) for Elijah's column
+	# target: two clean heavies down, off-centre ones about three.
+	for d: Array in [[[18.0], 0.05, "heavy"], [[6.0, 6.0, 10.0], 0.15, "jab combo"]]:
 		var s := _make(_column_bay())
 		var full: int = _slice(s.grid, 1.2)
 		for dmg: float in d[0]:
@@ -422,3 +431,138 @@ func _test_no_breakout_sagging() -> void:
 	var st: Dictionary = _hit(s, Vector3(0.9, 3.0, 0.9), 18.0, Vector3.UP)
 	check(sagging and int(st.get("freed", -1)) == 0, "sagging: a heavy under the dipping slab cracks no chunk out (stage %d, %d freed, %d opened)" % [s.sag_stage, int(st.get("freed", -1)), int(st.get("opened", 0))])
 	s.queue_free()
+
+
+## The slab corner over the hit column (0.4..1.2): it drops when the column gives way.
+func _corner(g: VoxelGrid) -> int:
+	return _count(g, AABB(Vector3(0.2, 3.2, 0.2), Vector3(1.2, 0.3, 1.2)))
+
+
+## Hits a column of the bay at the given spots (heavies, pushing into it), then lets it
+## stand for `seconds` with the host's creep running. Returns [seconds until the corner
+## of the slab over it fell (-1: it held), max sag stage seen, corner share left].
+func _column_run(spots: Array, seconds: float) -> Array:
+	var s := _make(_column_bay())
+	var c0: int = _corner(s.grid)
+	var stage: int = 0
+	for at: Vector3 in spots:
+		_hit(s, at, 18.0, Vector3.BACK)
+		stage = maxi(stage, s.sag_stage)
+	var fell: float = -1.0 if _corner(s.grid) > c0 * 0.5 else 0.0
+	var t: float = 0.0
+	while fell < 0.0 and t < seconds:
+		var cmd: Array = s.host_creep(0.1)
+		if not cmd.is_empty():
+			s.apply_command(cmd, true)
+		t += 0.1
+		stage = maxi(stage, s.sag_stage)
+		if _corner(s.grid) <= c0 * 0.5:
+			fell = t
+	var left: float = _corner(s.grid) / float(c0)
+	s.queue_free()
+	return [fell, stage, left]
+
+
+## Elijah's target: two clean heavies on the centre of a loaded column at one height
+## bring it down (as the section they take can no longer carry the slab).
+func _test_column_two_heavies() -> void:
+	var at := Vector3(0.8, 1.2, 0.4)
+	var r: Array = _column_run([at, at], 10.0)
+	check(float(r[0]) >= 0.0, "column: two centred heavies bring it down (fell at %.1f s, stage %d, %d%% of the slab corner left)" % [float(r[0]), int(r[1]), roundi(float(r[2]) * 100)])
+
+
+func _test_column_one_heavy_stands() -> void:
+	var r: Array = _column_run([Vector3(0.8, 1.2, 0.4)], 20.0)
+	check(float(r[0]) < 0.0, "column: one heavy alone leaves it standing for 20 s (fell at %.1f s, stage %d)" % [float(r[0]), int(r[1])])
+
+
+## Off-centre and spread hits take out less of the section each: about three heavies.
+func _test_column_offset_three() -> void:
+	var spots: Array = [Vector3(0.6, 0.85, 0.4), Vector3(1.0, 1.6, 0.4), Vector3(0.8, 1.2, 0.4)]
+	if OS.has_environment("DMG_SPOTS"):
+		spots = str_to_var(OS.get_environment("DMG_SPOTS"))
+	var two: Array = _column_run(spots.slice(0, 2), 10.0)
+	var three: Array = _column_run(spots, 10.0)
+	check(float(two[0]) < 0.0, "column: two off-centre heavies are not enough (fell at %.1f s)" % float(two[0]))
+	check(float(three[0]) >= 0.0, "column: a third brings it down (fell at %.1f s, stage %d)" % [float(three[0]), int(three[1])])
+
+
+## Cuts a loaded column from its west face with plain crushes (cracks off) until `share`
+## of its section at 1.2 m is gone, then turns cracks back on.
+func _cut_share(share: float) -> VoxelStructure:
+	var t := VoxelDestructionTuning.new()
+	var cracks: float = t.stress_per_damage
+	t.crush_fraction = 1.0
+	t.stress_per_damage = 0.0
+	var s := _make(_column_bay(), {}, t)
+	var full: int = _slice(s.grid, 1.2)
+	var depth: float = 0.35
+	for k: int in 40:
+		if 1.0 - _slice(s.grid, 1.2) / float(full) >= share:
+			break
+		var at := Vector3(0.35 + depth * (k / 4) * 0.1, 1.2, 0.5 + (k % 4) * 0.2)
+		s.apply_command(s.make_carve(at, 0.12, Vector3.RIGHT, _seed), true)
+		_seed += 1
+	t.crush_fraction = 0.33
+	t.stress_per_damage = cracks
+	return s
+
+
+## Gradual failure: a column that lost about half its section cracks and gives way under
+## the slab by itself within seconds; one that lost a fifth stands.
+func _test_half_cut_column_fails() -> void:
+	for d: Array in [[0.5, true], [0.2, false]]:
+		var s := _cut_share(float(d[0]))
+		var c0: int = _corner(s.grid)
+		var full: int = 2 * 16 * 16 * 4  # not used for the check, only the report
+		var lost: float = 1.0 - _slice(s.grid, 1.2) / float(16 * 16 * 4)
+		var first_t: float = -1.0
+		var fell: float = -1.0
+		var stage: int = s.sag_stage
+		var t: float = 0.0
+		var limit: float = 10.0 if d[1] else 20.0
+		while t < limit and fell < 0.0:
+			var cmd: Array = s.host_creep(0.1)
+			if not cmd.is_empty():
+				s.apply_command(cmd, true)
+				if first_t < 0.0:
+					first_t = t
+			t += 0.1
+			stage = maxi(stage, s.sag_stage)
+			if _corner(s.grid) <= c0 * 0.5:
+				fell = t
+		if d[1]:
+			check(fell >= 0.5 and stage > 0, "gradual: a half-cut column (%d%% gone) bows (stage %d), then falls by itself (at %.1f s, creep from %.1f s)" % [roundi(lost * 100), stage, fell, first_t])
+		else:
+			check(fell < 0.0, "gradual: a column cut by a fifth (%d%% gone) stands 20 s (fell at %.1f s)" % [roundi(lost * 100), fell])
+		s.queue_free()
+
+
+## Stone a hit cracked holds less in the strain layer (same weight); cracked_strength 1
+## turns that off. Sag bend lines (CRACKED only) keep full strength.
+func _test_cracks_weaken() -> void:
+	var shares: Array = []
+	for cs: float in [-1.0, 1.0]:
+		var t := VoxelDestructionTuning.new()
+		if cs > 0.0:
+			t.cracked_strength = cs
+		var s := _make(_wall06(), {}, t)
+		_hit(s, Vector3(2.4, 1.2, 0.5), 6.0)
+		var g: VoxelGrid = s.grid
+		var worst: float = 1.0
+		for ci: int in s.strain.ccount:
+			if s.strain.solid[ci] == 0:
+				continue
+			var hit: bool = false
+			var c0: Vector3i = s.strain.cell_coords(ci) * s.strain.cs
+			for z: int in range(c0.z, mini(c0.z + s.strain.cs, g.size.z)):
+				for y: int in range(c0.y, mini(c0.y + s.strain.cs, g.size.y)):
+					for x: int in range(c0.x, mini(c0.x + s.strain.cs, g.size.x)):
+						if g.data[g.index(x, y, z)] & VoxelGrid.HIT_CRACKED:
+							hit = true
+			if hit:
+				worst = minf(worst, s.strain.strength_sum[ci] / (s.strain.solid[ci] * s.strain._strength[1]))
+		shares.append(worst)
+		s.queue_free()
+	check(float(shares[0]) < 0.98, "cracks weaken: a cracked cell keeps %d%% of its strength per voxel" % roundi(float(shares[0]) * 100))
+	check(float(shares[1]) > 0.999, "cracks weaken: not with cracked_strength 1 (%d%%)" % roundi(float(shares[1]) * 100))

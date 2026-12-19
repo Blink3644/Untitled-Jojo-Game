@@ -39,7 +39,7 @@ extends Resource
 
 ## Load-bearing stone is this much tougher against cracks (a mild split: 1 = none). It
 ## applies to stone carrying more than load_toughness_from times the stone stacked above.
-@export var load_toughness: float = 2.5
+@export var load_toughness: float = 3.5
 @export var load_toughness_from: float = 0.1
 ## Biggest piece a hit cracks free by itself (voxels); bigger cut-off parts are left to
 ## the strain layer (a doorway panel of 0.7 x 1.9 x 0.6 m is about 6400).
@@ -48,6 +48,8 @@ extends Resource
 @export var chunk_push: float = 0.6
 
 @export_group("Strain")
+## Stone a hit cracked adds this share of its strength to its cell (not of its weight).
+@export var cracked_strength: float = 0.75
 ## Strain cells are this big (metres, a whole number of voxels): 40 cm is 4 voxels of a
 ## 10 cm wall and 8 of a 5 cm column, so both grids share one lattice of cells.
 @export var cell_size: float = 0.4

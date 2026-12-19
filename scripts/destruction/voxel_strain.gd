@@ -330,6 +330,9 @@ func _count_cell(cx: int, cy: int, cz: int) -> void:
 	var gxy: int = gx * gs.y
 	var data: PackedByteArray = grid.data
 	var anchor: PackedByteArray = grid.anchor
+	# Cracked stone holds less (it weighs the same): damage builds up, so a battered
+	# column or wall bows and fails gradually instead of only when cut through.
+	var weak: float = tuning.cracked_strength
 	for z: int in range(z0, z1):
 		for y: int in range(y0, y1):
 			var row: int = y * gx + z * gxy
@@ -341,9 +344,13 @@ func _count_cell(cx: int, cy: int, cz: int) -> void:
 				var mat: int = b & VoxelGrid.MAT_MASK
 				n += 1
 				m += _density[mat]
-				st += _strength[mat]
+				if b & VoxelGrid.HIT_CRACKED:
+					st += _strength[mat] * weak
+					bm += _bendm[mat] * weak
+				else:
+					st += _strength[mat]
+					bm += _bendm[mat]
 				ar = maxf(ar, _arch[mat])
-				bm += _bendm[mat]
 				if anchor[i]:
 					anc = 1
 				# Contacts across this cell's +x, +y, +z faces.
@@ -353,7 +360,7 @@ func _count_cell(cx: int, cy: int, cz: int) -> void:
 					con1 += 1
 				if z == z1 - 1 and z + 1 < gs.z and data[i + gxy] != 0:
 					con2 += 1
-	var changed: bool = solid[ci] != n or anchored[ci] != anc or mass[ci] != m
+	var changed: bool = solid[ci] != n or anchored[ci] != anc or mass[ci] != m or strength_sum[ci] != st
 	mass[ci] = m
 	strength_sum[ci] = st
 	arch_sum[ci] = ar
