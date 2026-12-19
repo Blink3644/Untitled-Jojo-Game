@@ -287,6 +287,16 @@ Each entry is the symptom Elijah saw, the real cause, and the rule it gave us.
 | Low kick whip was weak: fastest in the wind-up (24 m/s), slowing into contact | Squeezing a 17 f mocap wind-up into 6 f put the take's chamber swing in ~2 frames, and the 3 f strike was mapped evenly onto mocap that was already slowing to full extension | Measure foot speed per frame (lint feet) before showing a kick: it must peak at contact. Front-load the wind-up and ease the strike in (`<kick>_windup_ease`, `<kick>_whip_ease`) |
 | Low kick looked like a front kick with flat feet | 141_14's kicker swings the thigh straight forward (4° out vs the round kick's 75°) and never pivots the standing foot | Compare thigh abduction and support-foot turn at contact against an approved kick. Add them with `offset` and `pivot` |
 | Kick foot dragged along the floor at the start and on the way back | The take starts ~55° turned from our stance, and it never sets the foot down (a double kick), so the end eased to stance along the floor | Print the track keys past u 2: a knee still up on the last mocap frame means a cut/settle problem. Bend the knee early (`offset`) and use `settle` + a knee-bent key |
+| Victim "teleports" onto the fist | Pin moved the body 53 cm in one frame: fist arrived 43 cm high and 21 cm short | Print the pin correction on the catch frame; aim the strike and the spacing until it is under 5 cm |
+| Impact had no oomph once the snap was fixed | Smoothstep keys braked the fist to ~0.7 m/s at contact; no wind-up; knock only after the freeze | Strikes ease IN to contact (fastest at impact), have a wind-up, and the victim reacts on the contact frame so the freeze holds it |
+| Arm aimed low "for his stance" | Reached down with the arm instead of dropping the body | Drop to the target with the knees first, lean little (~10 deg), keep the arm near level or rising |
+| Gut punch should come "up from below" (anime) | Straight arm from above | Body blows: upper arm down, elbow bent, forearm angled up into the target |
+| Quoted drops of 35 deg and 25 cm were far too much | Estimated, not measured | Measure the needed drop with a print before quoting numbers |
+| A longer impale freeze would skip the hang and jump to the rip | Game hitstop freezes only the drawing; the fight clock runs on, and the hold track syncs to it after | Key long holds on drawn frames and add the freezes to the fight clock (CombatTuning.donut_draw_frame) |
+| Impact froze with the fist still low, 34 cm from the hole | The freeze held the last drawn pose, from a frame before the catch | Evaluate the hold track through the freeze so the contact pose is what holds |
+| Victim snapped 30-56 cm onto the fist at the catch | The lunge stopped at personal_space (0.9 m), past the fist's reach | Let a grab's lunge stop exactly at its hold distance, then measure the pin on the catch frame |
+| Mockup's "2 cm" snap was really 10 cm | Only forward and up were measured; 9 cm was sideways | Measure pin errors in 3D (forward, up, side) |
+| `[donut-check]` said "overlap { }" and looked clean | The overlap dict is never filled | Don't cite overlap from that line; use the head and chest gaps or a still |
 
 ---
 
