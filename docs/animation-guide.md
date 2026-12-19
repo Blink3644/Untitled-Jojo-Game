@@ -284,6 +284,16 @@ Each entry is the symptom Elijah saw, the real cause, and the rule it gave us.
 | Victim fell, then slid with walking feet | Knockback played as a ground slide | Fly back through the air first, then land; feet don't step in a slide |
 | Arms swung from below the shoulder ("no armpit"), punches looked short | The part split left the top 15 cm of Josuke's shoulder on the torso, and the pivot sat 15-22 cm under the shoulder's top (a real joint is ~5 cm under). Fixed in PR 56 | When a joint looks wrong, measure the pivot against the model and real anatomy before you touch poses. Moving a pivot changes every contact height: re-run the `[contact]` checks |
 | Donut impale: arm flew over the head; the "jolt" fix changed nothing | Cause proposed from a guess (limb springs) without checking; the real cause was the grab "caught" pose (arm_l 70°) frozen in the 0.28 s hitstop, raised by the new shoulder pivot | Before proposing a cause to Elijah, check it cheaply: print the suspect part's angles per frame, or render one still with the suspect turned off |
+| Victim "teleports" onto the fist | Pin moved the body 53 cm in one frame: fist arrived 43 cm high and 21 cm short | Print the pin correction on the catch frame; aim the strike and the spacing until it is under 5 cm |
+| Impact had no oomph once the snap was fixed | Smoothstep keys braked the fist to ~0.7 m/s at contact; no wind-up; knock only after the freeze | Strikes ease IN to contact (fastest at impact), have a wind-up, and the victim reacts on the contact frame so the freeze holds it |
+| Arm aimed low "for his stance" | Reached down with the arm instead of dropping the body | Drop to the target with the knees first, lean little (~10 deg), keep the arm near level or rising |
+| Gut punch should come "up from below" (anime) | Straight arm from above | Body blows: upper arm down, elbow bent, forearm angled up into the target |
+| Quoted drops of 35 deg and 25 cm were far too much | Estimated, not measured | Measure the needed drop with a print before quoting numbers |
+| A longer impale freeze would skip the hang and jump to the rip | Game hitstop freezes only the drawing; the fight clock runs on, and the hold track syncs to it after | Key long holds on drawn frames and add the freezes to the fight clock (CombatTuning.donut_draw_frame) |
+| Impact froze with the fist still low, 34 cm from the hole | The freeze held the last drawn pose, from a frame before the catch | Evaluate the hold track through the freeze so the contact pose is what holds |
+| Victim snapped 30-56 cm onto the fist at the catch | The lunge stopped at personal_space (0.9 m), past the fist's reach | Let a grab's lunge stop exactly at its hold distance, then measure the pin on the catch frame |
+| Mockup's "2 cm" snap was really 10 cm | Only forward and up were measured; 9 cm was sideways | Measure pin errors in 3D (forward, up, side) |
+| `[donut-check]` said "overlap { }" and looked clean | The overlap dict is never filled | Don't cite overlap from that line; use the head and chest gaps or a still |
 
 ---
 
