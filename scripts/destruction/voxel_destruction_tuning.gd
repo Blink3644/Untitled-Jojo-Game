@@ -25,7 +25,7 @@ extends Resource
 ## How far a hit's stress reaches (m); it falls off linearly to nothing there.
 @export var stress_reach: float = 1.6
 ## Stress per damage point at the hit (crack_open = 1 opens the weakest border).
-@export var stress_per_damage: float = 0.3
+@export var stress_per_damage: float = 0.36
 ## Stress cap per spot, so piled-up hits never crack past stress_reach.
 @export var stress_cap: float = 6.0
 ## Stress at which the weakest crack border opens (borders are 1 .. 1 + crack_spread).
@@ -39,11 +39,14 @@ extends Resource
 
 ## Load-bearing stone is this much tougher against cracks (a mild split: 1 = none). It
 ## applies to stone carrying more than load_toughness_from times the stone stacked above.
-@export var load_toughness: float = 3.5
+@export var load_toughness: float = 3.0
 @export var load_toughness_from: float = 0.1
 ## Biggest piece a hit cracks free by itself (voxels); bigger cut-off parts are left to
 ## the strain layer (a doorway panel of 0.7 x 1.9 x 0.6 m is about 6400).
 @export var chunk_max_voxels: int = 9000
+## A falling piece striking stone cracks it this much compared with a fighter's hit of
+## the same size (chain carves), so breakouts never set off runaway chains.
+@export var chain_stress: float = 0.15
 ## How hard chunks that crack free are thrown along the hit (share of the hit's push).
 @export var chunk_push: float = 0.6
 

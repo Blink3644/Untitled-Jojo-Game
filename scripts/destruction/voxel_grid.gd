@@ -14,6 +14,11 @@ const FRESH: int = 32
 ## Cracked by a hit (beside an opened crack): weaker in the strain layer. Kept apart
 ## from CRACKED, which the sag's bend lines also set and which must stay full strength.
 const HIT_CRACKED: int = 64
+## An open crack runs along this voxel's borders with higher-numbered crack cells (and
+## with anchored stone): the voxel stays (a crack has no width, and its faces still bear
+## on each other in compression), but nothing is connected across those borders: a part
+## the open cracks enclose is free (crack_blocks()).
+const OPEN: int = 128
 
 var size: Vector3i
 var voxel_size: float = 0.05
@@ -164,11 +169,11 @@ func carve(center: Vector3, radius: float, jag: float, band: float, seed: int, t
 ## borders between cells of a domain-warped 3D Voronoi field (p.cell metres, warped by
 ## p.warp of a cell), so cracks run along organic lines, never the strain grid, and
 ## cracks from separate hits are the same borders and join up. A border voxel opens
-## (becomes air, its neighbours crack) once the stress there passes p.open times the
+## (it gets OPEN, it and its neighbours across the crack crack) once the stress passes p.open times the
 ## border's own strength (1 .. 1 + p.spread, from a hash of the two cells) times the
 ## voxel's toughness (material, times tough_cells[cell] when given: load-bearing stone
-## is tougher). Only the lower-numbered side of a border opens, so a border is one voxel
-## thick and still cuts its two cells apart (no face path crosses it). Where unanchored
+## is tougher). Only the lower-numbered side of a border carries the OPEN mark, and
+## crack_blocks() reads it for every face pair across that border. Where unanchored
 ## stone meets anchored stone (a wall on its footing) is a border too. Anchored voxels
 ## never open. Returns {"opened": indices, "old": bytes, "lo", "hi"} (voxel box).
 func crack(center: Vector3, damage: float, p: Dictionary, toughness: Dictionary = {}, tough_cells: PackedFloat32Array = PackedFloat32Array(), cell_dim: Vector3i = Vector3i.ZERO, cell_vox: int = 1) -> Dictionary:
@@ -227,7 +232,7 @@ func crack(center: Vector3, damage: float, p: Dictionary, toughness: Dictionary 
 						for x: int in range(bx * B, mini(bx * B + B, sx)):
 							var i: int = row + x
 							var b: int = data[i]
-							if b == 0 or anchor[i]:
+							if b == 0 or anchor[i] or b & OPEN:
 								continue
 							var m: int = b & MAT_MASK
 							if not tough_cache.has(m):
@@ -247,16 +252,49 @@ func crack(center: Vector3, damage: float, p: Dictionary, toughness: Dictionary 
 	# Open them all at once (so the order inside the loop never changes the answer), then
 	# crack the stone either side: the lines read dark on the surface.
 	for i: int in opened:
-		data[i] = 0
-	var n: int = data.size()
+		data[i] = data[i] | OPEN | CRACKED | HIT_CRACKED
 	for i: int in opened:
-		for j: int in [i + 1, i - 1, i + sx, i - sx, i + sxy, i - sxy]:
-			if j >= 0 and j < n and data[j] != 0:
+		var v: Vector3i = coords(i)
+		for k: int in 6:
+			var w: Vector3i = v
+			w[k >> 1] += 1 if (k & 1) == 0 else -1
+			if not inside(w):
+				continue
+			var j: int = w.x + w.y * sx + w.z * sxy
+			if data[j] != 0 and crack_blocks(i, j):
 				data[j] = data[j] | CRACKED | HIT_CRACKED
 	if hi.x < 0:
 		lo = Vector3i.ZERO
 		hi = Vector3i.ZERO
 	return {"opened": opened, "old": old, "lo": lo, "hi": hi}
+
+
+## True when an open crack runs between face neighbours a and b (both solid).
+func crack_blocks(a: int, b: int) -> bool:
+	var da: int = data[a]
+	var db: int = data[b]
+	if (da | db) & OPEN == 0 or _site.is_empty():
+		return false
+	var G: int = CRACK_GROUP
+	var va: Vector3i = coords(a)
+	var vb: Vector3i = coords(b)
+	if da & OPEN and anchor[b] and not anchor[a]:
+		return true
+	if db & OPEN and anchor[a] and not anchor[b]:
+		return true
+	var sa: int = _site_at(va.x / G, va.y / G, va.z / G)
+	var sb: int = _site_at(vb.x / G, vb.y / G, vb.z / G)
+	if sa == sb:
+		return false
+	return (da & OPEN != 0 and sb > sa) or (db & OPEN != 0 and sa > sb)
+
+
+## Forgets the crack pattern's caches and the stress (a new round).
+func reset_cracks() -> void:
+	stress = PackedFloat32Array()
+	_need = PackedFloat32Array()
+	_site = PackedInt32Array()
+	_crack_key = Vector2(-1, -1)
 
 
 # Crack pattern caches (pure functions of the grid's size, crack_seed and settings, so

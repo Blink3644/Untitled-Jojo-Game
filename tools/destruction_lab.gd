@@ -262,8 +262,8 @@ func _count_above(y: float) -> int:
 	return n
 
 
-func _host_carve(center: Vector3, radius: float, push: Vector3) -> void:
-	_send(_host.make_carve(center, radius, push, _next_seed()))
+func _host_carve(center: Vector3, radius: float, push: Vector3, stress: float = 1.0) -> void:
+	_send(_host.make_carve(center, radius, push, _next_seed(), stress))
 
 
 func _host_crumble(piece_id: int) -> void:

@@ -26,7 +26,7 @@ extends Node3D
 
 ## Host: something solid hit standing voxels hard enough to carve (a falling piece).
 ## Route it through the same path as attack hits so it is broadcast like one.
-signal carve_requested(center: Vector3, radius: float, push: Vector3)
+signal carve_requested(center: Vector3, radius: float, push: Vector3, stress: float)
 ## Host: a falling piece landed hard enough to break apart.
 signal crumble_requested(piece_id: int)
 ## Every peer: stats of the last command (timings, voxels, pieces), for tools.
@@ -123,7 +123,7 @@ func repair() -> void:
 	_pending_shapes.clear()
 	grid.data = _source.duplicate()
 	grid.anchor = _source_anchor.duplicate()
-	grid.stress = PackedFloat32Array()
+	grid.reset_cracks()
 	for p: VoxelPiece in pieces.values():
 		p.queue_free()
 	pieces.clear()
@@ -155,8 +155,10 @@ func apply_command(cmd: Array, quiet: bool = false) -> void:
 
 ## Host: a carve command for a hit. The host's body budget rides along, so every peer
 ## makes the same pieces from it whatever its own bodies are doing.
-func make_carve(center: Vector3, radius: float, push: Vector3, seed: int) -> Array:
-	return [CMD_CARVE, center, radius, push, seed, host_budget()]
+## stress: how hard it cracks the stone around it (1 for a fighter's hit, chain_stress
+## for a falling piece striking stone).
+func make_carve(center: Vector3, radius: float, push: Vector3, seed: int, stress: float = 1.0) -> Array:
+	return [CMD_CARVE, center, radius, push, seed, host_budget(), stress]
 
 
 ## Host: a crumble command for a piece that landed hard.
@@ -355,7 +357,8 @@ func _carve_work(job: Dictionary) -> void:
 		stats.removed = removed.size()
 		job.removed = removed
 		job.old = res.old
-		var cr: Dictionary = grid.crack(center, tuning.damage_for_radius(radius), tuning.crack_params(), tuning.toughness,
+		var stress_scale: float = float(cmd[6]) if cmd.size() > 6 else 1.0
+		var cr: Dictionary = grid.crack(center, tuning.damage_for_radius(radius) * stress_scale, tuning.crack_params(), tuning.toughness,
 				_tough_cells(center), strain.cdim, strain.cs)
 		var opened: PackedInt32Array = cr.opened
 		stats.opened = opened.size()
@@ -367,6 +370,7 @@ func _carve_work(job: Dictionary) -> void:
 		if not opened.is_empty():
 			lo = lo.min(cr.lo) if not removed.is_empty() else cr.lo
 			hi = hi.max(cr.hi) if not removed.is_empty() else cr.hi
+		# Breakout seeds: what was crushed and the stone along the cracks just opened.
 		removed = removed.duplicate()
 		removed.append_array(opened)
 		strain.refresh(lo, hi)
@@ -902,9 +906,11 @@ func _commit() -> void:
 		_set_chunk(c, null, PackedVector3Array())
 	stats.commit_chunks_ms = (Time.get_ticks_usec() - t0) / 1000.0
 	var push: Vector3 = cmd[3] if int(cmd[0]) == CMD_CARVE else Vector3.ZERO
-	if int(cmd[0]) == CMD_CARVE and not quiet and job.has("removed") and not (job.removed as PackedInt32Array).is_empty():
-		_spawn_chips(job.removed, job.old, push, int(cmd[4]))
-		var nrem: int = (job.removed as PackedInt32Array).size()
+	if int(cmd[0]) == CMD_CARVE and not quiet and job.has("removed"):
+		if not (job.removed as PackedInt32Array).is_empty():
+			_spawn_chips(job.removed, job.old, push, int(cmd[4]))
+		# Dust from what was crushed, what broke out and the cracks that opened.
+		var nrem: int = (job.removed as PackedInt32Array).size() + int(stats.get("freed", 0)) + int(stats.get("opened", 0)) / 4
 		if nrem > 40:
 			_spawn_dust(cmd[1], float(cmd[2]), nrem)
 	var seams: PackedInt32Array = job.seam_removed
@@ -1346,6 +1352,8 @@ func _flood(s: int, cap: int) -> Array:
 			var j: int = w.x + w.y * sx + w.z * sxy
 			if grid.data[j] == 0 or _seen[j] == _stamp or _mark[j] == 3:
 				continue
+			if grid.crack_blocks(i, j):
+				continue
 			if strain.crosses_broken(v, axis, plus):
 				continue
 			_seen[j] = _stamp
@@ -1517,7 +1525,7 @@ func _on_piece_landed(p: VoxelPiece, _speed: float) -> void:
 func _on_piece_struck(p: VoxelPiece, point: Vector3, speed: float) -> void:
 	var r: float = minf(speed * sqrt(float(p.voxel_count())) * tuning.chain_carve_scale, tuning.carve_max)
 	if r >= tuning.carve_base and touches(point, r):
-		carve_requested.emit(point, r, p.linear_velocity.normalized())
+		carve_requested.emit(point, r, p.linear_velocity.normalized(), tuning.chain_stress)
 
 
 # ------------------------------------------------------------------ meshes
