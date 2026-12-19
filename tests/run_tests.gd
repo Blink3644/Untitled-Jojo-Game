@@ -17,6 +17,7 @@ func _initialize() -> void:
 	_test_tuning_resources_load()
 	_test_local_addresses()
 	_test_menu_settings_roundtrip()
+	_test_menu_theme()
 	_test_character_pack_paths()
 	_test_crash_reporter()
 	_test_updater_helpers()
@@ -253,6 +254,22 @@ func _test_local_addresses() -> void:
 	_check(LocalAddresses.lan_ip(PackedStringArray(["172.20.1.1"])) == "172.20.1.1", "172.16/12 counts as LAN")
 	_check(LocalAddresses.share_ip(addrs) == "100.101.5.9", "share_ip prefers Tailscale")
 	_check(LocalAddresses.share_ip(PackedStringArray(["10.0.0.4"])) == "10.0.0.4", "share_ip falls back to LAN")
+
+
+func _test_menu_theme() -> void:
+	var style: MenuStyle = load("res://data/ui/menu_style.tres") as MenuStyle
+	_check(style != null, "menu style loads")
+	if style == null:
+		return
+	var theme: Theme = MangaTheme.build(style)
+	for state: String in ["normal", "hover", "focus", "pressed", "disabled"]:
+		_check(theme.has_stylebox(state, "Button"), "menu theme has a Button %s style" % state)
+	var focus := theme.get_stylebox("focus", "Button") as StyleBoxFlat
+	_check(focus != null and focus.bg_color == style.yellow, "focused buttons turn yellow")
+	var normal := theme.get_stylebox("normal", "Button") as StyleBoxFlat
+	_check(normal != null and not is_zero_approx(normal.skew.x), "menu buttons are slanted")
+	_check(theme.get_font("font", "Button") == style.body_font, "buttons use the body font")
+	_check(theme.get_type_variation_base("ModeButton") == &"Button", "ModeButton is a Button variation")
 
 
 func _test_menu_settings_roundtrip() -> void:

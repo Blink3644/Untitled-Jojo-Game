@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="MenuStyle" load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/menu_style.gd" id="1_style"]
+[ext_resource type="FontFile" path="res://assets/fonts/DelaGothicOne-Subset.ttf" id="2_display"]
+[ext_resource type="FontFile" path="res://assets/fonts/ChakraPetch-Medium.ttf" id="3_body"]
+[ext_resource type="FontFile" path="res://assets/fonts/ChakraPetch-Bold.ttf" id="4_bold"]
+
+[resource]
+script = ExtResource("1_style")
+display_font = ExtResource("2_display")
+body_font = ExtResource("3_body")
+body_bold_font = ExtResource("4_bold")
