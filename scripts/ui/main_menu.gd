@@ -3,6 +3,9 @@ extends Control
 ## Play opens Host / Join / Test range / Vs CPU.
 ## Command line (after "--"): --host, --join=IP, --name=NAME, --sim-latency=MS, --bot, --range, --cpu=N
 
+## Colours, fonts and sizes of the menu (data/ui/menu_style.tres).
+@export var style: MenuStyle
+
 @onready var _name_edit: LineEdit = %NameEdit
 @onready var _address_edit: LineEdit = %AddressEdit
 @onready var _host_button: Button = %HostButton
@@ -17,6 +20,8 @@ extends Control
 @onready var _host_ip_label: Label = %HostIpLabel
 @onready var _copy_ip_button: Button = %CopyIpButton
 @onready var _character_pick: OptionButton = %CharacterPick
+@onready var _subtitle: Label = %Subtitle
+@onready var _preview: MenuCharacterPreview = $Preview
 
 var _settings: MenuSettings
 ## The address friends should type to join this machine, or "" if none was found.
@@ -35,6 +40,10 @@ func _ready() -> void:
 		hide()
 		return
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if style != null:
+		theme = MangaTheme.build(style)
+	_scale_to_window()
+	get_window().size_changed.connect(_scale_to_window)
 	_settings = MenuSettings.load_from()
 	# A --name on the command line wins over the remembered name.
 	var named_on_cmdline: bool = NetCodec.parse_user_args(OS.get_cmdline_user_args()).has("name")
@@ -59,6 +68,8 @@ func _ready() -> void:
 	_range_button.pressed.connect(_on_range_pressed)
 	_play_button.pressed.connect(_show_play_box.bind(true))
 	_back_button.pressed.connect(_show_play_box.bind(false))
+	# Start on Play so a controller works straight away and the selected look shows.
+	_play_button.grab_focus.call_deferred()
 	_join_button.pressed.connect(_on_join_pressed)
 	Lobby.join_failed.connect(_on_join_failed)
 	CrashReporter.report_sent.connect(_on_crash_report_sent)
@@ -105,6 +116,7 @@ func _fill_characters() -> void:
 
 func _apply_character() -> void:
 	Lobby.local_character = str(_character_pick.get_selected_metadata())
+	_preview.show_character(Lobby.local_character)
 
 
 func _on_host_pressed() -> void:
@@ -135,7 +147,37 @@ func _on_range_pressed() -> void:
 func _show_play_box(show_modes: bool) -> void:
 	_play_box.visible = show_modes
 	_play_button.visible = not show_modes
+	_subtitle.visible = show_modes
 	(_host_button if show_modes else _play_button).grab_focus()
+
+
+## The menu is laid out at 720 p; bigger windows scale it up so text keeps its size
+## on screen. The game's own scale comes back when the menu closes.
+var _window_scale_before: float = 1.0
+
+
+func _scale_to_window() -> void:
+	var window: Window = get_window()
+	if window == null or window.size.y <= 0:
+		return
+	if not window.has_meta(&"menu_scaled"):
+		_window_scale_before = window.content_scale_factor
+		window.set_meta(&"menu_scaled", true)
+	window.content_scale_factor = maxf(float(window.size.y) / 720.0, 1.0)
+
+
+func _exit_tree() -> void:
+	var window: Window = get_window()
+	if window != null and window.has_meta(&"menu_scaled"):
+		window.content_scale_factor = _window_scale_before
+		window.remove_meta(&"menu_scaled")
+
+
+## Esc (or a controller's B) on the Play screen goes back, like the Back button.
+func _unhandled_input(event: InputEvent) -> void:
+	if _play_box.visible and event.is_action_pressed("ui_cancel"):
+		get_viewport().set_input_as_handled()
+		_show_play_box(false)
 
 
 func _on_join_pressed() -> void:
@@ -254,9 +296,9 @@ func _add_corner() -> void:
 		_corner.queue_free()
 		_corner = null
 	else:
-		_corner.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 18)
+		_corner.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 34)
 		_corner.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-		_corner.grow_vertical = Control.GROW_DIRECTION_BEGIN
+		_corner.grow_vertical = Control.GROW_DIRECTION_END
 		_corner.versions_pressed.connect(_open_versions)
 		_corner.guide_pressed.connect(func() -> void: add_child(GuidePanel.Overlay.new()))
 		_corner.whats_new_pressed.connect(func() -> void:

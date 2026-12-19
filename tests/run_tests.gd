@@ -17,6 +17,7 @@ func _initialize() -> void:
 	_test_tuning_resources_load()
 	_test_local_addresses()
 	_test_menu_settings_roundtrip()
+	_test_menu_theme()
 	_test_character_pack_paths()
 	_test_crash_reporter()
 	_test_updater_helpers()
@@ -48,9 +49,45 @@ func _initialize() -> void:
 ## Tests that need nodes inside the scene tree run on the first frame, once it is live.
 func _process(_delta: float) -> bool:
 	_test_loose_parts()
+	_test_menu_panels()
+	_test_mode_button()
 	print("%d checks, %d failed" % [_checks, _failures])
 	quit(1 if _failures > 0 else 0)
 	return true
+
+
+func _test_menu_panels() -> void:
+	for size: Vector2 in [Vector2(1280, 720), Vector2(1920, 1080), Vector2(1024, 600)]:
+		var panels: Dictionary = MangaBackdrop.panel_polygons(size, 16.0)
+		var menu: PackedVector2Array = panels["menu"]
+		var stage: PackedVector2Array = panels["stage"]
+		var info: PackedVector2Array = panels["info"]
+		_check(menu.size() == 4 and stage.size() == 4 and info.size() == 4, "menu has three panels at %s" % size)
+		_check(Geometry2D.intersect_polygons(menu, stage).is_empty() and Geometry2D.intersect_polygons(menu, info).is_empty() and Geometry2D.intersect_polygons(stage, info).is_empty(), "menu panels don't overlap at %s" % size)
+		var inside: bool = true
+		for poly: PackedVector2Array in [menu, stage, info]:
+			for p: Vector2 in poly:
+				inside = inside and p.x >= 0.0 and p.y >= 0.0 and p.x <= size.x and p.y <= size.y
+		_check(inside, "menu panels stay on screen at %s" % size)
+
+
+func _test_mode_button() -> void:
+	var button := ModeButton.new()
+	button.text = "Join"
+	button.hint = "Fight in a friend's world"
+	root.add_child(button)
+	var hint: Label = button.get_node_or_null("Hint") as Label
+	_check(hint != null and hint.text == "Fight in a friend's world", "mode buttons show their hint")
+	if hint != null:
+		var idle: Color = hint.get_theme_color("font_color")
+		button.grab_focus()
+		button._process(0.0)
+		_check(hint.get_theme_color("font_color") != idle, "a focused mode button recolours its hint")
+		_check(button.has_theme_stylebox_override("normal"), "a focused mode button shows the selected box")
+		button.disabled = true
+		button._process(0.0)
+		_check(hint.get_theme_color("font_color") == idle and not button.has_theme_stylebox_override("normal"), "a disabled mode button drops the selected look even with focus")
+	button.free()
 
 
 func _check(condition: bool, label: String) -> void:
@@ -253,6 +290,27 @@ func _test_local_addresses() -> void:
 	_check(LocalAddresses.lan_ip(PackedStringArray(["172.20.1.1"])) == "172.20.1.1", "172.16/12 counts as LAN")
 	_check(LocalAddresses.share_ip(addrs) == "100.101.5.9", "share_ip prefers Tailscale")
 	_check(LocalAddresses.share_ip(PackedStringArray(["10.0.0.4"])) == "10.0.0.4", "share_ip falls back to LAN")
+
+
+func _test_menu_theme() -> void:
+	var style: MenuStyle = load("res://data/ui/menu_style.tres") as MenuStyle
+	_check(style != null, "menu style loads")
+	if style == null:
+		return
+	var theme: Theme = MangaTheme.build(style)
+	for state: String in ["normal", "hover", "focus", "pressed", "disabled"]:
+		_check(theme.has_stylebox(state, "Button"), "menu theme has a Button %s style" % state)
+	var hover := theme.get_stylebox("hover", "Button") as StyleBoxFlat
+	_check(hover != null and hover.bg_color == style.yellow, "hovered buttons turn yellow")
+	var focus := theme.get_stylebox("focus", "Button") as StyleBoxFlat
+	_check(focus != null and is_zero_approx(focus.bg_color.a), "the focus box is an outline, so disabled and pressed looks show through")
+	_check(theme.get_stylebox("focus", "ModeButton") is StyleBoxEmpty, "mode buttons draw their own focus look")
+	var typing := theme.get_stylebox("focus", "LineEdit") as StyleBoxFlat
+	_check(typing != null and is_equal_approx(typing.bg_color.a, 1.0), "a text field stays solid while typing, so white text shows on the white panel")
+	var normal := theme.get_stylebox("normal", "Button") as StyleBoxFlat
+	_check(normal != null and not is_zero_approx(normal.skew.x), "menu buttons are slanted")
+	_check(theme.get_font("font", "Button") == style.body_font, "buttons use the body font")
+	_check(theme.get_type_variation_base("ModeButton") == &"Button", "ModeButton is a Button variation")
 
 
 func _test_menu_settings_roundtrip() -> void:

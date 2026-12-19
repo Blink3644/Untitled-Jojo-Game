@@ -85,4 +85,5 @@
 - Clip tools refuse to film without rigged pack models (CharacterModel.require_rigged, clip.sh exit 3). fx_mannequin stays for effect-only mockups (combat_fx_clip); hamon_fx_clip shows the real characters, so it needs the pack too.
 - Builds without the pack (CI tag release) have no characters; release from the PC.
 
+- 2026-12-19 menu restyle (Elijah picked the manga-panel look A2): both menu screens use a MangaTheme built from `data/ui/menu_style.tres` (colours, fonts, sizes), a drawn MangaBackdrop (panels, speed lines, dots, ゴ), ModeButton hints and a live MenuCharacterPreview. Fonts in `assets/fonts/` (OFL). The menu scales the window's content_scale_factor to height/720 and restores it on exit. Screenshot/clip tool: `tools/mockups/shot_main_menu.gd` (PLAY, CHAR, FOCUS, FRAMES, SEQ).
 - Main menu: Play button opens Host / Join / Test range (solo with a training dummy) / Vs CPU. `--range` starts the test range from the command line.
