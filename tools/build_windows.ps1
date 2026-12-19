@@ -122,6 +122,19 @@ function Invoke-Godot([string[]]$GodotArgs) {
 	if ($p.ExitCode -ne 0) { throw "Godot failed ($($p.ExitCode)): $($GodotArgs -join ' ')" }
 }
 
+# Runs tests/run_tests.gd. A script that fails to compile there can still end in "0 failed"
+# (Godot retries the load once the autoloads exist), so any SCRIPT ERROR stops the build too.
+function Invoke-GodotTests {
+	$errLog = Join-Path ([System.IO.Path]::GetTempPath()) "standgame_tests_stderr.txt"
+	$p = Start-Process -FilePath $script:GodotExe -ArgumentList @("--headless", "--path", ('"' + $Root + '"'), "--script", "res://tests/run_tests.gd") `
+		-NoNewWindow -Wait -PassThru -RedirectStandardError $errLog
+	Get-Content -LiteralPath $errLog | ForEach-Object { Write-Host $_ }
+	if ($p.ExitCode -ne 0) { throw "Tests failed ($($p.ExitCode))" }
+	if (Select-String -LiteralPath $errLog -Pattern "SCRIPT ERROR" -SimpleMatch -Quiet) {
+		throw "A script failed to compile while running the tests (see SCRIPT ERROR above)"
+	}
+}
+
 $found = Find-Godot
 $script:GodotExe = $found.Exe
 Write-Host "== Using Godot $($found.Version): $script:GodotExe"
@@ -171,7 +184,7 @@ $releaseNotes = Join-Path $buildDir "release_notes.md"
 Write-Host "== Importing project"
 Invoke-Godot @("--headless", "--path", $Root, "--import")
 Write-Host "== Running tests"
-Invoke-Godot @("--headless", "--path", $Root, "--script", "res://tests/run_tests.gd")
+Invoke-GodotTests
 Write-Host "== Baking the network fingerprint"
 Invoke-Godot @("--headless", "--path", $Root, "--script", "res://tools/write_net_fingerprint.gd")
 Write-Host "== Exporting Windows build"

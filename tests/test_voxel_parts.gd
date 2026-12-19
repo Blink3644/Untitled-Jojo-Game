@@ -83,6 +83,7 @@ func _init() -> void:
 			loose.append(name)
 	check(loose.is_empty(), "every part is one piece, joint ball included (%s)" % ", ".join(loose))
 	_test_detached_ball()
+	_test_high_shoulder()
 	_test_long_shoe()
 	_test_claim_side_bits()
 	_test_fist(parts["hand_l"])
@@ -122,6 +123,28 @@ func _palette() -> PackedColorArray:
 	p.fill(Color.GRAY)
 	return p
 
+
+## Thin arms under broad, high shoulders (like Josuke): the arm comes loose from the body
+## far below the top of the shoulder. The whole shoulder must still go with the arm and
+## the pivot sit near its top, or the arm swings from below the shoulder.
+func _test_high_shoulder() -> void:
+	var size := Vector3i(12, 26, 128)
+	var v := PackedByteArray()
+	for z: int in size.z:
+		for y: int in size.y:
+			for x: int in range(1, 11):
+				var leg: bool = z < 56 and ((y >= 6 and y <= 11) or (y >= 14 and y <= 19))
+				var torso: bool = z >= 56 and z < 110 and y >= 5 and y <= 20
+				var head: bool = z >= 110 and y >= 8 and y <= 17 and x >= 2 and x <= 9
+				var arm: bool = z >= 50 and z < 110 and x >= 4 and x <= 7 and ((y >= 0 and y <= 3) or (y >= 22 and y <= 25))
+				var shoulder: bool = z >= 86 and z < 110 and y >= 0 and y <= 25 and x >= 3 and x <= 8
+				if leg or torso or head or arm or shoulder:
+					v.append_array([x, y, z, 1])
+	var r: Dictionary = Parts.split({"size": size, "voxels": v, "palette": _palette()}, 110)
+	var sp: Vector3 = r["pivots"].get("arm_r", Vector3.ZERO)
+	check(_count_at(r["parts"].get("arm_r", PackedByteArray()), Vector3i(5, 1, 109)) == 1, "the top of a high shoulder goes with the arm")
+	check(_count_at(r["parts"].get("torso", PackedByteArray()), Vector3i(5, 1, 109)) == 0, "the top of a high shoulder is not left on the torso")
+	check(sp.z > 104.0 and sp.z < 109.0, "the shoulder pivot sits just under the top of the shoulder (%s)" % sp)
 
 ## A long shoe (toe to heel far wider than the shin) must not size the ankle's joint
 ## ball: that ball's copy of the shin's inside would reach far up the leg and swing out

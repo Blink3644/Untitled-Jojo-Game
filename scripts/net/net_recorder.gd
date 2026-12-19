@@ -34,7 +34,7 @@ const CHANNEL: int = 3
 ## FighterState.pack() field names, for naming what differs in a correction.
 const FIGHT_FIELDS: PackedStringArray = ["action", "frame", "combo", "stamina", "stamina_delay", "barrage_cd", "stun",
 	"serial", "hp", "dash_yaw", "hamon", "breath_cd", "guard_age", "parry_window", "guard_cd", "slow", "time_acc",
-	"dash_grace", "clash_taps", "slow_in", "rush_answer", "barrage_held", "tap_cd", "break_until"]
+	"dash_grace", "clash_taps", "slow_in", "rush_answer", "barrage_held", "tap_cd", "break_until", "special_cd"]
 
 var enabled: bool = true
 var active: bool = false

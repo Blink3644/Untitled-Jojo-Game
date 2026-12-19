@@ -12,8 +12,8 @@ extends CharacterBody3D
 const HOST_COLOR: Color = Color(0.25, 0.45, 0.95)
 const CLIENT_COLOR: Color = Color(0.9, 0.3, 0.3)
 ## Voxel model per side when nobody picked one. Drop <id>.vox into user://characters/ to swap one (see CharacterModel).
-const HOST_MODEL_ID: String = "duelist_a"
-const CLIENT_MODEL_ID: String = "duelist_b"
+const HOST_MODEL_ID: String = "josuke"
+const CLIENT_MODEL_ID: String = "dio"
 ## The training dummy's player id. Real peer ids are random, so this one is just reserved.
 const DUMMY_ID: int = 999_999_999
 ## The CPU opponent's id (host-driven by CpuBrain, like the dummy, but it fights for real).
@@ -62,6 +62,7 @@ var _light_buffer: float = 0.0
 var _heavy_buffer: float = 0.0
 var _dash_buffer: float = 0.0
 var _grab_buffer: float = 0.0
+var _special_buffer: float = 0.0
 var _kick_buffer: float = 0.0
 ## Where the local player last chose to face (kept while the stick is idle).
 var _input_face: float = 0.0
@@ -205,7 +206,7 @@ func _process(delta: float) -> void:
 		_update_lock_on()
 	_visual_offset *= exp(-net.correction_decay * delta)
 	_apply_hold(delta)
-	_visual.position = _visual_offset + Vector3.UP * _ko_hop(delta)
+	_visual.position = _visual_offset + Vector3.UP * (_ko_hop(delta) + _donut_bounce(delta))
 	_turn_body(delta)
 	_animate(delta)
 	_pin_to_thrower(delta)
@@ -224,6 +225,7 @@ func _simulate(f: NetCodec.InputFrame) -> FighterSim.StepResult:
 	b.heavy = f.heavy
 	b.dash = f.dash
 	b.grab = f.grab
+	b.special = f.special
 	b.kick = f.kick
 	b.stick = f.move
 	b.barrage = f.barrage
@@ -300,7 +302,17 @@ func _keep_apart(horizontal: Vector3) -> Vector3:
 		var other: Vector3 = p.position_at(rewind) if rewind > 0.0 else p.global_position
 		var away := Vector3(global_position.x - other.x, 0.0, global_position.z - other.z)
 		var d: float = away.length()
-		if d >= combat.personal_space or d < 0.0001:
+		# Donut's lunge drives in to its hold distance, where the rising fist meets the gut,
+		# and stops on it (not a step past), so the catch lands at the same spacing.
+		var donut: bool = fight != null and fight.action == A.DONUT
+		var space: float = combat.donut_hold_distance if donut else combat.personal_space
+		if donut and d >= space and d < space + 0.5:
+			var n_in: Vector3 = away / d
+			var closing: float = -horizontal.dot(n_in) / float(FighterSim.TICK_RATE)
+			if closing > d - space:
+				horizontal += n_in * (closing - (d - space)) * float(FighterSim.TICK_RATE)
+			continue
+		if d >= space or d < 0.0001:
 			continue
 		var n: Vector3 = away / d
 		var into: float = horizontal.dot(n)
@@ -333,6 +345,8 @@ func _gather_input(delta: float) -> NetCodec.InputFrame:
 			_dash_buffer = combat.attack_buffer_time
 		if Input.is_action_just_pressed(&"grab"):
 			_grab_buffer = combat.attack_buffer_time
+		if Input.is_action_just_pressed(&"special"):
+			_special_buffer = combat.attack_buffer_time
 		if Input.is_action_just_pressed(&"kick"):
 			_kick_buffer = combat.attack_buffer_time
 	f.yaw = _camera_rig.yaw if _camera_rig != null else 0.0
@@ -341,12 +355,14 @@ func _gather_input(delta: float) -> NetCodec.InputFrame:
 	f.heavy = _heavy_buffer > 0.0
 	f.dash = _dash_buffer > 0.0
 	f.grab = _grab_buffer > 0.0
+	f.special = _special_buffer > 0.0
 	f.kick = _kick_buffer > 0.0
 	_jump_buffer = maxf(0.0, _jump_buffer - delta)
 	_light_buffer = maxf(0.0, _light_buffer - delta)
 	_heavy_buffer = maxf(0.0, _heavy_buffer - delta)
 	_dash_buffer = maxf(0.0, _dash_buffer - delta)
 	_grab_buffer = maxf(0.0, _grab_buffer - delta)
+	_special_buffer = maxf(0.0, _special_buffer - delta)
 	_kick_buffer = maxf(0.0, _kick_buffer - delta)
 	# Face the lock-on target, else the way we move, else keep the last facing.
 	if lock_target != null and not is_instance_valid(lock_target):
@@ -370,6 +386,9 @@ func _bot_input(f: NetCodec.InputFrame) -> void:
 		lock_target = _find_opponent()
 	if Lobby.bot_focus == "grab" and lock_target != null:
 		_bot_grab_demo(f)
+		return
+	if Lobby.bot_focus == "donut" and lock_target != null:
+		_bot_donut_demo(f)
 		return
 	var t: int = _seq
 	if lock_target == null:
@@ -400,6 +419,8 @@ func _bot_input(f: NetCodec.InputFrame) -> void:
 		_heavy_buffer = movement.input_buffer_time
 	elif beat == 60 and cycle % 2 == 1 and Vector2(to.x, to.z).length() < 1.3:
 		_grab_buffer = movement.input_buffer_time
+	elif beat == 100 and cycle % 2 == 1 and Vector2(to.x, to.z).length() < 1.8:
+		_special_buffer = movement.input_buffer_time
 	elif beat == 200:
 		_dash_buffer = movement.input_buffer_time
 	elif beat == 204:
@@ -433,6 +454,28 @@ func _bot_input(f: NetCodec.InputFrame) -> void:
 	if t % 150 == 0:
 		_jump_buffer = movement.input_buffer_time
 	_bot_react(f, Vector2(to.x, to.z).length(), cycle, Vector2(-toward.y, toward.x))
+
+
+## --bot-focus=donut: the host walks in and throws Donut whenever it's ready; the client
+## stands guarding (Donut goes through a guard).
+func _bot_donut_demo(f: NetCodec.InputFrame) -> void:
+	f.guard = not multiplayer.is_server()
+	if not multiplayer.is_server():
+		return
+	var to: Vector3 = lock_target.global_position - global_position
+	var cam_yaw: float = _camera_rig.yaw if _camera_rig != null else 0.0
+	# --film-donut: first walk out to the open middle of the arena (a chasing dummy
+	# follows), so the close camera behind the victim isn't in a wall.
+	if (Lobby.film_donut or Lobby.film_side) and _seq < 150 and Vector2(global_position.x, global_position.z).length() > 1.0:
+		var centre: Vector3 = Basis(Vector3.UP, -cam_yaw) * Vector3(-global_position.x, 0.0, -global_position.z)
+		f.move = Vector2(centre.x, centre.z).normalized()
+		return
+	var local: Vector3 = Basis(Vector3.UP, -cam_yaw) * Vector3(to.x, 0.0, to.z)
+	var d: float = Vector2(to.x, to.z).length()
+	if d > 1.5 and fight.action == A.NONE:
+		f.move = Vector2(local.x, local.z).normalized()
+	elif fight.action == A.NONE and fight.special_cd == 0:
+		_special_buffer = movement.input_buffer_time
 
 
 ## --bot-focus=grab: a staged grab demo. The host walks in and grabs every 3 s; the
@@ -538,6 +581,8 @@ func _use_buffers(r: FighterSim.StepResult) -> void:
 		_dash_buffer = 0.0
 	if r.used_grab:
 		_grab_buffer = 0.0
+	if r.used_special:
+		_special_buffer = 0.0
 	if r.used_kick:
 		_kick_buffer = 0.0
 
@@ -575,7 +620,10 @@ func _server_tick(delta: float) -> void:
 	var used: int = 0
 	if brain != null:
 		var target: Player = _find_opponent(brain.ignores_dummy())
-		var df: NetCodec.InputFrame = brain.think(self, target, combat)
+		var seen: FighterBrain.Body = null
+		if target != null:
+			seen = FighterBrain.Body.new(target.fight, target.global_position, target.facing_yaw())
+		var df: NetCodec.InputFrame = brain.think(FighterBrain.Body.new(fight, global_position, facing_yaw()), seen, combat)
 		_seq += 1
 		df.seq = _seq
 		var dr: FighterSim.StepResult = _simulate(df)
@@ -883,8 +931,12 @@ func _animate(delta: float) -> void:
 	if _anim_action == A.CLASH and s.action != A.CLASH:
 		_anim_call(&"set_clash", [false])
 	_anim_action = s.action
-	if s.action == A.GRAB or s.action == A.THROWING or s.action == A.GRABBED:
-		_anim_call(&"sync_track", [float(s.frame)])
+	if s.action == A.GRAB or s.action == A.THROWING or s.action == A.GRABBED \
+			or s.action == A.DONUT or s.action == A.DONUT_HOLD or s.action == A.IMPALED:
+		# Donut's hold is keyed on drawn frames: the impale's and the rip's freezes held.
+		var held: bool = s.action == A.DONUT_HOLD or s.action == A.IMPALED
+		_anim_call(&"sync_track", [combat.donut_draw_frame(float(s.frame)) if held else float(s.frame)])
+	_update_impale_springs(s)
 	# Slow time slows the drawn body with the fight (both fighters at once).
 	if &"time_scale" in _animator:
 		_animator.set(&"time_scale", FighterSim.time_rate(s, combat))
@@ -918,6 +970,13 @@ func _animate(delta: float) -> void:
 ## leaves the ground (knocked into a wall).
 const KNOCKDOWN_FALL_BY: int = 40
 var _kd_flew: bool = false
+## Donut's victim: flung by the rip (until the knockdown ends), landed yet, bounce clock.
+var _donut_flung: bool = false
+var _donut_landed: bool = false
+var _bounce_t: float = -1.0
+## Impaled: pinned to the fist yet this time, and the body's turn when the arm tore out.
+var _impale_pinned: bool = false
+var _torn_turn: Vector3 = Vector3.ZERO
 
 
 ## Knocked down and not yet getting up.
@@ -930,18 +989,52 @@ func _lying_down(s: FighterState) -> bool:
 ## land wherever the two stand. Eases in over the catch and back out after.
 func _pin_to_thrower(delta: float) -> void:
 	var thrower: Player = null
-	if display_fight.action == A.GRABBED:
+	var impaled: bool = display_fight.action == A.IMPALED
+	if display_fight.action == A.GRABBED or impaled:
+		var holding: FighterState.Action = A.DONUT_HOLD if impaled else A.THROWING
 		var best: float = INF
 		for sibling: Node in get_parent().get_children():
 			var p := sibling as Player
-			if p == null or p == self or p.display_fight == null or p.display_fight.action != A.THROWING:
+			if p == null or p == self or p.display_fight == null or p.display_fight.action != holding:
 				continue
 			var d: float = p.global_position.distance_squared_to(global_position)
 			if d < best:
 				best = d
 				thrower = p
+	# Donut's rip tears the fist back out: from then on the body stays where it hangs
+	# while the arm slides out of it (following the arm would drag it back through the
+	# attacker), until the rip flings it and it eases back to where it really is.
+	var torn: bool = thrower != null and impaled and _donut_frame(thrower) >= float(_animator.tuning.impale_release_frame)
+	if torn:
+		thrower = null
+	if torn and _pin_w > 0.0:
+		_visual.position += _pin_offset * _pin_w
+		_visual.rotation.y = _torn_turn.y
+		_visual.rotation.x = _torn_turn.x
+		return
 	_pin_w = move_toward(_pin_w, 1.0 if thrower != null else 0.0, delta * (_animator.tuning.pin_in_rate if thrower != null else _animator.tuning.pin_out_rate))
-	if thrower != null:
+	if thrower != null and impaled:
+		var first: bool = not _impale_pinned
+		_impale_pinned = true
+		if first:
+			# On at once: the fist meets the hole on the catch frame, so the pin's first
+			# correction is the spacing error (keep it under 5 cm, see --film-donut).
+			_pin_w = 1.0
+		_align_to_arm(thrower)
+		_pin_offset = _impale_offset(thrower)
+		_torn_turn = _visual.rotation
+		if first:
+			var fwd: Vector3 = Basis(Vector3.UP, thrower.facing_yaw()) * Vector3.FORWARD
+			print("[donut-pin] %s caught: the pin moves the body %.1f cm (toward the attacker %.1f, up %.1f, side %.1f)" % [display_name,
+				_pin_offset.length() * 100.0, -_pin_offset.dot(fwd) * 100.0, _pin_offset.y * 100.0, _pin_offset.dot(fwd.cross(Vector3.UP)) * 100.0])
+			var hand_n: Node3D = thrower._animator.rig.get("hand_r", null) as Node3D
+			var head_p: Node3D = _model.get_part("head")
+			var torso_p: Node3D = _model.get_part("torso")
+			if hand_n != null and head_p != null and torso_p != null:
+				var feet_y: float = _visual.global_position.y
+				print("[contact] donut_impale tagged %s: fist at %.2f m (victim neck %.2f, waist %.2f)" % [combat.donut_impale.zone_for_hit(0),
+					hand_n.global_position.y - feet_y, head_p.global_position.y - feet_y, torso_p.global_position.y - feet_y])
+	elif thrower != null:
 		var hand: Node3D = thrower._animator.rig.get("hand_l", null) as Node3D
 		var forearm: Node3D = thrower._animator.rig.get("forearm_l", null) as Node3D
 		var head: Node3D = _animator.rig.get("head", null) as Node3D
@@ -952,9 +1045,252 @@ func _pin_to_thrower(delta: float) -> void:
 			# The collar, relative to the drawn body's origin (unaffected by moving it).
 			var collar: Vector3 = head.global_position - _visual.global_position + fwd * _animator.tuning.pin_collar_forward - Vector3.UP * _animator.tuning.pin_collar_drop
 			_pin_offset = grip - global_position - _visual.position - collar
+	if not impaled:
+		_impale_pinned = false
 	if _pin_w <= 0.0:
 		_pin_offset = Vector3.ZERO
 	_visual.position += _pin_offset * _pin_w
+	if Lobby.film_donut and thrower != null and impaled:
+		_report_impale(thrower)
+
+
+## Impaled on Donut: turns the drawn body so the hole runs along the attacker's punching
+## forearm, so the fist comes out of the middle of the back instead of off to one side
+## or up by the shoulder. Turned fully round the vertical, tilted back or forward only
+## up to impale_max_tilt (more would lay the body down). Eased in and out with the pin.
+func _align_to_arm(attacker: Player) -> void:
+	var hand: Node3D = attacker._animator.rig.get("hand_r", null) as Node3D
+	var forearm: Node3D = attacker._animator.rig.get("forearm_r", null) as Node3D
+	var anchor: Array = _model.hole_anchor(combat.donut_hole_height)
+	if hand == null or forearm == null or not is_instance_valid(hand) or not is_instance_valid(forearm) or anchor.is_empty():
+		return
+	var along: Vector3 = (hand.global_position - forearm.global_position).normalized()
+	# The hole's front-to-back line on the posed chest, and the turn that lays it on the arm.
+	var hole_back: Vector3 = ((anchor[0] as Node3D).global_basis.z).normalized()
+	if along.length_squared() < 0.5 or hole_back.length_squared() < 0.5:
+		return
+	var turn := Quaternion(hole_back, along)
+	var goal: Basis = Basis(turn) * _visual.global_basis.orthonormalized()
+	var parent_basis: Basis = (_visual.get_parent() as Node3D).global_basis.orthonormalized()
+	var euler: Vector3 = (parent_basis.inverse() * goal).get_euler()
+	var tilt: float = deg_to_rad(_animator.tuning.impale_max_tilt)
+	_visual.rotation.y = lerp_angle(_visual.rotation.y, euler.y, _pin_w)
+	_visual.rotation.x = lerpf(_visual.rotation.x, clampf(euler.x, -tilt, tilt), _pin_w)
+
+
+## Dev (--film-donut): how far the fist is from the hole's line (cm, should be ~0), the
+## angle between arm and hole, and the two heads' and chests' gaps, every 4 frames.
+func _report_impale(attacker: Player) -> void:
+	if Engine.get_process_frames() % 2 != 0:
+		return
+	var hand: Node3D = attacker._animator.rig.get("hand_r", null) as Node3D
+	var forearm: Node3D = attacker._animator.rig.get("forearm_r", null) as Node3D
+	var anchor: Array = _model.hole_anchor(combat.donut_hole_height)
+	if hand == null or forearm == null or anchor.is_empty():
+		return
+	var _hole: Vector3 = (anchor[0] as Node3D).global_transform * (anchor[1] as Vector3)
+	var axis: Vector3 = (anchor[0] as Node3D).global_basis.z.normalized()
+	var off: Vector3 = hand.global_position - _hole
+	var miss: float = (off - axis * off.dot(axis)).length()
+	var along: Vector3 = (hand.global_position - forearm.global_position).normalized()
+	var gap := func(part: String) -> float:
+		var a: Node3D = attacker._animator.rig.get(part, null) as Node3D
+		var b: Node3D = _animator.rig.get(part, null) as Node3D
+		if a == null or b == null:
+			return -1.0
+		var ma := a.get_node_or_null(^"Mesh") as MeshInstance3D
+		var mb := b.get_node_or_null(^"Mesh") as MeshInstance3D
+		if ma == null or mb == null or ma.mesh == null or mb.mesh == null:
+			return a.global_position.distance_to(b.global_position)
+		return (ma.global_transform * ma.mesh.get_aabb().get_center()).distance_to(mb.global_transform * mb.mesh.get_aabb().get_center())
+	var touch: Dictionary = {}
+	var ahead: float = (_visual.global_position - attacker.global_position).dot(Basis(Vector3.UP, attacker.facing_yaw()) * Vector3.FORWARD)
+	var fwd: Vector3 = Basis(Vector3.UP, attacker.facing_yaw()) * Vector3.FORWARD
+	var hole_w: Vector3 = (anchor[0] as Node3D).global_transform * (anchor[1] as Vector3)
+	print("[donut-side] attacker frame %d, ahead of attacker: victim root %.2f, drawn feet %.2f, hole %.2f, hand %.2f, attacker drawn %.2f" % [attacker.display_fight.frame,
+		(global_position - attacker.global_position).dot(fwd), ahead, (hole_w - attacker.global_position).dot(fwd), (hand.global_position - attacker.global_position).dot(fwd),
+		(attacker._visual.global_position - attacker.global_position).dot(fwd)])
+	var right: Vector3 = fwd.cross(Vector3.UP)
+	var sh: Node3D = attacker._animator.rig.get("arm_r", null) as Node3D
+	print("[donut-side]   hand right %.2f up %.2f; shoulder ahead %.2f right %.2f up %.2f; arm dir %s" % [(hand.global_position - attacker.global_position).dot(right), hand.global_position.y - attacker.global_position.y,
+		(sh.global_position - attacker.global_position).dot(fwd), (sh.global_position - attacker.global_position).dot(right), sh.global_position.y - attacker.global_position.y,
+		Vector3((hand.global_position - sh.global_position).dot(right), hand.global_position.y - sh.global_position.y, (hand.global_position - sh.global_position).dot(fwd)).snappedf(0.01)])
+	print("[donut-check] f=%d fist off hole line %.1f cm, out the back %.1f cm, arm vs hole %.0f deg, heads %.2f m, chests %.2f m, body turn %.0f/%.0f/%.0f deg, overlap %s" % [
+		Engine.get_process_frames(), miss * 100.0, off.dot(axis) * 100.0, rad_to_deg(along.angle_to(axis)), gap.call("head"), gap.call("torso"), rad_to_deg(_visual.rotation.x), rad_to_deg(angle_difference(_facing_yaw, _visual.rotation.y)), rad_to_deg(_visual.rotation.z), touch])
+
+
+## Dev: surface points of the attacker (not its punching arm) that sit within 3 cm of
+## this body's surface, counted per pair of parts. A rough clipping measure.
+func _overlap_with(attacker: Player) -> Dictionary:
+	var cell: float = 0.03
+	var grid: Dictionary = {}
+	for m: MeshInstance3D in _part_meshes(self):
+		var xf: Transform3D = m.global_transform
+		var faces: PackedVector3Array = m.mesh.get_faces()
+		for i: int in range(0, faces.size(), 3):
+			var p: Vector3 = xf * faces[i]
+			grid[Vector3i((p / cell).floor())] = String(m.get_parent().name)
+	var out: Dictionary = {}
+	for m: MeshInstance3D in _part_meshes(attacker):
+		var part: String = String(m.get_parent().name)
+		if part in ["ArmR", "ForearmR", "HandR"]:
+			continue
+		var xf: Transform3D = m.global_transform
+		var faces: PackedVector3Array = m.mesh.get_faces()
+		for i: int in range(0, faces.size(), 3):
+			var k := Vector3i(((xf * faces[i]) / cell).floor())
+			if grid.has(k):
+				var key: String = "%s>%s" % [part, grid[k]]
+				out[key] = int(out.get(key, 0)) + 1
+	return out
+
+
+static func _part_meshes(p: Player) -> Array[MeshInstance3D]:
+	var list: Array[MeshInstance3D] = []
+	for n: Node in p._model.find_children("Mesh", "MeshInstance3D", true, false):
+		var m := n as MeshInstance3D
+		if m.mesh != null and m.is_visible_in_tree():
+			list.append(m)
+	return list
+
+
+## The blood dripping from a Donut hole (until the round ends).
+var _drip: CPUParticles3D = null
+
+
+## Impaled on Donut: the drawn body is moved so the hole's height sits on the attacker's
+## punching forearm, a little short of the fist, which then comes out of the back.
+## Without a rig (placeholder), the hole goes to the fist's height in front of them.
+func _impale_offset(attacker: Player) -> Vector3:
+	var hand: Node3D = attacker._animator.rig.get("hand_r", null) as Node3D
+	var forearm: Node3D = attacker._animator.rig.get("forearm_r", null) as Node3D
+	# The hole's real spot on the posed body (the chest part carries it), else a guess
+	# from the feet for a model without voxels.
+	var hole: Vector3 = _model.hole_world_position(combat.donut_hole_height)
+	if hole == Vector3.INF:
+		hole = global_position + _visual.position + Vector3.UP * donut_hole_height_m()
+	if hand == null or forearm == null or not is_instance_valid(hand) or not is_instance_valid(forearm):
+		var fwd: Vector3 = Basis(Vector3.UP, attacker.facing_yaw()) * Vector3.FORWARD
+		var at: Vector3 = attacker.global_position + fwd * combat.donut_hold_distance + Vector3.UP * donut_hole_height_m()
+		return at - hole
+	# The fist's middle sits impale_fist_out past the hole's middle along the forearm, so
+	# the forearm fills the hole and the fist comes out of the back.
+	var along: Vector3 = (hand.global_position - forearm.global_position).normalized()
+	var through: Vector3 = hand.global_position - along * (_animator.tuning.impale_fist_out - _impale_knock(attacker))
+	return through - hole
+
+
+## Donut's attacker: its drawn hold frame (the freezes held), as its tracks are keyed.
+func _donut_frame(attacker: Player) -> float:
+	return combat.donut_draw_frame(float(attacker.display_fight.frame))
+
+
+## How far (metres) the impale has knocked the body out along the arm: most of
+## impale_knock already on the contact frame (so the freeze holds the shove), peaking
+## impale_knock_peak frames on, then easing back onto the fist.
+func _impale_knock(attacker: Player) -> float:
+	var t: float = _donut_frame(attacker) - float(combat.donut_impale_frame)
+	if t < 0.0:
+		return 0.0
+	var k: float = (t + 1.5) / maxf(_animator.tuning.impale_knock_peak, 0.1)
+	return _animator.tuning.impale_knock * k * exp(1.0 - k)
+
+
+## Donut's victim: which way its limb springs run (drawing only, see RigAnimator).
+func _update_impale_springs(s: FighterState) -> void:
+	if not _animator.has_method(&"set_impale_springs"):
+		return
+	if Lobby.film_side or Lobby.film_donut:
+		_film_marks(s)
+	if s.action == A.IMPALED:
+		_donut_flung = true
+		_donut_landed = false
+		_animator.set_impale_springs(RigAnimator.Springs.HANG)
+		return
+	if s.action != A.KNOCKDOWN or not _donut_flung or not _lying_down(s):
+		_donut_flung = s.action == A.KNOCKDOWN and _donut_flung
+		_animator.set_impale_springs(RigAnimator.Springs.OFF)
+		return
+	if _kd_flew and not _draw_air and not _donut_landed:
+		_donut_landed = true
+		_bounce_t = 0.0
+	_animator.set_impale_springs(RigAnimator.Springs.GROUND if _donut_landed else RigAnimator.Springs.FLUNG)
+
+
+## Dev (--record-side, --film-donut): prints the movie frame of each Donut beat on the victim, for
+## turning a recording into a labelled storyboard.
+var _film_last: String = ""
+func _film_marks(s: FighterState) -> void:
+	var label: String = ""
+	if s.action == A.IMPALED:
+		var f: float = combat.donut_draw_frame(float(s.frame))
+		label = "catch" if s.frame == 0 else ("contact: impale freeze" if f <= 1.0 else ("through" if f < 17.0 else ("hanging" if f < float(_animator.tuning.impale_release_frame) else "arm tears out")))
+	elif s.action == A.KNOCKDOWN and _donut_flung:
+		label = "ripped, flung" if not _donut_landed else ("lands" if _lying_down(s) else "gets up")
+	if label != "" and label != _film_last:
+		print("[donut-film] %s at movie frame %d (victim at %s)" % [label, Engine.get_frames_drawn(), global_position.snappedf(0.1)])
+	_film_last = label
+
+
+## Flung off Donut's arm: one small bounce when the body first lands. Height in metres.
+func _donut_bounce(delta: float) -> float:
+	if _bounce_t < 0.0:
+		return 0.0
+	var dur: float = _animator.tuning.impale_bounce_time
+	_bounce_t += delta
+	if _bounce_t >= dur:
+		_bounce_t = -1.0
+		return 0.0
+	var v: float = _bounce_t / dur
+	return _animator.tuning.impale_bounce_height * 4.0 * v * (1.0 - v)
+
+
+## Height of the Donut hole above the feet, in metres, on this player's model.
+func donut_hole_height_m() -> float:
+	return combat.donut_hole_height * _animator.tuning.impale_body_height
+
+
+## Every peer: Donut went through this player. Carves the hole (it stays for the round),
+## throws blood out of the back (and a little out of the front), and leaves the wound
+## dripping until the next round.
+func show_donut_hole() -> void:
+	_model.punch_hole(combat.donut_hole_height, combat.donut_hole_radius)
+	print("[fx] Donut hole in %s: %s" % [display_name, "carved" if _model.has_hole() else "no model to carve"])
+	var back: Vector3 = _visual.global_transform.basis.z.normalized()
+	var at: Vector3 = _hole_world()
+	var fx: HitFxTuning = HitFx.tuning()
+	if _arena() != null:
+		HitFx.blood(_arena(), at + back * 0.2, back, fx.blood_drops)
+		HitFx.blood(_arena(), at - back * 0.15, -back + Vector3.DOWN * 0.5, fx.blood_drops / 4)
+	if _drip != null and is_instance_valid(_drip):
+		return
+	var anchor: Array = _model.hole_anchor(combat.donut_hole_height)
+	if not anchor.is_empty():
+		_drip = HitFx.drip(anchor[0], anchor[1])
+
+
+## Every peer: the Donut fist was torn back out. Blood follows it out of the front.
+func show_donut_rip() -> void:
+	if _arena() == null:
+		return
+	var front: Vector3 = -_visual.global_transform.basis.z.normalized()
+	HitFx.blood(_arena(), _hole_world() + front * 0.15, front + Vector3.UP * 0.2, HitFx.tuning().blood_drops_rip)
+
+
+## Where the hole is in the world now (the posed body), or a guess from the feet.
+func _hole_world() -> Vector3:
+	var at: Vector3 = _model.hole_world_position(combat.donut_hole_height)
+	if at == Vector3.INF:
+		at = _visual.global_position + Vector3.UP * donut_hole_height_m()
+	return at
+
+
+## Every peer, when a new round starts: the body is whole again.
+func clear_donut_hole() -> void:
+	_model.clear_hole()
+	if _drip != null and is_instance_valid(_drip):
+		_drip.queue_free()
+	_drip = null
 
 
 ## Locked on, the fighters look at each other (head, and the chest a little). Our own
@@ -1045,6 +1381,12 @@ func _start_animation(s: FighterState) -> void:
 			_anim_call(&"play_track", [&"throw"])
 		A.GRABBED:
 			_anim_call(&"play_track", [&"grabbed"])
+		A.DONUT:
+			_anim_call(&"play_track", [&"donut"])
+		A.DONUT_HOLD:
+			_anim_call(&"play_track", [&"donut_hold"])
+		A.IMPALED:
+			_anim_call(&"play_track", [&"impaled"])
 		_:
 			_animator.cancel_moves()
 
@@ -1074,14 +1416,18 @@ func show_hit(result: FighterSim.HitResult, from_front: bool, hitstop: float, ko
 		if _camera_rig != null:
 			_camera_rig.shake(0.15)
 		return
-	if result != FighterSim.HitResult.BLOCKED:
+	var impaled: bool = display_fight != null and display_fight.action == A.IMPALED
+	if impaled:
+		pass  # Donut's victim: its limb springs take the blow (RigAnimator.set_impale_springs)
+	elif result != FighterSim.HitResult.BLOCKED:
 		_animator.hit_by(from_front, heavy, zone)
 	else:
 		_animator.block_hit(heavy)
 	var fx: HitFxTuning = HitFx.tuning()
 	_flash(Color(1, 1, 1, fx.tint_alpha) if result != FighterSim.HitResult.BLOCKED else Color(0.5, 0.75, 1.0, fx.tint_alpha * 0.7), fx.tint_time)
 	if _camera_rig != null:
-		_camera_rig.shake(0.12 if result == FighterSim.HitResult.BLOCKED else 0.3)
+		# Impaled: the victim's screen shakes as hard as the attacker's (0.1 + hitstop).
+		_camera_rig.shake(0.12 if result == FighterSim.HitResult.BLOCKED else (maxf(0.3, 0.1 + hitstop) if impaled else 0.3))
 
 
 ## Every peer: this player's hit landed. Hitstop on the attacker too.

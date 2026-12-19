@@ -29,6 +29,8 @@ var phases: Dictionary = {}
 
 
 func _initialize() -> void:
+	if not CharacterModel.require_rigged(self, [OS.get_environment("MODEL") if OS.get_environment("MODEL") != "" else "josuke"]):
+		return
 	move = OS.get_environment("MOVE") if OS.get_environment("MOVE") != "" else "heavy"
 	side = OS.get_environment("SIDE") if OS.get_environment("SIDE") != "" else "r"
 	var w := Node3D.new()

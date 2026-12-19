@@ -69,10 +69,10 @@ func get_setting(key: StringName) -> int:
 
 
 ## The input for this tick. `me` is the dummy, `target` the player it trains against.
-func think(me: Player, target: Player, t: CombatTuning) -> NetCodec.InputFrame:
+func think(me: FighterBrain.Body, target: FighterBrain.Body, t: CombatTuning) -> NetCodec.InputFrame:
 	_t += 1
 	var f := NetCodec.InputFrame.new()
-	f.face = me.facing_yaw()
+	f.face = me.yaw
 	if me.fight.action == A.HITSTUN or me.fight.action == A.BLOCKSTUN or me.fight.action == A.GUARD_BROKEN:
 		_last_hurt = _t
 	if target == null:
@@ -83,7 +83,7 @@ func think(me: Player, target: Player, t: CombatTuning) -> NetCodec.InputFrame:
 		_seen.pop_front()
 	var reaction: int = TUNING.reaction_ticks[get_setting(&"reaction")]
 	var their: FighterState = _seen[maxi(0, _seen.size() - 1 - reaction)]
-	var to: Vector3 = target.global_position - me.global_position
+	var to: Vector3 = target.position - me.position
 	var flat := Vector2(to.x, to.z)
 	var dist: float = flat.length()
 	var toward: Vector2 = flat.normalized() if dist > 0.001 else Vector2.ZERO
@@ -124,7 +124,7 @@ func used(r: FighterSim.StepResult) -> void:
 
 
 ## Picks and times a defence for each new attack it sees. Returns whether guard is held.
-func _defend(their: FighterState, me: Player, dist: float, reaction: int, t: CombatTuning) -> bool:
+func _defend(their: FighterState, me: FighterBrain.Body, dist: float, reaction: int, t: CombatTuning) -> bool:
 	var defense: int = get_setting(&"defense")
 	var m: MoveData = FighterSim.move_of(their, t)
 	if m != null and their.serial != _answered and their.frame < m.startup and dist < TUNING.guard_range + 1.0:
@@ -219,7 +219,7 @@ func _move(dist: float, toward: Vector2) -> Vector2:
 
 
 ## Runs its attack loop. Returns whether it is attacking (guard down) this tick.
-func _offense(f: NetCodec.InputFrame, me: Player, dist: float, t: CombatTuning) -> bool:
+func _offense(f: NetCodec.InputFrame, me: FighterBrain.Body, dist: float, t: CombatTuning) -> bool:
 	var offense: int = get_setting(&"offense")
 	if offense == Offense.IDLE:
 		_attack = -1

@@ -102,6 +102,13 @@ var _clash: bool = false
 var _track: Array = []
 var _track_t: float = -1.0
 var _track_open: bool = false
+## Donut's victim (Player.set_impale_springs): limbs chase their pose through springs.
+enum Springs { OFF, HANG, FLUNG, GROUND }
+var _springs: Springs = Springs.OFF
+var _spring_cur: Dictionary = {}
+var _spring_vel: Dictionary = {}
+var _spring_jolted: bool = false
+var _spring_last_t: float = -1.0
 ## Legs the track lifts off the ground (the knee; both while hanging from a grip), which
 ## foot planting then lets go of.
 var _track_free: PackedStringArray = []
@@ -275,6 +282,93 @@ func set_guard(on: bool) -> void:
 
 
 ## Hitstun, guard break, knockdown: no walk cycle; the feet skid if the body slides.
+## Donut's victim, drawing only: HANG while impaled (jolted on the impale, swaying and
+## twitching on the arm), FLUNG off the arm after the rip, GROUND once it lands; OFF
+## otherwise. Each change of mode kicks the limbs the way the body was jolted.
+func set_impale_springs(mode: Springs) -> void:
+	if mode == _springs:
+		return
+	var was: Springs = _springs
+	_springs = mode
+	if mode == Springs.OFF:
+		_spring_cur.clear()
+		_spring_vel.clear()
+		_spring_jolted = false
+		_spring_last_t = -1.0
+		return
+	if mode == Springs.FLUNG and was == Springs.HANG:
+		# Torn off the arm: the limbs are left behind by the jolt and swing out.
+		_kick_springs({"head": Vector3(-160, 40, 0), "torso": Vector3(-90, 0, 0), "arm_l": Vector3(-260, 0, -200), "arm_r": Vector3(-260, 0, 200),
+			"forearm_l": Vector3(220, 0, 0), "forearm_r": Vector3(220, 0, 0), "leg_l": Vector3(320, 0, 0), "leg_r": Vector3(200, 0, 0), "shin_l": Vector3(-300, 0, 0), "shin_r": Vector3(-200, 0, 0)})
+	elif mode == Springs.GROUND and was != Springs.OFF:
+		# Lands: the limbs slap the floor and rebound.
+		_kick_springs({"head": Vector3(-220, 0, 60), "arm_l": Vector3(200, 0, -260), "arm_r": Vector3(200, 0, 260),
+			"leg_l": Vector3(-260, 0, 0), "leg_r": Vector3(-180, 0, 0), "shin_l": Vector3(240, 0, 0), "shin_r": Vector3(200, 0, 0)})
+
+
+func _kick_springs(spin: Dictionary) -> void:
+	for part: String in spin:
+		_spring_vel[part] = (_spring_vel.get(part, Vector3.ZERO) as Vector3) + (spin[part] as Vector3)
+
+
+## Runs Donut's victim springs over `pose` (see set_impale_springs). Returns whether they
+## drive the pose (then the usual follow lands on it as is).
+func _apply_impale_springs(pose: Dictionary, dt: float) -> bool:
+	if _springs == Springs.OFF:
+		return false
+	var t: RigAnimationTuning = tuning
+	var target: Dictionary = pose.duplicate()
+	var k: float = t.impale_limb_k
+	var damp: float = t.impale_limb_damp
+	if _springs == Springs.HANG:
+		var f: float = _track_t
+		if f < 1.0:
+			return false
+		if not _spring_jolted:
+			# The punch whips the head forward and the legs back.
+			_spring_jolted = true
+			for part: String in target:
+				_spring_cur[part] = target[part]
+				_spring_vel[part] = Vector3.ZERO
+			_kick_springs({"head": Vector3(400, 0, 0), "torso": Vector3(200, 0, 0), "leg_l": Vector3(-300, 0, 0), "leg_r": Vector3(-260, 0, 0),
+				"arm_l": Vector3(-67, 0, 40), "arm_r": Vector3(-67, 0, -40), "shin_l": Vector3(-200, 0, 0), "shin_r": Vector3(-160, 0, 0)})
+		var since: float = f - 1.0
+		if since > 6.0:
+			# Still alive on the arm: a slow sway and a few weak twitches, fading out.
+			var fade: float = clampf(1.0 - (since - 6.0) / t.impale_sway_fade, 0.25, 1.0) * t.impale_sway
+			_add_to(target, "head", Vector3(5.0 * sin(since * 0.23), 4.0 * sin(since * 0.17), 3.0 * sin(since * 0.31)) * fade)
+			_add_to(target, "arm_l", Vector3(6.0 * sin(since * 0.19 + 1.0), 0, 4.0 * sin(since * 0.27)) * fade)
+			_add_to(target, "arm_r", Vector3(6.0 * sin(since * 0.21 + 2.0), 0, -4.0 * sin(since * 0.25)) * fade)
+			_add_to(target, "leg_l", Vector3(5.0 * sin(since * 0.18), 0, 0) * fade)
+			_add_to(target, "leg_r", Vector3(5.0 * sin(since * 0.16 + 1.5), 0, 0) * fade)
+		for i: int in t.impale_twitch_frames.size():
+			var at: float = float(t.impale_twitch_frames[i])
+			if _spring_last_t >= 0.0 and _spring_last_t - 1.0 < at and since >= at:
+				var side: String = "r" if i % 2 == 0 else "l"
+				_kick_springs({"leg_" + side: Vector3(220, 0, 0), "shin_" + side: Vector3(-260, 0, 0)})
+		_spring_last_t = f
+	elif _springs == Springs.FLUNG:
+		target.merge(t.grab_poses.get("donut_flung", {}), true)
+	else:
+		target.merge(t.grab_poses.get("donut_limp", {}), true)
+		k = t.impale_limb_k_ground
+		damp = t.impale_limb_damp_ground
+	for part: String in target:
+		var goal: Vector3 = target[part]
+		var cur: Vector3 = _spring_cur.get(part, goal)
+		var vel: Vector3 = _spring_vel.get(part, Vector3.ZERO)
+		vel += ((goal - cur) * k - vel * damp) * dt
+		cur += vel * dt
+		_spring_cur[part] = cur
+		_spring_vel[part] = vel
+		pose[part] = cur
+	return true
+
+
+static func _add_to(pose: Dictionary, part: String, d: Vector3) -> void:
+	pose[part] = (pose.get(part, Vector3.ZERO) as Vector3) + d
+
+
 func set_stunned(on: bool) -> void:
 	_stunned = on
 
@@ -337,7 +431,8 @@ func set_clash(on: bool) -> void:
 
 
 ## Plays a grab keyframe track from its start: &"grab" (the reach and its whiff),
-## &"throw" (the thrower's hold, knee and headbutt) or &"grabbed" (the caught fighter).
+## &"throw" (the thrower's hold, knee and headbutt) or &"grabbed" (the caught fighter);
+## Donut's &"donut" (lunge and punch), &"donut_hold" (through, lift, rip) and &"impaled".
 func play_track(kind: StringName) -> void:
 	cancel_moves()
 	match kind:
@@ -347,10 +442,16 @@ func play_track(kind: StringName) -> void:
 			_track = tuning.throw_track
 		&"grabbed":
 			_track = tuning.grabbed_track
+		&"donut":
+			_track = tuning.donut_track
+		&"donut_hold":
+			_track = tuning.donut_hold_track
+		&"impaled":
+			_track = tuning.impaled_track
 		_:
 			_track = []
 	_track_t = 0.0 if not _track.is_empty() else -1.0
-	_track_free = PackedStringArray(["l", "r"]) if kind == &"grabbed" else PackedStringArray()
+	_track_free = PackedStringArray(["l", "r"]) if kind == &"grabbed" or kind == &"impaled" else PackedStringArray()
 
 
 ## Keeps the track on the fight's own frame (the move's frame since it started), so the
@@ -481,7 +582,10 @@ func step(dt: float) -> void:
 	var frames: float = dt * FPS
 	if _freeze_left > 0.0:
 		_freeze_left -= dt
-		if _hit_t != 0.0 and _deflect_t != 0.0 and _stagger_t != 0.0:
+		# Donut's hold shows its contact pose through the freeze (the catch can land while
+		# the drawn fist is still coming up; the hold track starts on the thrust).
+		var donut_hold: bool = _track_t >= 0.0 and (_track == tuning.donut_hold_track or _track == tuning.impaled_track)
+		if _hit_t != 0.0 and _deflect_t != 0.0 and _stagger_t != 0.0 and not donut_hold:
 			_hitstop_shake()
 			return
 		# A fresh hit, deflect or stagger shows at once (the contact pose is what hitstop
@@ -578,6 +682,14 @@ func step(dt: float) -> void:
 		if _squash_t >= tuning.hit_squash_frames:
 			_squash_t = -1.0
 
+	if frames > 0.0 and _apply_impale_springs(pose, dt):
+		snap = true
+		_whip = false
+	elif _springs != Springs.OFF and not _spring_cur.is_empty():
+		# Frozen in a hitstop: hold the springs where they are.
+		for part: String in _spring_cur:
+			pose[part] = _spring_cur[part]
+		snap = true
 	_drift(pose)
 	_look_chest(pose, dt)
 	_target = pose
@@ -1092,7 +1204,8 @@ func _apply_punch(pose: Dictionary) -> bool:
 
 ## Lays the grab track's pose at its clock over `pose`: between two keys each part eases
 ## (smoothstep) from one to the other; a part only one key names fades in or out. A track
-## that ends on a pose holds it until the fight state moves on.
+## that ends on a pose holds it until the fight state moves on. A key is
+## [frame, pose name, open hands, optional hips offset (Vector3), optional "in" ease].
 func _apply_track(pose: Dictionary) -> void:
 	var poses: Dictionary = tuning.grab_poses
 	var prev: Array = _track[0]
@@ -1106,7 +1219,16 @@ func _apply_track(pose: Dictionary) -> void:
 		prev = next
 	var span: float = maxf(float(next[0]) - float(prev[0]), 1.0)
 	var u: float = clampf((_track_t - float(prev[0])) / span, 0.0, 1.0)
-	u = u * u * (3.0 - 2.0 * u)
+	# A key marked "in" is struck: the move into it speeds up all the way (fastest at
+	# contact) instead of easing to a stop.
+	if next.size() > 4 and String(next[4]) == "in":
+		u = u * u
+	else:
+		u = u * u * (3.0 - 2.0 * u)
+	# A key's optional hips offset (metres: x right, y up, z back), e.g. Donut's knee dip.
+	var ha: Vector3 = prev[3] if prev.size() > 3 and prev[3] is Vector3 else Vector3.ZERO
+	var hb: Vector3 = next[3] if next.size() > 3 and next[3] is Vector3 else Vector3.ZERO
+	_hips_offset += ha.lerp(hb, u)
 	var pa: Dictionary = poses.get(String(prev[1]), {})
 	var pb: Dictionary = poses.get(String(next[1]), {})
 	var keys: Dictionary = {}
@@ -1121,7 +1243,7 @@ func _apply_track(pose: Dictionary) -> void:
 		pose[k] = va.lerp(vb, u)
 	_track_open = bool(prev[2]) if u < 0.5 else bool(next[2])
 	# A key that raises a thigh past horizontal-ish (the knee) frees that foot.
-	if _track != tuning.grabbed_track:
+	if _track != tuning.grabbed_track and _track != tuning.impaled_track:
 		_track_free = PackedStringArray()
 		for side: String in SIDES:
 			if ((pa.get("leg_" + side, Vector3.ZERO) as Vector3).x > 60.0) or ((pb.get("leg_" + side, Vector3.ZERO) as Vector3).x > 60.0):

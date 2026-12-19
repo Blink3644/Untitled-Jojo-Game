@@ -140,3 +140,89 @@ static func _thump(kind: Kind) -> AudioStreamWAV:
 	wav.stereo = false
 	wav.data = data
 	return wav
+
+
+const BLOOD_COLORS: Array[Color] = [Color(0.55, 0.02, 0.03), Color(0.78, 0.05, 0.05), Color(0.35, 0.01, 0.02)]
+
+
+static func _blood_mat() -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.roughness = 0.35
+	mat.metallic_specular = 0.7
+	# A faint red glow so the blood still reads in the dark mansion hall.
+	mat.emission_enabled = true
+	mat.emission = Color(0.4, 0.0, 0.01)
+	return mat
+
+
+static func _blood_ramp() -> Gradient:
+	var g := Gradient.new()
+	g.offsets = PackedFloat32Array([0.0, 0.5, 1.0])
+	g.colors = PackedColorArray(BLOOD_COLORS)
+	return g
+
+
+## Donut: a burst of blood (small cubes, voxel style) thrown along `dir` that falls
+## under gravity. `amount` drops; no sparks, no glow. A dark red core puffs where it
+## starts. Plays the heavy hit sound.
+static func blood(parent: Node3D, pos: Vector3, dir: Vector3, amount: int) -> void:
+	if parent == null or not parent.is_inside_tree():
+		return
+	var t: HitFxTuning = tuning()
+	var drops := CPUParticles3D.new()
+	var cube := BoxMesh.new()
+	cube.size = Vector3.ONE * t.blood_drop_size
+	cube.material = _blood_mat()
+	drops.mesh = cube
+	drops.one_shot = true
+	drops.explosiveness = 0.85
+	drops.amount = amount
+	drops.lifetime = t.blood_life
+	var d: Vector3 = dir.normalized() if dir.length_squared() > 0.0001 else Vector3.UP
+	drops.direction = (d + Vector3.UP * 0.2).normalized()
+	drops.spread = t.blood_spread
+	drops.gravity = Vector3(0, -9.8, 0)
+	drops.initial_velocity_min = t.blood_speed * 0.35
+	drops.initial_velocity_max = t.blood_speed
+	drops.scale_amount_min = 0.6
+	drops.scale_amount_max = 1.6
+	drops.color_initial_ramp = _blood_ramp()
+	drops.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	drops.emission_sphere_radius = 0.05
+	drops.position = pos
+	parent.add_child(drops)
+	drops.emitting = true
+	parent.get_tree().create_timer(t.blood_life + 0.3).timeout.connect(drops.queue_free)
+	play_sound(parent, pos, Kind.HEAVY)
+
+
+## Donut: blood that keeps dripping from the hole, parented to the body part so it
+## follows the pose (drops fall in the world). The caller frees it when the round ends.
+static func drip(holder: Node3D, local_pos: Vector3) -> CPUParticles3D:
+	var t: HitFxTuning = tuning()
+	var drops := CPUParticles3D.new()
+	drops.name = "DonutDrip"
+	var cube := BoxMesh.new()
+	cube.size = Vector3.ONE * t.blood_drop_size * 0.7
+	cube.material = _blood_mat()
+	drops.mesh = cube
+	drops.local_coords = false
+	drops.amount = maxi(4, int(t.drip_rate * 1.2))
+	drops.lifetime = 1.2
+	drops.explosiveness = 0.0
+	drops.randomness = 0.6
+	drops.direction = Vector3.DOWN
+	drops.spread = 12.0
+	drops.gravity = Vector3(0, -9.8, 0)
+	drops.initial_velocity_min = 0.0
+	drops.initial_velocity_max = 0.4
+	drops.scale_amount_min = 0.6
+	drops.scale_amount_max = 1.3
+	drops.color_initial_ramp = _blood_ramp()
+	drops.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	drops.emission_sphere_radius = 0.06
+	drops.position = local_pos
+	holder.add_child(drops)
+	drops.emitting = true
+	return drops

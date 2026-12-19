@@ -177,7 +177,7 @@ heavy_chamber_pose = {
 "torso": Vector3(0, -20, 0)
 }
 aim_head_pose = {
-"arm_r": Vector3(24, 0, 0),
+"arm_r": Vector3(10, 0, 0),
 "head": Vector3(-4, 0, 0),
 "torso": Vector3(4, 0, 0)
 }
@@ -638,6 +638,23 @@ grab_poses = {
 "shin_r": Vector3(-22, 0, 0),
 "foot_r": Vector3(34, 0, 0)
 },
+"impale_caught": {
+"hips": Vector3(0, 0, 0),
+"torso": Vector3(-6, 0, 0),
+"head": Vector3(22, 0, 0),
+"arm_l": Vector3(20, 0, 10),
+"forearm_l": Vector3(40, 0, 0),
+"hand_l": Vector3(-20, 0, 0),
+"arm_r": Vector3(14, 0, -40),
+"forearm_r": Vector3(30, 0, 0),
+"hand_r": Vector3(-10, 0, 0),
+"leg_l": Vector3(8, 0, 0),
+"shin_l": Vector3(-14, 0, 0),
+"foot_l": Vector3(30, 0, 0),
+"leg_r": Vector3(-4, 0, 0),
+"shin_r": Vector3(-22, 0, 0),
+"foot_r": Vector3(34, 0, 0)
+},
 "folded": {
 "hips": Vector3(0, 0, 0),
 "torso": Vector3(-34, 0, 0),
@@ -667,8 +684,167 @@ grab_poses = {
 "leg_r": Vector3(-6, 0, 0),
 "shin_r": Vector3(-26, 0, 0),
 "foot_r": Vector3(34, 0, 0)
+},
+"donut_chamber": {
+"hips": Vector3(0, -14, 0),
+"torso": Vector3(4, -24, 0),
+"arm_l": Vector3(50, 0, 10),
+"forearm_l": Vector3(90, 0, 0),
+"arm_r": Vector3(-10, 0, -20),
+"forearm_r": Vector3(100, 0, 0),
+"hand_r": Vector3(0, 0, 0),
+"leg_l": Vector3(24, 0, 0),
+"shin_l": Vector3(-36, 0, 0),
+"leg_r": Vector3(-14, 0, 0),
+"shin_r": Vector3(-26, 0, 0)
+},
+"donut_thrust": {
+"hips": Vector3(0, 12, 0),
+"torso": Vector3(-10, 8, 4),
+"head": Vector3(-10, -24, -8),
+"arm_l": Vector3(-5, 0, -15),
+"forearm_l": Vector3(70, 0, 0),
+"arm_r": Vector3(30, 0, -10),
+"forearm_r": Vector3(95, 0, 0),
+"hand_r": Vector3(0, 0, 0),
+"leg_l": Vector3(74, -20, 0),
+"shin_l": Vector3(-104, 0, 0),
+"leg_r": Vector3(-18, -20, 0),
+"shin_r": Vector3(-70, 0, 0)
+},
+"donut_through": {
+"hips": Vector3(0, 8, 0),
+"torso": Vector3(-24, 10, 4),
+"head": Vector3(30, -30, -8),
+"arm_l": Vector3(-8, 0, -18),
+"forearm_l": Vector3(74, 0, 0),
+"arm_r": Vector3(116, 0, -10),
+"forearm_r": Vector3(0, 0, 0),
+"hand_r": Vector3(0, 0, 0),
+"leg_l": Vector3(42, -20, 0),
+"shin_l": Vector3(-38, 0, 0),
+"leg_r": Vector3(-40, -20, 0),
+"shin_r": Vector3(0, 0, 0)
+},
+"donut_lift": {
+"hips": Vector3(0, 6, 0),
+"torso": Vector3(-24, 10, 4),
+"head": Vector3(34, -30, -8),
+"arm_l": Vector3(-10, 0, -20),
+"forearm_l": Vector3(60, 0, 0),
+"arm_r": Vector3(116, 0, -8),
+"forearm_r": Vector3(6, 0, 0),
+"hand_r": Vector3(0, 0, 0),
+"leg_l": Vector3(26, -14, 0),
+"shin_l": Vector3(-22, 0, 0),
+"leg_r": Vector3(-26, -14, 0),
+"shin_r": Vector3(-6, 0, 0)
+},
+"donut_rip": {
+"hips": Vector3(0, -24, 0),
+"torso": Vector3(10, -22, -4),
+"head": Vector3(-6, 18, 0),
+"arm_l": Vector3(60, 0, -10),
+"forearm_l": Vector3(60, 0, 0),
+"arm_r": Vector3(-20, 0, 30),
+"forearm_r": Vector3(120, 0, 0),
+"hand_r": Vector3(0, 0, 0),
+"leg_l": Vector3(20, 0, -8),
+"shin_l": Vector3(-26, 0, 0),
+"leg_r": Vector3(-24, 0, 8),
+"shin_r": Vector3(-20, 0, 0)
+},
+"donut_rip_pull": {
+"hips": Vector3(0, -24, 0),
+"torso": Vector3(18, -26, -4),
+"head": Vector3(-6, 18, 0),
+"arm_l": Vector3(60, 0, -10),
+"forearm_l": Vector3(60, 0, 0),
+"arm_r": Vector3(-20, 0, 30),
+"forearm_r": Vector3(120, 0, 0),
+"hand_r": Vector3(0, 0, 0),
+"leg_l": Vector3(26, 0, -8),
+"shin_l": Vector3(-40, 0, 0),
+"leg_r": Vector3(-6, 0, 8),
+"shin_r": Vector3(-36, 0, 0)
+},
+"donut_whiff": {
+"hips": Vector3(0, 26, 0),
+"torso": Vector3(-30, 18, 10),
+"head": Vector3(-10, -26, -8),
+"arm_l": Vector3(-10, 0, -20),
+"forearm_l": Vector3(70, 0, 0),
+"arm_r": Vector3(86, 0, -14),
+"forearm_r": Vector3(0, 0, 0),
+"leg_l": Vector3(46, -20, 0),
+"shin_l": Vector3(-44, 0, 0),
+"leg_r": Vector3(-42, -20, 0),
+"shin_r": Vector3(0, 0, 0)
+},
+"impaled": {
+"hips": Vector3(0, 0, 0),
+"torso": Vector3(-6, 0, 0),
+"head": Vector3(18, 0, 0),
+"arm_l": Vector3(-6, 0, 14),
+"forearm_l": Vector3(30, 0, 0),
+"hand_l": Vector3(-10, 0, 0),
+"arm_r": Vector3(-6, 0, -14),
+"forearm_r": Vector3(30, 0, 0),
+"hand_r": Vector3(-10, 0, 0),
+"leg_l": Vector3(-10, 0, 4),
+"shin_l": Vector3(-20, 0, 0),
+"foot_l": Vector3(30, 0, 0),
+"leg_r": Vector3(-14, 0, -4),
+"shin_r": Vector3(-14, 0, 0),
+"foot_r": Vector3(30, 0, 0)
+},
+"impaled_hang": {
+"hips": Vector3(0, 0, 0),
+"torso": Vector3(-12, 0, 0),
+"head": Vector3(28, 0, 0),
+"arm_l": Vector3(-12, 0, 8),
+"forearm_l": Vector3(14, 0, 0),
+"hand_l": Vector3(-10, 0, 0),
+"arm_r": Vector3(-12, 0, -8),
+"forearm_r": Vector3(18, 0, 0),
+"hand_r": Vector3(-10, 0, 0),
+"leg_l": Vector3(-8, 0, 4),
+"shin_l": Vector3(-10, 0, 0),
+"foot_l": Vector3(40, 0, 0),
+"leg_r": Vector3(-12, 0, -4),
+"shin_r": Vector3(-16, 0, 0),
+"foot_r": Vector3(40, 0, 0)
+},
+"donut_flung": {
+"hips": Vector3(0, 0, 0),
+"torso": Vector3(24, 0, 0),
+"head": Vector3(30, 0, 0),
+"arm_l": Vector3(40, 0, -70),
+"forearm_l": Vector3(30, 0, 0),
+"arm_r": Vector3(40, 0, 70),
+"forearm_r": Vector3(30, 0, 0),
+"leg_l": Vector3(46, 0, 0),
+"shin_l": Vector3(-40, 0, 0),
+"leg_r": Vector3(26, 0, 0),
+"shin_r": Vector3(-60, 0, 0)
+},
+"donut_limp": {
+"hips": Vector3(0, 0, 0),
+"torso": Vector3(-4, 0, 0),
+"head": Vector3(-10, 30, 0),
+"arm_l": Vector3(20, 0, -60),
+"forearm_l": Vector3(20, 0, 0),
+"arm_r": Vector3(10, 0, 70),
+"forearm_r": Vector3(30, 0, 0),
+"leg_l": Vector3(10, 0, -8),
+"shin_l": Vector3(-20, 0, 0),
+"leg_r": Vector3(0, 0, 10),
+"shin_r": Vector3(-10, 0, 0)
 }
 }
 grab_track = [[0, "", false], [8, "reach", true], [11, "reach", true], [17, "whiff", true], [33, "whiff", true], [41, "", false]]
 throw_track = [[0, "reach", false], [10, "hold", false], [15, "knee_up", false], [20, "knee_hit", false], [26, "knee_hit", false], [31, "headbutt_wind", false], [34, "headbutt", false], [40, "headbutt", false], [50, "", false]]
 grabbed_track = [[0, "", false], [3, "caught", true], [16, "caught", true], [20, "folded", false], [27, "folded", false], [31, "caught", false], [34, "headbutted", false], [46, "headbutted", false]]
+donut_track = [[0, "", false], [10, "donut_chamber", false, Vector3(0, -0.04, 0.04)], [14, "donut_thrust", false, Vector3(0, -0.27, 0), "in"], [18, "donut_thrust", false, Vector3(0, -0.27, 0)], [26, "donut_whiff", false], [46, "donut_whiff", false], [58, "", false]]
+donut_hold_track = [[0, "donut_thrust", false, Vector3(0, -0.27, 0)], [1, "donut_thrust", false, Vector3(0, -0.27, 0)], [7, "donut_through", false], [23, "donut_lift", false], [27, "donut_lift", false, Vector3(0, 0, -0.02)], [34, "donut_rip_pull", false, Vector3(0, -0.04, 0.18)], [43, "donut_rip_pull", false, Vector3(0, -0.03, 0.22)], [63, "", false]]
+impaled_track = [[0, "impale_caught", false], [1, "impale_caught", false], [7, "impaled", true], [17, "impaled_hang", true], [34, "impaled_hang", true]]

@@ -2,7 +2,7 @@ class_name CharacterModel
 extends MeshInstance3D
 ## Shows a character's voxel model, chosen by name. Swapping a model needs no code:
 ##
-## - Replace res://assets/characters/<model_id>.vox (ships with the game), or
+## - (No built-in characters ship any more; res://assets/characters/ is only a drop-in folder.)
 ## - drop <model_id>.vox into user://characters/ on any PC (wins over the built-in
 ##   one, no rebuild needed), or
 ## - put it in the character pack next to the game's .exe (wins over both; the build
@@ -16,7 +16,7 @@ extends MeshInstance3D
 const USER_DIR: String = "user://characters/"
 const RES_DIR: String = "res://assets/characters/"
 
-@export var model_id: String = "duelist_a":
+@export var model_id: String = "josuke":
 	set(value):
 		model_id = value
 		if is_inside_tree():
@@ -49,6 +49,8 @@ func _ready() -> void:
 
 
 func reload() -> void:
+	_hole_backup.clear()
+	_hole_cache.clear()
 	loaded_path = resolve_path(model_id)
 	var vox_mesh: ArrayMesh = null
 	if loaded_path != "":
@@ -69,6 +71,231 @@ func reload() -> void:
 	else:
 		_load_head(loaded_path if vox_mesh != null else "")
 	rotation_degrees.y = yaw_offset_degrees
+
+
+# --- Donut hole --------------------------------------------------------------------
+
+## Meshes a hole was carved into, and their whole meshes (to put back).
+var _hole_backup: Dictionary = {}
+## Colour of the wound's rim, and how many voxels wide it is.
+const HOLE_RIM_COLOR: Color = Color(0.62, 0.04, 0.05)
+const HOLE_RIM: float = 1.6
+## Extra wound colours (gore): old blood, fresh blood, raw flesh.
+const GORE_COLORS: Array[Color] = [Color(0.3, 0.01, 0.02), Color(0.82, 0.07, 0.06), Color(0.8, 0.38, 0.34)]
+## How far (voxels) blood is spattered on the clothes past the rim.
+const GORE_SPATTER: float = 3.5
+
+
+## Punches a hole front to back through the body, `height` (fraction of the model's
+## height) above the feet, `radius` metres wide: the voxels inside are removed and a
+## dark rim is left round the edge. Carves the chest and hips parts of a split model, or
+## the whole model. Does nothing on the placeholder capsule or if a hole is already there.
+func punch_hole(height: float, radius: float) -> void:
+	if loaded_path == "" or not _hole_backup.is_empty():
+		return
+	var src: Dictionary = _hole_source(height)
+	if src.is_empty():
+		return
+	var size: float = model_voxel_size(loaded_path, voxel_size)
+	var r: float = radius / size
+	for m: MeshInstance3D in src["targets"]:
+		var path: String = String(m.get_meta(&"vox_path", loaded_path))
+		var model: Dictionary = VoxLoader.read_vox(path)
+		if model.is_empty():
+			continue
+		var carved: Dictionary = carve_hole(model, src["line"], r, HOLE_RIM, HOLE_RIM_COLOR, true)
+		_hole_backup[m] = m.mesh
+		m.mesh = VoxLoader.build_mesh(carved, size)
+
+
+## Where the middle of the hole is (or will be) in the world right now, following the
+## pose: the centre of the body's depth at that height, carried by the chest part. Lets
+## Donut put the victim's gut on the attacker's arm. INF if the model can't say.
+func hole_world_position(height: float) -> Vector3:
+	var src: Dictionary = _hole_source(height)
+	if src.is_empty():
+		return Vector3.INF
+	var m: MeshInstance3D = src["targets"][0]
+	if not is_instance_valid(m) or not m.is_inside_tree():
+		return Vector3.INF
+	return m.global_transform * (src["local"] as Vector3)
+
+
+## The mesh that carries the hole (the chest part, or the whole model) and the hole's
+## middle in its own space: [mesh, local], or [] without a voxel body. For effects
+## that follow the wound as the body moves.
+func hole_anchor(height: float) -> Array:
+	var src: Dictionary = _hole_source(height)
+	if src.is_empty() or not is_instance_valid(src["targets"][0]):
+		return []
+	return [src["targets"][0], src["local"]]
+
+
+## The meshes a hole goes through (chest and hips of a split model, or the whole model),
+## its line in voxels (_hole_line) and its centre in the first mesh's own space. Cached
+## per model and height; empty if there's no voxel body there.
+var _hole_cache: Dictionary = {}
+
+
+func _hole_source(height: float) -> Dictionary:
+	var key: String = "%s@%.3f" % [loaded_path, height]
+	if _hole_cache.has(key):
+		var cached: Dictionary = _hole_cache[key]
+		var ok: bool = true
+		for m: Variant in cached.get("targets", []):
+			ok = ok and is_instance_valid(m)
+		if ok:
+			return cached
+	if loaded_path == "":
+		return {}
+	var targets: Array[MeshInstance3D] = []
+	for part: String in ["torso", "hips"]:
+		var node: Node3D = get_part(part)
+		var m: MeshInstance3D = node.get_node_or_null("Mesh") as MeshInstance3D if node != null else null
+		if m != null and m.has_meta(&"vox_path"):
+			targets.append(m)
+	if parts.is_empty() and mesh is ArrayMesh:
+		targets.append(self)
+	if targets.is_empty():
+		return {}
+	# The hole's centre line comes from the chest (or whole model): it stays in one place
+	# however the parts split.
+	var src_model: Dictionary = VoxLoader.read_vox(String(targets[0].get_meta(&"vox_path", loaded_path)))
+	if src_model.is_empty():
+		return {}
+	src_model["body_top"] = _top_of(VoxLoader.read_vox(loaded_path))
+	var line: Vector2 = _hole_line(src_model, height)
+	if line.x < 0.0:
+		return {}
+	# Depth: the middle of the body front to back along the hole.
+	var voxels: PackedByteArray = src_model["voxels"]
+	var sum: float = 0.0
+	var n: int = 0
+	for i: int in voxels.size() / 4:
+		if Vector2(voxels[i * 4 + 1] + 0.5, voxels[i * 4 + 2] + 0.5).distance_to(line) <= 2.5:
+			sum += voxels[i * 4] + 0.5
+			n += 1
+	if n == 0:
+		return {}
+	var grid: Vector3i = src_model["size"]
+	var vs: float = model_voxel_size(loaded_path, voxel_size)
+	var mv := Vector3(sum / n, line.x, line.y) - Vector3(grid.x * 0.5, grid.y * 0.5, 0.0)
+	var local := Vector3(-mv.y, mv.z, -mv.x) * vs
+	var out: Dictionary = {"targets": targets, "line": line, "local": local}
+	_hole_cache[key] = out
+	return out
+
+
+## Puts the whole body back (a new round).
+func clear_hole() -> void:
+	for m: Variant in _hole_backup.keys():
+		if is_instance_valid(m):
+			(m as MeshInstance3D).mesh = _hole_backup[m]
+	_hole_backup.clear()
+
+
+func has_hole() -> bool:
+	return not _hole_backup.is_empty()
+
+
+## Where a front-to-back hole `height` (fraction of the body's height: the top voxel) up a
+## model goes:
+## (side-to-side, up) in voxels, MagicaVoxel axes (y, z), centred on the body at that
+## height. (-1, -1) if there's no body there.
+static func _hole_line(model: Dictionary, height: float) -> Vector2:
+	if model.is_empty():
+		return Vector2(-1, -1)
+	var grid: Vector3i = model["size"]
+	var voxels: PackedByteArray = model["voxels"]
+	var top: int = 0
+	for i: int in voxels.size() / 4:
+		top = maxi(top, voxels[i * 4 + 2] + 1)
+	# A split part (the chest) has only its own voxels: measure the whole body instead.
+	top = maxi(top, int(model.get("body_top", 0)))
+	var z: float = height * top
+	var sum: float = 0.0
+	var n: int = 0
+	for i: int in voxels.size() / 4:
+		if absf(voxels[i * 4 + 2] + 0.5 - z) <= 2.0:
+			sum += voxels[i * 4 + 1] + 0.5
+			n += 1
+	if n == 0:
+		return Vector2(-1, -1)
+	return Vector2(sum / n, z)
+
+
+## One past the highest voxel of a model (its height in voxels), 0 if empty.
+static func _top_of(model: Dictionary) -> int:
+	if model.is_empty():
+		return 0
+	var voxels: PackedByteArray = model["voxels"]
+	var top: int = 0
+	for i: int in voxels.size() / 4:
+		top = maxi(top, voxels[i * 4 + 2] + 1)
+	return top
+
+
+## A copy of a VoxLoader model with a front-to-back (MagicaVoxel x) hole through it:
+## voxels within `r` voxels of `line` (y, z) are dropped, those within `r + rim` turn to
+## `rim_color` (written into a palette slot no voxel uses). With `gore` the edge is
+## ragged (the radius wobbles round the hole), the wall mixes dark blood, fresh blood
+## and raw flesh, and blood is spattered on the clothes for a few voxels round it.
+## The pattern comes from a hash of each voxel, so every peer carves the same wound.
+static func carve_hole(model: Dictionary, line: Vector2, r: float, rim: float, rim_color: Color, gore: bool = false) -> Dictionary:
+	var voxels: PackedByteArray = model["voxels"]
+	var palette: PackedColorArray = (model["palette"] as PackedColorArray).duplicate()
+	var used: Dictionary = {}
+	for i: int in voxels.size() / 4:
+		used[voxels[i * 4 + 3]] = true
+	var colors: Array[Color] = [rim_color]
+	if gore:
+		colors.append_array(GORE_COLORS)
+	var slots: Array[int] = []
+	for c: int in range(255, 0, -1):
+		if slots.size() == colors.size():
+			break
+		if not used.has(c):
+			slots.append(c)
+	for k: int in slots.size():
+		palette[slots[k] - 1] = colors[k]
+	var out := PackedByteArray()
+	for i: int in voxels.size() / 4:
+		var x: int = voxels[i * 4]
+		var y: int = voxels[i * 4 + 1]
+		var z: int = voxels[i * 4 + 2]
+		var off := Vector2(y + 0.5, z + 0.5) - line
+		var d: float = off.length()
+		var edge: float = r
+		if gore:
+			# Ragged edge: the radius wobbles with the angle round the hole, a little per voxel.
+			var a: float = atan2(off.y, off.x)
+			edge = r * (1.0 + 0.16 * sin(a * 5.0 + 1.3) + 0.1 * sin(a * 9.0 + 0.4)) + (_hash01(x, y, z) - 0.5) * 0.9
+		if d < edge:
+			continue
+		var at: int = out.size()
+		out.append_array(voxels.slice(i * 4, i * 4 + 4))
+		if slots.is_empty():
+			continue
+		if not gore:
+			if d < r + rim:
+				out[at + 3] = slots[0]
+			continue
+		var h: float = _hash01(x * 7 + 3, y * 13 + 5, z * 17 + 11)
+		if d < edge + rim:
+			# The wall of the wound: mostly blood, raw flesh showing through.
+			var pick: int = 0 if h < 0.4 else (1 if h < 0.65 else (2 if h < 0.85 else 3))
+			out[at + 3] = slots[mini(pick, slots.size() - 1)]
+		elif d < edge + rim + GORE_SPATTER and h < 0.55 * (1.0 - (d - edge - rim) / GORE_SPATTER):
+			# Spatter on the clothes, thinning out away from the hole.
+			out[at + 3] = slots[mini(0 if h < 0.3 else 1, slots.size() - 1)]
+	return {"size": model["size"], "voxels": out, "palette": palette}
+
+
+## A steady 0..1 value per voxel (a cheap integer hash), the same on every machine.
+static func _hash01(x: int, y: int, z: int) -> float:
+	var h: int = (x * 73856093) ^ (y * 19349663) ^ (z * 83492791)
+	h = (h ^ (h >> 13)) * 1274126177
+	return float((h ^ (h >> 16)) & 0xFFFF) / 65535.0
 
 
 ## The node of an animation part ("torso", "head", "arm_l" ...), or null.
@@ -111,6 +338,7 @@ func _load_parts(vox_path: String) -> bool:
 		if entry.has("path"):
 			m.mesh = VoxLoader.load_mesh(entry["path"], size)
 			m.position = -pivot
+			m.set_meta(&"vox_path", entry["path"])
 		elif part == "head" and not head_info.is_empty():
 			m.mesh = VoxLoader.load_mesh(head_info["path"], head_info["voxel_size"])
 			m.position = (head_info["offset"] as Vector3) - pivot
@@ -332,6 +560,21 @@ static func resolve_path(id: String) -> String:
 		if FileAccess.file_exists(p):
 			return p
 	return ""
+
+
+## Filming guard for the clip tools: every id must be a pack model with animation parts.
+## There are no built-in stand-in characters, so a tool that can't find the real ones stops
+## here instead of filming a frozen placeholder. Quits the tree with code 1 when one is missing.
+static func require_rigged(tree: SceneTree, ids: Array) -> bool:
+	var bad := PackedStringArray()
+	for id: Variant in ids:
+		if not has_rig(str(id)):
+			bad.append(str(id))
+	if bad.is_empty():
+		return true
+	push_error("Refusing to film: no animated pack model for %s. Stage the character pack (eval \"$(tools/cloud_setup.sh)\") or use the PC." % ", ".join(bad))
+	tree.quit(1)
+	return false
 
 
 ## Whether a model has animation parts (an <id>_parts set in its sidecar). Models without

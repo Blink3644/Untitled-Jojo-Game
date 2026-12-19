@@ -14,7 +14,18 @@ func check(cond: bool, what: String) -> void:
 
 
 func _init() -> void:
-	for id: String in ["duelist_a", "duelist_b"]:
+	# There are no built-in characters; these checks run on pack models and skip without a pack.
+	var ids := PackedStringArray()
+	for want: String in ["josuke", "dio"]:
+		if CharacterModel.list_models().has(want):
+			ids.append(want)
+	if ids.is_empty():
+		print("SKIP no character-pack models here, loader checks need josuke/dio")
+		print("vox loader tests: 0 failure(s)")
+		quit(0)
+		return
+	var first: String = ids[0]
+	for id: String in ids:
 		var path: String = CharacterModel.resolve_path(id)
 		check(path != "", "%s.vox is found" % id)
 		var model: Dictionary = VoxLoader.read_vox(path)
@@ -29,15 +40,15 @@ func _init() -> void:
 	# Winding: every triangle's geometric normal must agree with Godot's own BoxMesh convention.
 	var box_arrays: Array = BoxMesh.new().get_mesh_arrays()
 	var godot_sign: float = _winding_sign(box_arrays)
-	var ours: Array = VoxLoader.load_mesh(CharacterModel.resolve_path("duelist_a"), 0.03).surface_get_arrays(0)
+	var ours: Array = VoxLoader.load_mesh(CharacterModel.resolve_path(first), 0.03).surface_get_arrays(0)
 	check(godot_sign != 0.0 and is_equal_approx(_winding_sign(ours), godot_sign), "triangle winding matches Godot's BoxMesh")
 
 	check(CharacterModel.resolve_path("no_such_model") == "", "missing model resolves to empty")
 	check(VoxLoader.load_mesh("res://project.godot", 0.03) == null, "a non-vox file is rejected")
-	check(CharacterModel.list_models().has("duelist_a"), "list_models finds the built-in models")
+	check(CharacterModel.list_models().has(first), "list_models finds the pack models")
 	DirAccess.make_dir_recursive_absolute(CharacterModel.USER_DIR)
 	var head_file: String = CharacterModel.USER_DIR + "zz_test_head.vox"
-	DirAccess.copy_absolute(CharacterModel.resolve_path("duelist_a"), head_file)
+	DirAccess.copy_absolute(CharacterModel.resolve_path(first), head_file)
 	check(not CharacterModel.list_models().has("zz_test_head"), "list_models skips fine head files")
 	DirAccess.remove_absolute(head_file)
 
