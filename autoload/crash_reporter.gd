@@ -15,9 +15,10 @@ extends Node
 ## Fallback when no watcher ran: if the lock is still there at the next launch, the main
 ## menu asks instead, with Godot's newest rotated log.
 ##
-## Where reports go: a Discord webhook URL from crash_report.cfg next to the exe
-## (the build script copies it from the gitignored crash_report.cfg in the project folder).
-## No webhook: the player gets a prefilled GitHub issue and the log on the clipboard.
+## Where reports go: a small relay (tools/feedback_relay/) that opens a GitHub issue. The relay
+## holds the GitHub token, so none is ever in the game. Every report is also saved to
+## user://feedback/ first. No relay, or a failed send: the player gets a prefilled GitHub
+## issue and the log on the clipboard.
 
 signal report_sent(ok: bool, message: String)
 
@@ -33,8 +34,12 @@ const POPUP_SIZE := Vector2i(600, 420)
 const LOG_DIR: String = "user://logs"
 const CONFIG_NAME: String = "crash_report.cfg"
 const ISSUE_URL: String = "https://github.com/Blink3644/untitled-jojo-game/issues/new"
-## Discord rejects big uploads; the end of the log is where the crash is.
-const MAX_LOG_BYTES: int = 400_000
+## The relay caps the log; the end of the log is where the crash is.
+const MAX_LOG_BYTES: int = 60_000
+const MAX_NOTE_CHARS: int = 4000
+const FEEDBACK_DIR: String = "user://feedback"
+## The deployed tools/feedback_relay/ Worker (public, safe to commit). Empty = GitHub issue fallback.
+const RELAY_URL: String = "https://stand-game-feedback.blink07702508.workers.dev"
 ## A GitHub issue URL can't hold much text.
 ## A GitHub issue URL over ~8 KB is rejected, and encoding roughly triples the size.
 const MAX_ISSUE_LOG_CHARS: int = 1500
@@ -148,16 +153,22 @@ func _send(summary: String, note: String, log_text: String, file_name: String, i
 		done_text: String, is_crash: bool) -> void:
 	var content: String = summary
 	if not note.is_empty():
-		# Discord caps a message at 2000 characters.
-		content += "\n> " + note.left(1500).replace("\n", "\n> ")
-	var webhook: String = webhook_url()
-	if webhook.is_empty():
+		content += "\n> " + note.left(MAX_NOTE_CHARS).replace("\n", "\n> ")
+	# Always keep a local copy first, so a failed send never loses the report.
+	var saved: String = save_local_copy(content, log_text, is_crash)
+	var relay: String = relay_url()
+	if relay.is_empty():
 		_open_github_issue(content, log_text, issue_title, is_crash)
 		return
-	var boundary: String = "----StandGameReport%d" % Time.get_ticks_usec()
-	var payload: String = JSON.stringify({"content": content})
-	var body: PackedByteArray = build_multipart(boundary, payload, file_name, log_text) if not log_text.is_empty() \
-		else build_multipart(boundary, payload, "", "")
+	var payload: String = JSON.stringify({
+		"v": 1,
+		"kind": "crash" if is_crash else "feedback",
+		"title": issue_title,
+		"summary": summary,
+		"note": note.left(MAX_NOTE_CHARS),
+		"log": log_text,
+		"log_name": file_name,
+	})
 	var http := HTTPRequest.new()
 	add_child(http)
 	http.timeout = 20.0
@@ -168,12 +179,25 @@ func _send(summary: String, note: String, log_text: String, file_name: String, i
 				dismiss_report()
 			report_sent.emit(true, done_text)
 		else:
-			report_sent.emit(false, "Couldn't send (error %d / HTTP %d). Opening a GitHub issue instead." % [result, code])
+			report_sent.emit(false, "Couldn't send (error %d / HTTP %d). A copy is saved at %s. Opening a GitHub issue instead." % [result, code, saved])
 			_open_github_issue(content, log_text, issue_title, is_crash))
-	var err: Error = http.request_raw(webhook, PackedStringArray(["Content-Type: multipart/form-data; boundary=" + boundary]), HTTPClient.METHOD_POST, body)
+	var err: Error = http.request(relay, PackedStringArray(["Content-Type: application/json"]), HTTPClient.METHOD_POST, payload)
 	if err != OK:
 		http.queue_free()
 		_open_github_issue(content, log_text, issue_title, is_crash)
+
+
+## Writes the report to user://feedback/ and returns the real path. Returns "" if it can't.
+static func save_local_copy(content: String, log_text: String, is_crash: bool) -> String:
+	DirAccess.make_dir_recursive_absolute(FEEDBACK_DIR)
+	var stamp: String = Time.get_datetime_string_from_system().replace(":", "-")
+	var path: String = "%s/%s_%s.txt" % [FEEDBACK_DIR, stamp, "crash" if is_crash else "feedback"]
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		return ""
+	f.store_string(content + "\n\n--- log ---\n" + log_text)
+	f.close()
+	return ProjectSettings.globalize_path(path)
 
 
 func _open_github_issue(summary: String, log_text: String, title: String, is_crash: bool) -> void:
@@ -290,12 +314,12 @@ static func build_version() -> String:
 	return FileAccess.get_file_as_string(path).strip_edges()
 
 
-## Webhook URL from crash_report.cfg next to the exe, or "".
-static func webhook_url() -> String:
+## Relay URL from crash_report.cfg next to the exe (key relay_url), else RELAY_URL, else "".
+static func relay_url() -> String:
 	var cfg := ConfigFile.new()
-	if cfg.load(OS.get_executable_path().get_base_dir().path_join(CONFIG_NAME)) != OK:
-		return ""
-	var url: String = str(cfg.get_value("report", "webhook_url", "")).strip_edges()
+	var url: String = RELAY_URL
+	if cfg.load(OS.get_executable_path().get_base_dir().path_join(CONFIG_NAME)) == OK:
+		url = str(cfg.get_value("report", "relay_url", url)).strip_edges()
 	return url if url.begins_with("https://") else ""
 
 
@@ -322,15 +346,3 @@ static func read_log_tail(path: String, max_bytes: int) -> String:
 	if size > max_bytes:
 		f.seek(size - max_bytes)
 	return f.get_buffer(mini(size, max_bytes)).get_string_from_utf8()
-
-
-static func build_multipart(boundary: String, payload_json: String, file_name: String, file_text: String) -> PackedByteArray:
-	var out := PackedByteArray()
-	out.append_array(("--%s\r\nContent-Disposition: form-data; name=\"payload_json\"\r\nContent-Type: application/json\r\n\r\n%s\r\n" % [boundary, payload_json]).to_utf8_buffer())
-	if file_name.is_empty():
-		out.append_array(("--%s--\r\n" % boundary).to_utf8_buffer())
-		return out
-	out.append_array(("--%s\r\nContent-Disposition: form-data; name=\"files[0]\"; filename=\"%s\"\r\nContent-Type: text/plain\r\n\r\n" % [boundary, file_name]).to_utf8_buffer())
-	out.append_array(file_text.to_utf8_buffer())
-	out.append_array(("\r\n--%s--\r\n" % boundary).to_utf8_buffer())
-	return out
