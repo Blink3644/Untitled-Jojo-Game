@@ -84,3 +84,5 @@
 - Deleted built-in duelist_a/b (unrigged), their concept art and make_concepts.py. Host/client default to pack models josuke/dio; no pack means a placeholder capsule.
 - Clip tools refuse to film without rigged pack models (CharacterModel.require_rigged, clip.sh exit 3). fx_mannequin stays for effect-only mockups (combat_fx_clip); hamon_fx_clip shows the real characters, so it needs the pack too.
 - Builds without the pack (CI tag release) have no characters; release from the PC.
+
+- Main menu: Play button opens Host / Join / Test range (solo with a training dummy) / Vs CPU. `--range` starts the test range from the command line.
