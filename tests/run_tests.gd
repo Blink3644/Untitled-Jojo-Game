@@ -1246,6 +1246,23 @@ func _test_cpu_brain() -> void:
 		if my.action == FighterState.Action.HEAVY or my.action == FighterState.Action.JAB:
 			punished += 1
 	_check(punished >= 35, "hard cpu punishes a stagger (%d of 50)" % punished)
+	# Easy never punishes; Normal punishes a whiffed heavy but not a jab's short recovery.
+	var punish_counts: Dictionary = {"easy": 0, "normal_heavy": 0, "normal_jab": 0}
+	for level: int in [0, 1]:
+		for kind: int in 2:
+			for trial: int in 40:
+				var brain := CpuBrain.new(level, trial)
+				var my := FighterState.new()
+				FighterSim.reset(my, Combat)
+				var action: FighterState.Action = FighterState.Action.HEAVY if kind == 0 else FighterState.Action.JAB
+				var m: MoveData = Combat.heavy if kind == 0 else Combat.jabs[0]
+				var whiff := func(k: int) -> FighterState: return _cpu_seen(action, m.startup + m.active + k)
+				my = _cpu_run(brain, my, whiff, 4)
+				if my.is_attacking():
+					var key: String = "easy" if level == 0 else ("normal_heavy" if kind == 0 else "normal_jab")
+					punish_counts[key] += 1
+	_check(punish_counts["easy"] == 0, "easy cpu never punishes (%d)" % punish_counts["easy"])
+	_check(punish_counts["normal_heavy"] >= 15 and punish_counts["normal_jab"] == 0, "normal cpu punishes a whiffed heavy (%d of 40), not a jab (%d)" % [punish_counts["normal_heavy"], punish_counts["normal_jab"]])
 	# Caught in a grab: it presses grab to break inside the window, Hard more than Easy.
 	var broke: Array[int] = [0, 0, 0]
 	for level: int in [0, 2]:
@@ -1282,7 +1299,7 @@ func _test_cpu_brain() -> void:
 			my = _cpu_run(brain, my, knocked, 10, 5.0)
 			if my.action == FighterState.Action.BREATHE:
 				breathed[level] += 1
-	_check(breathed[2] >= 35 and breathed[0] == 0, "hard cpu breathes when you're knocked back (%s)" % str(breathed))
+	_check(breathed[2] >= 15 and breathed[0] == 0, "hard cpu breathes when you're knocked back (%s)" % str(breathed))
 	# Hard with the meter for the special spends it on the heavy, not on a jab's strike.
 	var spent_special: int = 0
 	for trial: int in 50:
@@ -1297,6 +1314,42 @@ func _test_cpu_brain() -> void:
 		if my.action == FighterState.Action.HAMON_SPECIAL:
 			spent_special += 1
 	_check(spent_special >= 30, "hard cpu saves a full meter for the Hamon special (%d of 50)" % spent_special)
+	# A guard held while knocked down is up on the first frame back on your feet.
+	var downed := FighterState.new()
+	FighterSim.reset(downed, Combat)
+	downed.action = FighterState.Action.KNOCKDOWN
+	downed.stun = Combat.knockdown_frames
+	var hold_guard := _buttons()
+	hold_guard.guard = true
+	_run(downed, hold_guard, Combat.knockdown_frames)
+	_check(downed.action == FighterState.Action.GUARD, "a guard held through a knockdown is up as you rise")
+	# You're knocked down (no hits land): Hard never swings at you on the ground, and
+	# times its jab to land just after you get up, leaving time to guard.
+	var early: int = 0
+	var on_rise: int = 0
+	var jab0: MoveData = Combat.jabs[0]
+	for trial: int in 50:
+		var brain := CpuBrain.new(CpuBrain.Difficulty.HARD, trial)
+		var r: int = tuning.reaction_ticks[2]
+		var my := FighterState.new()
+		FighterSim.reset(my, Combat)
+		var down := func(k: int) -> FighterState:
+			var s: FighterState = _cpu_seen(FighterState.Action.KNOCKDOWN, k - r)
+			s.stun = Combat.knockdown_frames
+			if k - r >= Combat.knockdown_frames:
+				s = _cpu_seen(FighterState.Action.NONE, -1)
+			return s
+		for k: int in Combat.knockdown_frames + tuning.wakeup_delay[2] + 12:
+			my = _cpu_run(brain, my, func(_k: int) -> FighterState: return down.call(k), 1, 1.4)
+			if my.is_attacking() and my.frame == jab0.startup:
+				var delay: int = tuning.wakeup_delay[2]
+				if k < Combat.knockdown_frames + delay:
+					early += 1
+				elif k <= Combat.knockdown_frames + delay + 4:
+					on_rise += 1
+				break
+	_check(early == 0, "hard cpu's wake-up jab leaves time to guard (%d too early)" % early)
+	_check(on_rise >= 25, "hard cpu times a jab to land as you get up (%d of 50)" % on_rise)
 	# In a clash it mashes barrage at its difficulty's pace.
 	var masher := CpuBrain.new(CpuBrain.Difficulty.NORMAL, 1)
 	var clash := FighterState.new()

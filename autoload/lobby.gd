@@ -43,6 +43,10 @@ var start_dummy: bool = false
 ## Dev, --bot-cpu=N: the host's own fighter is played by a CpuBrain of that difficulty
 ## (with --cpu, two CPUs fight each other headless, to compare difficulties).
 var bot_cpu: int = -1
+## Dev, --bot-human: the host's own fighter is played like an average person (the dummy's
+## brain on Human reaction, Mix defence at 50%, Random attacks, Chase), to test the CPU
+## against someone who blocks some attacks, misses others and fights back.
+var bot_human: bool = false
 ## --net-debug: print details of every prediction correction over 10 cm.
 var net_debug: bool = false
 ## Shown on the main menu after a session ends.
@@ -75,6 +79,7 @@ func _ready() -> void:
 	if args.has("cpu"):
 		start_cpu = clampi(args["cpu"].to_int(), 0, CpuBrain.DIFFICULTY_NAMES.size() - 1)
 	start_dummy = args.has("range")
+	bot_human = args.has("bot-human")
 	if args.has("bot-cpu"):
 		bot_cpu = clampi(args["bot-cpu"].to_int(), 0, CpuBrain.DIFFICULTY_NAMES.size() - 1)
 	netlog = NetRecorder.new()
