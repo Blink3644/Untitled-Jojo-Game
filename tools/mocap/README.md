@@ -99,6 +99,20 @@ Fields that bend a clip to the game (front_kick_gut_135_04 uses all three):
   front kick's one key keeps the knee bent so the foot comes back in the air, not along
   the floor.
 
+Fields for a noisy take (low_kick_141_14 uses all of them):
+- `fixed`: `{part: {"pose", "in": [u0, u1], "out": [u2, u3]}}` holds a part at one pose
+  (degrees) instead of the mocap, easing in from the stance over u0..u1 and back over
+  u2..u3. For a joint the markers track badly (141_14's foot spins).
+- `offset`: same shape (or a list of them for one part), but adds the pose to the mocap.
+  141_14 starts turned ~55° from our stance, so its foot skims the floor on the way out;
+  35° more knee early lifts it clear.
+- `knee_lock` (degrees, <= 0): the most either knee may open (a take that snaps past
+  straight would bend the rig's knee backwards).
+- `smooth` (frames): averages each limb's upper bone over that window (as quaternions)
+  and its hinge angle, for marker jitter (141_14's thigh twist jumped 20° a frame).
+- `lead` (u): the mocap startup begins at that u, after a key at the stance, so the move
+  eases out of our stance first.
+
 A non-CMU BVH works too: `retarget.py file.bvh --frames a,b,c,d --side r --name x`, but
 the joint names in `PARTS` are CMU's (cgspeed conversion); other skeletons need a name map.
 
