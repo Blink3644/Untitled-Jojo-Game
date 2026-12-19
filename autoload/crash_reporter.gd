@@ -38,8 +38,8 @@ const ISSUE_URL: String = "https://github.com/Blink3644/untitled-jojo-game/issue
 const MAX_LOG_BYTES: int = 60_000
 const MAX_NOTE_CHARS: int = 4000
 const FEEDBACK_DIR: String = "user://feedback"
-## Fill in after deploying tools/feedback_relay/ (public, safe to commit). Empty = GitHub issue fallback.
-const RELAY_URL: String = ""
+## The deployed tools/feedback_relay/ Worker (public, safe to commit). Empty = GitHub issue fallback.
+const RELAY_URL: String = "https://stand-game-feedback.blink07702508.workers.dev"
 ## A GitHub issue URL can't hold much text.
 ## A GitHub issue URL over ~8 KB is rejected, and encoding roughly triples the size.
 const MAX_ISSUE_LOG_CHARS: int = 1500
