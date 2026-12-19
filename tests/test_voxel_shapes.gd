@@ -39,6 +39,10 @@ func _grid() -> VoxelGrid:
 
 func _make(g: VoxelGrid) -> VoxelStructure:
 	var tuning := VoxelDestructionTuning.new()
+	# This suite tests the strain layer with the old whole-ball carve (cracks off);
+	# hit damage itself is tested in test_voxel_damage.gd.
+	tuning.crush_fraction = 1.0
+	tuning.stress_per_damage = 0.0
 	var s := VoxelStructure.new()
 	s.threaded = false
 	root.add_child(s)

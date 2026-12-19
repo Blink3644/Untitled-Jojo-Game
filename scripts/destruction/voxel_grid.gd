@@ -20,6 +20,14 @@ var data := PackedByteArray()
 ## 1 where a voxel is held by the static world (wall, floor, the next bay).
 var anchor := PackedByteArray()
 var materials: Array[StringName] = []
+## Stress left by hits, one value per STRESS_BLOCK^3 block of voxels (stress is smooth, so
+## a coarse field is enough and costs 64x less to update). Hits add to it; crack
+## borders open where it passes their strength. Empty until the first crack().
+var stress := PackedFloat32Array()
+## Seeds this structure's one fixed crack pattern (set once, before the first hit).
+var crack_seed: int = 0
+
+const STRESS_BLOCK: int = 4
 
 
 func _init(p_size: Vector3i = Vector3i.ONE, p_voxel: float = 0.05, p_origin: Vector3 = Vector3.ZERO) -> void:
@@ -145,6 +153,253 @@ func carve(center: Vector3, radius: float, jag: float, band: float, seed: int, t
 				elif dist <= limit + band_v:
 					data[i] = b | CRACKED
 	return {"indices": removed, "old": old, "lo": lo, "hi": hi}
+
+
+## Stress and cracks from one hit (after the crush). Every hit adds stress around
+## `center` (falling off linearly to zero at p.reach metres, p.per_damage per damage
+## point at the centre, capped at p.cap). The structure has one fixed crack pattern: the
+## borders between cells of a domain-warped 3D Voronoi field (p.cell metres, warped by
+## p.warp of a cell), so cracks run along organic lines, never the strain grid, and
+## cracks from separate hits are the same borders and join up. A border voxel opens
+## (becomes air, its neighbours crack) once the stress there passes p.open times the
+## border's own strength (1 .. 1 + p.spread, from a hash of the two cells) times the
+## voxel's toughness (material, times tough_cells[cell] when given: load-bearing stone
+## is tougher). Only the lower-numbered side of a border opens, so a border is one voxel
+## thick and still cuts its two cells apart (no face path crosses it). Where unanchored
+## stone meets anchored stone (a wall on its footing) is a border too. Anchored voxels
+## never open. Returns {"opened": indices, "old": bytes, "lo", "hi"} (voxel box).
+func crack(center: Vector3, damage: float, p: Dictionary, toughness: Dictionary = {}, tough_cells: PackedFloat32Array = PackedFloat32Array(), cell_dim: Vector3i = Vector3i.ZERO, cell_vox: int = 1) -> Dictionary:
+	var opened := PackedInt32Array()
+	var old := PackedByteArray()
+	var reach: float = float(p.reach) / voxel_size
+	var amp: float = damage * float(p.per_damage)
+	if reach <= 0.0 or amp <= 0.0:
+		return {"opened": opened, "old": old, "lo": Vector3i.ZERO, "hi": Vector3i.ZERO}
+	var B: int = STRESS_BLOCK
+	var bdim := Vector3i(ceili(size.x / float(B)), ceili(size.y / float(B)), ceili(size.z / float(B)))
+	if stress.size() != bdim.x * bdim.y * bdim.z:
+		stress.resize(bdim.x * bdim.y * bdim.z)
+		stress.fill(0.0)
+	var c: Vector3 = (center - origin) / voxel_size
+	var cap: float = float(p.cap)
+	# 1. Add this hit's stress to the blocks it reaches.
+	var blo := Vector3i(floori((c.x - reach) / B), floori((c.y - reach) / B), floori((c.z - reach) / B)).clamp(Vector3i.ZERO, bdim - Vector3i.ONE)
+	var bhi := Vector3i(floori((c.x + reach) / B), floori((c.y + reach) / B), floori((c.z + reach) / B)).clamp(Vector3i.ZERO, bdim - Vector3i.ONE)
+	var bxy: int = bdim.x * bdim.y
+	for bz: int in range(blo.z, bhi.z + 1):
+		for by: int in range(blo.y, bhi.y + 1):
+			for bx: int in range(blo.x, bhi.x + 1):
+				var d: float = (Vector3((bx + 0.5) * B, (by + 0.5) * B, (bz + 0.5) * B) - c).length()
+				if d >= reach:
+					continue
+				var bi: int = bx + by * bdim.x + bz * bxy
+				stress[bi] = minf(stress[bi] + amp * (1.0 - d / reach), cap)
+	# 2. Open crack borders where the stress now passes their strength. The weakest
+	# possible border needs open * min toughness; blocks under that are skipped.
+	var open_at: float = float(p.open)
+	var spread: float = float(p.spread)
+	_crack_setup(float(p.cell), float(p.warp))
+	var tough_cache: Dictionary = {}
+	var min_t: float = 1.0
+	for k: Variant in toughness:
+		min_t = minf(min_t, float(toughness[k]))
+	var sx: int = size.x
+	var sy: int = size.y
+	var sz: int = size.z
+	var sxy: int = sx * sy
+	var lo := size
+	var hi := Vector3i(-1, -1, -1)
+	var tcx: int = cell_dim.x
+	var tcxy: int = cell_dim.x * cell_dim.y
+	var has_tc: bool = not tough_cells.is_empty()
+	for bz: int in range(blo.z, bhi.z + 1):
+		for by: int in range(blo.y, bhi.y + 1):
+			for bx: int in range(blo.x, bhi.x + 1):
+				var st: float = stress[bx + by * bdim.x + bz * bxy]
+				if st < open_at * min_t:
+					continue
+				for z: int in range(bz * B, mini(bz * B + B, sz)):
+					for y: int in range(by * B, mini(by * B + B, sy)):
+						var row: int = y * sx + z * sxy
+						for x: int in range(bx * B, mini(bx * B + B, sx)):
+							var i: int = row + x
+							var b: int = data[i]
+							if b == 0 or anchor[i]:
+								continue
+							var m: int = b & MAT_MASK
+							if not tough_cache.has(m):
+								tough_cache[m] = float(toughness.get(material_of(b), 1.0))
+							var t: float = tough_cache[m]
+							if has_tc:
+								t *= tough_cells[x / cell_vox + (y / cell_vox) * tcx + (z / cell_vox) * tcxy]
+							var lim: float = st / (open_at * t)
+							if lim < 1.0:
+								continue
+							var need: float = _border_need(i, x, y, z, spread)
+							if need <= lim:
+								opened.push_back(i)
+								old.push_back(b)
+								lo = lo.min(Vector3i(x, y, z))
+								hi = hi.max(Vector3i(x, y, z))
+	# Open them all at once (so the order inside the loop never changes the answer), then
+	# crack the stone either side: the lines read dark on the surface.
+	for i: int in opened:
+		data[i] = 0
+	var n: int = data.size()
+	for i: int in opened:
+		for j: int in [i + 1, i - 1, i + sx, i - sx, i + sxy, i - sxy]:
+			if j >= 0 and j < n and data[j] != 0:
+				data[j] = data[j] | CRACKED
+	if hi.x < 0:
+		lo = Vector3i.ZERO
+		hi = Vector3i.ZERO
+	return {"opened": opened, "old": old, "lo": lo, "hi": hi}
+
+
+# Crack pattern caches (pure functions of the grid's size, crack_seed and settings, so
+# every peer fills them the same; they only save time). Labels are per CRACK_GROUP^3
+# voxels: 10 cm steps along a border are far below the 35 cm cells, and it makes the
+# pattern 8x cheaper to work out.
+const CRACK_GROUP: int = 2
+var _site := PackedInt32Array()     # Voronoi cell of each label group, -1 = not yet
+var _need := PackedFloat32Array()   # weakest border strength per voxel, -1 = not yet
+var _gdim := Vector3i.ZERO
+var _cellv: float = 7.0
+var _warp: float = 2.0
+var _crack_key: Vector2 = Vector2(-1, -1)
+
+
+func _crack_setup(cell: float, warp: float) -> void:
+	var key := Vector2(cell, warp)
+	if key == _crack_key and _site.size() > 0 and _need.size() == data.size():
+		return
+	_crack_key = key
+	_cellv = maxf(cell / voxel_size, 2.0) / CRACK_GROUP
+	_warp = warp * _cellv
+	_gdim = Vector3i(ceili(size.x / float(CRACK_GROUP)), ceili(size.y / float(CRACK_GROUP)), ceili(size.z / float(CRACK_GROUP)))
+	_site.resize(_gdim.x * _gdim.y * _gdim.z)
+	_site.fill(-1)
+	_need.resize(data.size())
+	_need.fill(-1.0)
+
+
+## The weakest crack border voxel i sits on (on the lower-numbered side), as a strength
+## 1 .. 1 + spread; INF when it sits on none. Neighbours that are air don't count, so a
+## value cached before a neighbour went can only be lower than the truth: that voxel
+## then opens a little early, beside a crack that is already open.
+func _border_need(i: int, x: int, y: int, z: int, spread: float) -> float:
+	var cached: float = _need[i]
+	if cached >= 0.0:
+		return cached
+	var sx: int = size.x
+	var sxy: int = sx * size.y
+	var G: int = CRACK_GROUP
+	var me: int = _site_at(x / G, y / G, z / G)
+	var need: float = INF
+	for k: int in 6:
+		var w := Vector3i(x, y, z)
+		var j: int
+		match k:
+			0:
+				if x + 1 >= sx: continue
+				j = i + 1; w.x += 1
+			1:
+				if x == 0: continue
+				j = i - 1; w.x -= 1
+			2:
+				if y + 1 >= size.y: continue
+				j = i + sx; w.y += 1
+			3:
+				if y == 0: continue
+				j = i - sx; w.y -= 1
+			4:
+				if z + 1 >= size.z: continue
+				j = i + sxy; w.z += 1
+			_:
+				if z == 0: continue
+				j = i - sxy; w.z -= 1
+		if data[j] == 0:
+			continue
+		if anchor[j]:
+			need = minf(need, 1.0)
+			continue
+		if w.x / G == x / G and w.y / G == y / G and w.z / G == z / G:
+			continue
+		var other: int = _site_at(w.x / G, w.y / G, w.z / G)
+		if other > me:
+			need = minf(need, 1.0 + spread * hash01(me, other, 0, crack_seed + 31))
+	_need[i] = need
+	return need
+
+
+## Which crack-pattern cell label group (gx, gy, gz) is in: the nearest jittered Voronoi
+## site, after warping the position with smooth noise (so borders wander). Cached.
+func _site_at(gx: int, gy: int, gz: int) -> int:
+	var gi: int = gx + gy * _gdim.x + gz * _gdim.x * _gdim.y
+	var s: int = _site[gi]
+	if s >= 0:
+		return s
+	var cellv: float = _cellv
+	var px: float = gx + 0.5
+	var py: float = gy + 0.5
+	var pz: float = gz + 0.5
+	var seed: int = crack_seed
+	if _warp > 0.0:
+		# One smooth noise lattice, three hashes per corner (one per axis).
+		var ws: float = maxf(2.0, cellv * 0.75)
+		var fx: float = px / ws
+		var fy: float = py / ws
+		var fz: float = pz / ws
+		var lx: int = floori(fx)
+		var ly: int = floori(fy)
+		var lz: int = floori(fz)
+		fx -= lx
+		fy -= ly
+		fz -= lz
+		var wx: float = 0.0
+		var wy: float = 0.0
+		var wz: float = 0.0
+		for k: int in 8:
+			var ox: int = k & 1
+			var oy: int = (k >> 1) & 1
+			var oz: int = (k >> 2) & 1
+			var wt: float = (fx if ox else 1.0 - fx) * (fy if oy else 1.0 - fy) * (fz if oz else 1.0 - fz)
+			var h: int = _hash_i(lx + ox, ly + oy, lz + oz, seed + 101)
+			wx += wt * float(h & 1023)
+			wy += wt * float((h >> 10) & 1023)
+			wz += wt * float((h >> 20) & 1023)
+		px += (wx / 1023.0 - 0.5) * 2.0 * _warp
+		py += (wy / 1023.0 - 0.5) * 2.0 * _warp
+		pz += (wz / 1023.0 - 0.5) * 2.0 * _warp
+	var cx: int = floori(px / cellv)
+	var cy: int = floori(py / cellv)
+	var cz: int = floori(pz / cellv)
+	var best: float = INF
+	var best_id: int = 0
+	for dz: int in range(-1, 2):
+		for dy: int in range(-1, 2):
+			for dx: int in range(-1, 2):
+				var ax: int = cx + dx
+				var ay: int = cy + dy
+				var az: int = cz + dz
+				var h: int = _hash_i(ax, ay, az, seed)
+				var ox: float = (ax + 0.1 + 0.8 * float(h & 1023) / 1023.0) * cellv - px
+				var oy: float = (ay + 0.1 + 0.8 * float((h >> 10) & 1023) / 1023.0) * cellv - py
+				var oz: float = (az + 0.1 + 0.8 * float((h >> 20) & 1023) / 1023.0) * cellv - pz
+				var d: float = ox * ox + oy * oy + oz * oz
+				if d < best:
+					best = d
+					# Lattice coords packed into one id (offset so it is never negative).
+					best_id = (ax + 512) + (ay + 512) * 1024 + (az + 512) * 1048576
+	_site[gi] = best_id
+	return best_id
+
+
+static func _hash_i(x: int, y: int, z: int, seed: int) -> int:
+	var h: int = (x * 73856093) ^ (y * 19349663) ^ (z * 83492791) ^ (seed * 2654435761)
+	h = (h ^ (h >> 13)) * 1274126177
+	h = h ^ (h >> 16)
+	return h & 0x3FFFFFFF
 
 
 ## Breaks a flat face: the plane at voxel coordinate `plane` along `axis` (between

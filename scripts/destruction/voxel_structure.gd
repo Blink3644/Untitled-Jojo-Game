@@ -101,6 +101,9 @@ func build(g: VoxelGrid, p_materials: Dictionary, p_tuning: VoxelDestructionTuni
 		tuning = VoxelDestructionTuning.new()
 	grid = g
 	materials = p_materials
+	# One fixed crack pattern per structure, the same on every peer (same grid).
+	if grid.crack_seed == 0:
+		grid.crack_seed = hash([grid.size, grid.origin]) & 0x3FFFFFFF
 	_source = grid.data.duplicate()
 	_source_anchor = grid.anchor.duplicate()
 	_pieces_root = Node3D.new()
@@ -120,6 +123,7 @@ func repair() -> void:
 	_pending_shapes.clear()
 	grid.data = _source.duplicate()
 	grid.anchor = _source_anchor.duplicate()
+	grid.stress = PackedFloat32Array()
 	for p: VoxelPiece in pieces.values():
 		p.queue_free()
 	pieces.clear()
@@ -344,15 +348,26 @@ func _carve_work(job: Dictionary) -> void:
 		if sag_stage == 0:
 			return
 	else:
-		var res: Dictionary = grid.carve(center, float(cmd[2]), tuning.carve_jag, tuning.crack_band, int(cmd[4]), tuning.toughness)
+		# Crush a small core (it throws the chips), then stress and crack around it.
+		var radius: float = float(cmd[2])
+		var res: Dictionary = grid.carve(center, radius * tuning.crush_fraction, tuning.carve_jag, tuning.crack_band, int(cmd[4]), tuning.toughness)
 		removed = res.indices
 		stats.removed = removed.size()
 		job.removed = removed
 		job.old = res.old
-		if removed.is_empty():
+		var cr: Dictionary = grid.crack(center, tuning.damage_for_radius(radius), tuning.crack_params(), tuning.toughness)
+		var opened: PackedInt32Array = cr.opened
+		stats.opened = opened.size()
+		job.opened = opened
+		if removed.is_empty() and opened.is_empty():
 			return
 		var lo: Vector3i = res.lo
 		var hi: Vector3i = res.hi
+		if not opened.is_empty():
+			lo = lo.min(cr.lo) if not removed.is_empty() else cr.lo
+			hi = hi.max(cr.hi) if not removed.is_empty() else cr.hi
+		removed = removed.duplicate()
+		removed.append_array(opened)
 		strain.refresh(lo, hi)
 		_add_chunks(chunk_set, lo - Vector3i.ONE, hi + Vector3i.ONE)
 	stats.strain_ms = 0.0
@@ -1866,6 +1881,8 @@ func _chip_points(g: VoxelGrid) -> Array:
 		k += 1
 		if k % every != 0:
 			continue
+		if pts.size() >= tuning.debris_per_carve:
+			break
 		pts.push_back((Vector3(g.coords(i)) + Vector3.ONE * 0.5) * g.voxel_size)
 		cols.push_back(_colors.get(b & VoxelGrid.MAT_MASK, Color.GRAY))
 	return [pts, cols]

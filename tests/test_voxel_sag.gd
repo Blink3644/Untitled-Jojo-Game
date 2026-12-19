@@ -87,6 +87,10 @@ func _hit(s: VoxelStructure, at: Vector3) -> Array:
 
 func _test_stages() -> void:
 	var tuning := VoxelDestructionTuning.new()
+	# This suite tests the strain layer with the old whole-ball carve (cracks off);
+	# hit damage itself is tested in test_voxel_damage.gd.
+	tuning.crush_fraction = 1.0
+	tuning.stress_per_damage = 0.0
 	tuning.sag_hit_cap = 2
 	tuning.creep_rate = 0.0
 	tuning.sag_min_links = 4
@@ -138,6 +142,10 @@ func _test_stages() -> void:
 ## which weakens them, and the bow follows the wear; it stays up while it wears.
 func _test_wear() -> void:
 	var tuning := VoxelDestructionTuning.new()
+	# This suite tests the strain layer with the old whole-ball carve (cracks off);
+	# hit damage itself is tested in test_voxel_damage.gd.
+	tuning.crush_fraction = 1.0
+	tuning.stress_per_damage = 0.0
 	tuning.sag_min_links = 4
 	tuning.sag_hit_cap = 12
 	tuning.creep_rate = 0.0
@@ -172,6 +180,10 @@ func _test_wear() -> void:
 ## host, replayed on the client).
 func _test_creep() -> void:
 	var tuning := VoxelDestructionTuning.new()
+	# This suite tests the strain layer with the old whole-ball carve (cracks off);
+	# hit damage itself is tested in test_voxel_damage.gd.
+	tuning.crush_fraction = 1.0
+	tuning.stress_per_damage = 0.0
 	tuning.sag_min_links = 4
 	var a: VoxelStructure = _make(tuning)
 	var b: VoxelStructure = _make(tuning)
@@ -206,6 +218,10 @@ func _test_creep() -> void:
 ## Below creep_floor the load never cracks it further: it holds for good.
 func _test_creep_holds() -> void:
 	var tuning := VoxelDestructionTuning.new()
+	# This suite tests the strain layer with the old whole-ball carve (cracks off);
+	# hit damage itself is tested in test_voxel_damage.gd.
+	tuning.crush_fraction = 1.0
+	tuning.stress_per_damage = 0.0
 	tuning.sag_min_links = 4
 	tuning.creep_floor = 50.0
 	var a: VoxelStructure = _make(tuning)
@@ -223,6 +239,10 @@ func _test_creep_holds() -> void:
 ## sag_enabled off: no sagging, the old behaviour.
 func _test_off() -> void:
 	var tuning := VoxelDestructionTuning.new()
+	# This suite tests the strain layer with the old whole-ball carve (cracks off);
+	# hit damage itself is tested in test_voxel_damage.gd.
+	tuning.crush_fraction = 1.0
+	tuning.stress_per_damage = 0.0
 	tuning.sag_enabled = false
 	var a: VoxelStructure = _make(tuning)
 	_cut_column(a)

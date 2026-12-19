@@ -18,6 +18,25 @@ extends Resource
 ## The same attacker carves at most once per this many physics frames.
 @export var hit_cooldown_frames: int = 5
 
+@export_group("Cracks")
+## A hit crushes only a small core: this share of the old carve radius. The rest of the
+## damage goes into stress and cracks, and chunks of the wall's own stone break out.
+@export var crush_fraction: float = 0.33
+## How far a hit's stress reaches (m); it falls off linearly to nothing there.
+@export var stress_reach: float = 1.6
+## Stress per damage point at the hit (crack_open = 1 opens the weakest border).
+@export var stress_per_damage: float = 0.2
+## Stress cap per spot, so piled-up hits never crack past stress_reach.
+@export var stress_cap: float = 6.0
+## Stress at which the weakest crack border opens (borders are 1 .. 1 + crack_spread).
+@export var crack_open: float = 1.0
+## How much stronger the strongest border is than the weakest (random per border).
+@export var crack_spread: float = 0.6
+## Size of the stone's crack pattern cells (m): roughly the size of chunks that break out.
+@export var crack_cell: float = 0.35
+## How far crack borders wander off straight lines (share of a cell).
+@export var crack_warp: float = 0.35
+
 @export_group("Strain")
 ## Strain cells are this big (metres, a whole number of voxels): 40 cm is 4 voxels of a
 ## 10 cm wall and 8 of a 5 cm column, so both grids share one lattice of cells.
@@ -216,6 +235,17 @@ extends Resource
 @export var piece_rim: float = 0.35
 ## Fresh break faces (where a part snapped off) are lighter, dusty stone.
 @export var fresh_break_light: float = 0.45
+
+
+## The crack settings VoxelGrid.crack() reads.
+func crack_params() -> Dictionary:
+	return {"reach": stress_reach, "per_damage": stress_per_damage, "cap": stress_cap,
+		"open": crack_open, "spread": crack_spread, "cell": crack_cell, "warp": crack_warp}
+
+
+## The damage a carve radius came from (inverse of VoxelStructure.radius_for_damage).
+func damage_for_radius(radius: float) -> float:
+	return maxf(radius - carve_base, 0.0) / maxf(carve_per_damage, 0.0001)
 
 
 ## Strain cells per side for a grid of this voxel size.
