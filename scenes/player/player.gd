@@ -206,7 +206,7 @@ func _process(delta: float) -> void:
 		_update_lock_on()
 	_visual_offset *= exp(-net.correction_decay * delta)
 	_apply_hold(delta)
-	_visual.position = _visual_offset + Vector3.UP * _ko_hop(delta)
+	_visual.position = _visual_offset + Vector3.UP * (_ko_hop(delta) + _donut_bounce(delta))
 	_turn_body(delta)
 	_animate(delta)
 	_pin_to_thrower(delta)
@@ -302,7 +302,17 @@ func _keep_apart(horizontal: Vector3) -> Vector3:
 		var other: Vector3 = p.position_at(rewind) if rewind > 0.0 else p.global_position
 		var away := Vector3(global_position.x - other.x, 0.0, global_position.z - other.z)
 		var d: float = away.length()
-		if d >= combat.personal_space or d < 0.0001:
+		# Donut's lunge drives in to its hold distance, where the rising fist meets the gut,
+		# and stops on it (not a step past), so the catch lands at the same spacing.
+		var donut: bool = fight != null and fight.action == A.DONUT
+		var space: float = combat.donut_hold_distance if donut else combat.personal_space
+		if donut and d >= space and d < space + 0.5:
+			var n_in: Vector3 = away / d
+			var closing: float = -horizontal.dot(n_in) / float(FighterSim.TICK_RATE)
+			if closing > d - space:
+				horizontal += n_in * (closing - (d - space)) * float(FighterSim.TICK_RATE)
+			continue
+		if d >= space or d < 0.0001:
 			continue
 		var n: Vector3 = away / d
 		var into: float = horizontal.dot(n)
@@ -920,7 +930,10 @@ func _animate(delta: float) -> void:
 	_anim_action = s.action
 	if s.action == A.GRAB or s.action == A.THROWING or s.action == A.GRABBED \
 			or s.action == A.DONUT or s.action == A.DONUT_HOLD or s.action == A.IMPALED:
-		_anim_call(&"sync_track", [float(s.frame)])
+		# Donut's hold is keyed on drawn frames: the impale's and the rip's freezes held.
+		var held: bool = s.action == A.DONUT_HOLD or s.action == A.IMPALED
+		_anim_call(&"sync_track", [combat.donut_draw_frame(float(s.frame)) if held else float(s.frame)])
+	_update_impale_springs(s)
 	# Slow time slows the drawn body with the fight (both fighters at once).
 	if &"time_scale" in _animator:
 		_animator.set(&"time_scale", FighterSim.time_rate(s, combat))
@@ -954,6 +967,13 @@ func _animate(delta: float) -> void:
 ## leaves the ground (knocked into a wall).
 const KNOCKDOWN_FALL_BY: int = 40
 var _kd_flew: bool = false
+## Donut's victim: flung by the rip (until the knockdown ends), landed yet, bounce clock.
+var _donut_flung: bool = false
+var _donut_landed: bool = false
+var _bounce_t: float = -1.0
+## Impaled: pinned to the fist yet this time, and the body's turn when the arm tore out.
+var _impale_pinned: bool = false
+var _torn_turn: Vector3 = Vector3.ZERO
 
 
 ## Knocked down and not yet getting up.
@@ -978,15 +998,39 @@ func _pin_to_thrower(delta: float) -> void:
 			if d < best:
 				best = d
 				thrower = p
-	# Donut's rip pulls the fist back to the chest: from then on the body lets go of the
-	# arm (it would otherwise be dragged back through the attacker) and eases back to
-	# where it really stands, flung by the rip's knockback.
-	if thrower != null and impaled and thrower.display_fight.frame >= _animator.tuning.impale_release_frame:
+	# Donut's rip tears the fist back out: from then on the body stays where it hangs
+	# while the arm slides out of it (following the arm would drag it back through the
+	# attacker), until the rip flings it and it eases back to where it really is.
+	var torn: bool = thrower != null and impaled and _donut_frame(thrower) >= float(_animator.tuning.impale_release_frame)
+	if torn:
 		thrower = null
+	if torn and _pin_w > 0.0:
+		_visual.position += _pin_offset * _pin_w
+		_visual.rotation.y = _torn_turn.y
+		_visual.rotation.x = _torn_turn.x
+		return
 	_pin_w = move_toward(_pin_w, 1.0 if thrower != null else 0.0, delta * (_animator.tuning.pin_in_rate if thrower != null else _animator.tuning.pin_out_rate))
 	if thrower != null and impaled:
+		var first: bool = not _impale_pinned
+		_impale_pinned = true
+		if first:
+			# On at once: the fist meets the hole on the catch frame, so the pin's first
+			# correction is the spacing error (keep it under 5 cm, see --film-donut).
+			_pin_w = 1.0
 		_align_to_arm(thrower)
 		_pin_offset = _impale_offset(thrower)
+		_torn_turn = _visual.rotation
+		if first:
+			var fwd: Vector3 = Basis(Vector3.UP, thrower.facing_yaw()) * Vector3.FORWARD
+			print("[donut-pin] %s caught: the pin moves the body %.1f cm (toward the attacker %.1f, up %.1f, side %.1f)" % [display_name,
+				_pin_offset.length() * 100.0, -_pin_offset.dot(fwd) * 100.0, _pin_offset.y * 100.0, _pin_offset.dot(fwd.cross(Vector3.UP)) * 100.0])
+			var hand_n: Node3D = thrower._animator.rig.get("hand_r", null) as Node3D
+			var head_p: Node3D = _model.get_part("head")
+			var torso_p: Node3D = _model.get_part("torso")
+			if hand_n != null and head_p != null and torso_p != null:
+				var feet_y: float = _visual.global_position.y
+				print("[contact] donut_impale tagged %s: fist at %.2f m (victim neck %.2f, waist %.2f)" % [combat.donut_impale.zone_for_hit(0),
+					hand_n.global_position.y - feet_y, head_p.global_position.y - feet_y, torso_p.global_position.y - feet_y])
 	elif thrower != null:
 		var hand: Node3D = thrower._animator.rig.get("hand_l", null) as Node3D
 		var forearm: Node3D = thrower._animator.rig.get("forearm_l", null) as Node3D
@@ -998,6 +1042,8 @@ func _pin_to_thrower(delta: float) -> void:
 			# The collar, relative to the drawn body's origin (unaffected by moving it).
 			var collar: Vector3 = head.global_position - _visual.global_position + fwd * _animator.tuning.pin_collar_forward - Vector3.UP * _animator.tuning.pin_collar_drop
 			_pin_offset = grip - global_position - _visual.position - collar
+	if not impaled:
+		_impale_pinned = false
 	if _pin_w <= 0.0:
 		_pin_offset = Vector3.ZERO
 	_visual.position += _pin_offset * _pin_w
@@ -1127,8 +1173,56 @@ func _impale_offset(attacker: Player) -> Vector3:
 	# The fist's middle sits impale_fist_out past the hole's middle along the forearm, so
 	# the forearm fills the hole and the fist comes out of the back.
 	var along: Vector3 = (hand.global_position - forearm.global_position).normalized()
-	var through: Vector3 = hand.global_position - along * _animator.tuning.impale_fist_out
+	var through: Vector3 = hand.global_position - along * (_animator.tuning.impale_fist_out - _impale_knock(attacker))
 	return through - hole
+
+
+## Donut's attacker: its drawn hold frame (the freezes held), as its tracks are keyed.
+func _donut_frame(attacker: Player) -> float:
+	return combat.donut_draw_frame(float(attacker.display_fight.frame))
+
+
+## How far (metres) the impale has knocked the body out along the arm: most of
+## impale_knock already on the contact frame (so the freeze holds the shove), peaking
+## impale_knock_peak frames on, then easing back onto the fist.
+func _impale_knock(attacker: Player) -> float:
+	var t: float = _donut_frame(attacker) - float(combat.donut_impale_frame)
+	if t < 0.0:
+		return 0.0
+	var k: float = (t + 1.5) / maxf(_animator.tuning.impale_knock_peak, 0.1)
+	return _animator.tuning.impale_knock * k * exp(1.0 - k)
+
+
+## Donut's victim: which way its limb springs run (drawing only, see RigAnimator).
+func _update_impale_springs(s: FighterState) -> void:
+	if not _animator.has_method(&"set_impale_springs"):
+		return
+	if s.action == A.IMPALED:
+		_donut_flung = true
+		_donut_landed = false
+		_animator.set_impale_springs(RigAnimator.Springs.HANG)
+		return
+	if s.action != A.KNOCKDOWN or not _donut_flung or not _lying_down(s):
+		_donut_flung = s.action == A.KNOCKDOWN and _donut_flung
+		_animator.set_impale_springs(RigAnimator.Springs.OFF)
+		return
+	if _kd_flew and not _draw_air and not _donut_landed:
+		_donut_landed = true
+		_bounce_t = 0.0
+	_animator.set_impale_springs(RigAnimator.Springs.GROUND if _donut_landed else RigAnimator.Springs.FLUNG)
+
+
+## Flung off Donut's arm: one small bounce when the body first lands. Height in metres.
+func _donut_bounce(delta: float) -> float:
+	if _bounce_t < 0.0:
+		return 0.0
+	var dur: float = _animator.tuning.impale_bounce_time
+	_bounce_t += delta
+	if _bounce_t >= dur:
+		_bounce_t = -1.0
+		return 0.0
+	var v: float = _bounce_t / dur
+	return _animator.tuning.impale_bounce_height * 4.0 * v * (1.0 - v)
 
 
 ## Height of the Donut hole above the feet, in metres, on this player's model.
@@ -1302,14 +1396,18 @@ func show_hit(result: FighterSim.HitResult, from_front: bool, hitstop: float, ko
 		if _camera_rig != null:
 			_camera_rig.shake(0.15)
 		return
-	if result != FighterSim.HitResult.BLOCKED:
+	var impaled: bool = display_fight != null and display_fight.action == A.IMPALED
+	if impaled:
+		pass  # Donut's victim: its limb springs take the blow (RigAnimator.set_impale_springs)
+	elif result != FighterSim.HitResult.BLOCKED:
 		_animator.hit_by(from_front, heavy, zone)
 	else:
 		_animator.block_hit(heavy)
 	var fx: HitFxTuning = HitFx.tuning()
 	_flash(Color(1, 1, 1, fx.tint_alpha) if result != FighterSim.HitResult.BLOCKED else Color(0.5, 0.75, 1.0, fx.tint_alpha * 0.7), fx.tint_time)
 	if _camera_rig != null:
-		_camera_rig.shake(0.12 if result == FighterSim.HitResult.BLOCKED else 0.3)
+		# Impaled: the victim's screen shakes as hard as the attacker's (0.1 + hitstop).
+		_camera_rig.shake(0.12 if result == FighterSim.HitResult.BLOCKED else (maxf(0.3, 0.1 + hitstop) if impaled else 0.3))
 
 
 ## Every peer: this player's hit landed. Hitstop on the attacker too.

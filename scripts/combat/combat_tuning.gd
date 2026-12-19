@@ -212,13 +212,16 @@ extends Resource
 @export var donut_cooldown: int = 600
 ## Once caught: the fist goes through on donut_impale_frame, is ripped out on
 ## donut_rip_frame (the victim flies off), and the attacker is free at donut_total_frames.
-@export var donut_impale_frame: int = 6
-@export var donut_rip_frame: int = 52
-@export var donut_total_frames: int = 72
+## These count drawn frames, the way the review clips were timed: the impale's and the
+## rip's hitstop (the drawn bodies freeze while the fight clock runs on) are added on top
+## by donut_rip_tick() and donut_end_tick(), so a longer freeze never eats the hang.
+@export var donut_impale_frame: int = 1
+@export var donut_rip_frame: int = 34
+@export var donut_total_frames: int = 63
 @export var donut_impale: MoveData
 @export var donut_rip: MoveData
 ## Metres between centres while the victim hangs on the arm (the fist out their back).
-@export var donut_hold_distance: float = 0.55
+@export var donut_hold_distance: float = 0.6
 ## The hole left in the victim's body: radius in metres, and its centre's height above
 ## the feet as a fraction of the body's height (0.7: the abs, above the belt).
 @export var donut_hole_radius: float = 0.11
@@ -239,3 +242,37 @@ static func hamon_units(points: float) -> int:
 
 static func stamina_units(points: float) -> int:
 	return roundi(points * FighterState.STAMINA_SCALE)
+
+
+## Donut: fight frames the impale's hitstop freezes the drawn bodies for.
+func donut_impale_freeze() -> int:
+	return roundi(donut_impale.hitstop * 60.0) if donut_impale != null else 0
+
+
+## Donut: fight frames the rip's hitstop freezes the drawn bodies for.
+func donut_rip_freeze() -> int:
+	return roundi(donut_rip.hitstop * 60.0) if donut_rip != null else 0
+
+
+## Donut: the hold's fight frame the rip lands on (donut_rip_frame plus the impale freeze).
+func donut_rip_tick() -> int:
+	return donut_rip_frame + donut_impale_freeze()
+
+
+## Donut: the hold's fight frame the attacker is free on (both freezes added).
+func donut_end_tick() -> int:
+	return donut_total_frames + donut_impale_freeze() + donut_rip_freeze()
+
+
+## Donut: the drawn frame (the one the tracks are keyed on) of hold fight frame `tick`:
+## held on the impale through its freeze, and on the rip through its own.
+func donut_draw_frame(tick: float) -> float:
+	var f: float = tick
+	var fi: float = float(donut_impale_freeze())
+	if f > float(donut_impale_frame):
+		f -= minf(f - float(donut_impale_frame), fi)
+	var rip_at: float = float(donut_rip_tick())
+	if tick > rip_at:
+		f -= minf(tick - rip_at, float(donut_rip_freeze()))
+	return f
+

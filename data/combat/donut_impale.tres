@@ -13,4 +13,5 @@ hitstun = 0
 blockstun = 0
 knockback = 0.0
 move_speed_scale = 0.0
-hitstop = 0.28
+hitstop = 0.5
+hit_zones = Array[StringName]([&"gut"])

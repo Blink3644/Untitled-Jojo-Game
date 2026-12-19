@@ -447,7 +447,7 @@ func _resolve_throw(thrower: Player, m: MoveData) -> void:
 				Lobby.send(self, peer, &"_donut_hole", [target.peer_id, rip])
 	var hp_before: int = target.fight.hp
 	var before: FighterState = target.fight.copy()
-	var outcome: Dictionary = FighterSim.apply_throw_hit(target.fight, m, final)
+	var outcome: Dictionary = FighterSim.apply_throw_hit(target.fight, m, final, COMBAT.knockdown_frames)
 	var result: FighterSim.HitResult = outcome["result"]
 	if result == FighterSim.HitResult.IGNORED:
 		return
@@ -579,7 +579,9 @@ func _show_hit(args: Array) -> void:
 	var target: Player = get_player(int(args[1]))
 	var result: FighterSim.HitResult = int(args[2]) as FighterSim.HitResult
 	var damage: int = int(args[3])
-	var hitstop: float = clampf(float(args[6]), 0.0, 0.3)
+	# Hitstop is capped at 0.3 s, except Donut's impale (its long freeze is the impact).
+	var impale_hit: bool = target != null and (target.display_fight.action == FighterState.Action.IMPALED or target.fight.action == FighterState.Action.IMPALED)
+	var hitstop: float = clampf(float(args[6]), 0.0, maxf(0.3, COMBAT.donut_impale.hitstop) if impale_hit and COMBAT.donut_impale != null else 0.3)
 	if target == null:
 		return
 	# Clients learn health from state updates too; this shows it without waiting.

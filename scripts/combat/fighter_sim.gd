@@ -143,9 +143,9 @@ static func step(s: FighterState, b: FighterSim.Buttons, t: CombatTuning) -> Ste
 			s.frame += 1
 			if s.frame == t.donut_impale_frame:
 				r.hit_move = t.donut_impale
-			elif s.frame == t.donut_rip_frame:
+			elif s.frame == t.donut_rip_tick():
 				r.hit_move = t.donut_rip
-			if s.frame >= t.donut_total_frames:
+			if s.frame >= t.donut_end_tick():
 				_set_action(s, A.NONE, false)
 			else:
 				_body(s, b, t, r)
@@ -609,7 +609,7 @@ static func start_impale(attacker: FighterState, victim: FighterState, t: Combat
 		victim.barrage_cd = t.barrage_cooldown
 	_set_action(victim, A.IMPALED, true)
 	# Held until the rip; a little longer, so a lost ruling still lets go.
-	victim.stun = t.donut_rip_frame + 12
+	victim.stun = t.donut_rip_tick() + 12
 	victim.break_until = 0
 
 
@@ -634,11 +634,15 @@ static func break_throw(s: FighterState, t: CombatTuning) -> void:
 
 ## Host: the thrower's knee (`final` false, the victim stays held) or throw (`final`
 ## true, the victim flies off in hitstun). Can't be blocked. Returns like apply_hit.
-static func apply_throw_hit(victim: FighterState, m: MoveData, final: bool) -> Dictionary:
+static func apply_throw_hit(victim: FighterState, m: MoveData, final: bool, knockdown_frames: int = 60) -> Dictionary:
 	if victim.action == A.KO:
 		return {"result": HitResult.IGNORED, "damage": 0, "blocked": false}
 	victim.hp = maxi(0, victim.hp - m.damage)
-	if final:
+	if final and m.knockdown:
+		# Donut's rip: flung off the arm onto their back (CombatTuning.knockdown_frames).
+		_set_action(victim, A.KNOCKDOWN, true)
+		victim.stun = knockdown_frames
+	elif final:
 		_set_action(victim, A.HITSTUN, true)
 		victim.stun = m.hitstun
 	if victim.hp == 0:

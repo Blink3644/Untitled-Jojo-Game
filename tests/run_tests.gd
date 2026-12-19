@@ -1374,18 +1374,20 @@ func _test_donut() -> void:
 	_check(not FighterSim.can_be_grabbed(victim, Combat) and not FighterSim.can_be_grabbed(attacker, Combat), "nobody in a Donut can be grabbed")
 	var impale_at: int = -1
 	var rip_at: int = -1
-	for i: int in Combat.donut_total_frames:
+	for i: int in Combat.donut_end_tick():
 		var ar: FighterSim.StepResult = FighterSim.step(attacker, idle, Combat)
 		if ar.hit_move == Combat.donut_impale:
 			impale_at = i + 1
 		elif ar.hit_move == Combat.donut_rip:
 			rip_at = i + 1
-	_check(impale_at == Combat.donut_impale_frame and rip_at == Combat.donut_rip_frame, "impale and rip land on their frames (%d, %d)" % [impale_at, rip_at])
+	_check(impale_at == Combat.donut_impale_frame and rip_at == Combat.donut_rip_tick() and Combat.donut_rip_tick() > Combat.donut_rip_frame, "impale and rip (after the impale freeze) land on their frames (%d, %d)" % [impale_at, rip_at])
 	_check(attacker.action == FighterState.Action.NONE, "the attacker is free after the rip")
 	var hp: int = victim.hp
 	FighterSim.apply_throw_hit(victim, Combat.donut_impale, false)
-	FighterSim.apply_throw_hit(victim, Combat.donut_rip, true)
-	_check(victim.hp == hp - Combat.donut_impale.damage - Combat.donut_rip.damage and victim.action == FighterState.Action.HITSTUN, "Donut deals impale + rip and leaves them in hitstun")
+	FighterSim.apply_throw_hit(victim, Combat.donut_rip, true, Combat.knockdown_frames)
+	_check(victim.hp == hp - Combat.donut_impale.damage - Combat.donut_rip.damage and victim.action == FighterState.Action.KNOCKDOWN, "Donut deals impale + rip and knocks them down")
+	_check(is_equal_approx(Combat.donut_draw_frame(float(Combat.donut_impale_frame + Combat.donut_impale_freeze())), float(Combat.donut_impale_frame)), "Donut's drawn frame holds on the impale through its freeze")
+	_check(is_equal_approx(Combat.donut_draw_frame(float(Combat.donut_end_tick())), float(Combat.donut_total_frames)), "Donut's drawn frames end with the hold")
 	var back: FighterState = FighterState.unpack(attacker.pack())
 	_check(back != null and back.special_cd == attacker.special_cd, "special cooldown packs")
 	_check(FighterState.unpack(victim.pack()) != null, "IMPALED packs")

@@ -15,3 +15,5 @@ knockback = 11.0
 knockback_up = 3.0
 move_speed_scale = 0.0
 hitstop = 0.14
+knockdown = true
+hit_zones = Array[StringName]([&"gut"])
