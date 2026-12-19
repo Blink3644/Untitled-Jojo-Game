@@ -668,6 +668,16 @@ def retime_u(frames: list[int], settle: float = 0.0, lead: float = 0.0) -> np.nd
     return np.array(out)
 
 
+def window_w(uu: np.ndarray, fx: dict) -> np.ndarray:
+    """0..1 weight over track time: eases in over fx["in"] = [u0, u1], holds, and eases
+    out over fx["out"] = [u2, u3] (smoothstep both ways)."""
+    a0, a1 = fx["in"]
+    b0, b1 = fx["out"]
+    w_in = np.clip((uu - a0) / max(a1 - a0, 1e-6), 0.0, 1.0)
+    w_out = np.clip((uu - b0) / max(b1 - b0, 1e-6), 0.0, 1.0)
+    return (w_in * w_in * (3 - 2 * w_in)) * (1.0 - w_out * w_out * (3 - 2 * w_out))
+
+
 def build(spec: dict, bvh_path: str, args: argparse.Namespace) -> dict:
     sk = bvh.load(bvh_path)
     frames = [int(x) for x in spec["frames"]]
@@ -690,11 +700,7 @@ def build(spec: dict, bvh_path: str, args: argparse.Namespace) -> dict:
         stance = stance_pose()
         uu = retime_u(frames, float(spec.get("settle", 0.0)), float(spec.get("lead", 0.0)))
         for p_, fx in fixed.items():
-            a0, a1 = fx["in"]
-            b0, b1 = fx["out"]
-            w_in = np.clip((uu - a0) / max(a1 - a0, 1e-6), 0.0, 1.0)
-            w_out = np.clip((uu - b0) / max(b1 - b0, 1e-6), 0.0, 1.0)
-            w = (w_in * w_in * (3 - 2 * w_in)) * (1.0 - w_out * w_out * (3 - 2 * w_out))
+            w = window_w(uu, fx)
             base = stance.get(p_, np.zeros(3))
             eul[p_] = base[None, :] + (np.asarray(fx["pose"], dtype=float) - base)[None, :] * w[:, None]
     # offset: degrees added to a part over a window (same "in"/"out" easing as fixed), for a
@@ -704,12 +710,7 @@ def build(spec: dict, bvh_path: str, args: argparse.Namespace) -> dict:
     uu = retime_u(frames, float(spec.get("settle", 0.0)), float(spec.get("lead", 0.0)))
     for p_, fxs in spec.get("offset", {}).items():
         for fx in (fxs if isinstance(fxs, list) else [fxs]):
-            a0, a1 = fx["in"]
-            b0, b1 = fx["out"]
-            w_in = np.clip((uu - a0) / max(a1 - a0, 1e-6), 0.0, 1.0)
-            w_out = np.clip((uu - b0) / max(b1 - b0, 1e-6), 0.0, 1.0)
-            w = (w_in * w_in * (3 - 2 * w_in)) * (1.0 - w_out * w_out * (3 - 2 * w_out))
-            eul[p_] = eul[p_] + np.asarray(fx["pose"], dtype=float)[None, :] * w[:, None]
+            eul[p_] = eul[p_] + np.asarray(fx["pose"], dtype=float)[None, :] * window_w(uu, fx)[:, None]
     # knee_lock: the most a knee may open (shin X, degrees, <= 0), for a take whose knee
     # snaps past straight at full extension (the rig's knee would bend backwards).
     if "knee_lock" in spec:
@@ -734,6 +735,13 @@ def build(spec: dict, bvh_path: str, args: argparse.Namespace) -> dict:
         rise, yaw = clip.support_foot(support)
         heel = np.clip(rise / args.heel_lift, 0.0, 1.0)
         turn = yaw
+        # pivot: {"turn": degrees, "heel": 0..1, "in", "out"} added to the support foot,
+        # for a take whose kicker doesn't turn on the standing foot (141_14).
+        pv = spec.get("pivot")
+        if pv:
+            w = window_w(u, pv)
+            turn = turn + float(pv.get("turn", 0.0)) * w
+            heel = np.clip(heel + float(pv.get("heel", 0.0)) * w, 0.0, 1.0)
         chans.append(np.stack([heel * 20.0, turn, np.zeros_like(turn)], axis=1))
         tol.append(np.array([1.0, args.tolerance, 1.0]))
     vals = np.concatenate(chans, axis=1)

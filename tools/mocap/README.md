@@ -112,6 +112,9 @@ Fields for a noisy take (low_kick_141_14 uses all of them):
   and its hinge angle, for marker jitter (141_14's thigh twist jumped 20° a frame).
 - `lead` (u): the mocap startup begins at that u, after a key at the stance, so the move
   eases out of our stance first.
+- `pivot`: `{"turn": degrees, "heel": 0..1, "in", "out"}` added to the support foot's
+  turn and heel lift, for a kicker who doesn't pivot on the standing foot (141_14: +60,
+  heel +0.3, from the round kick 135_07's 77 deg).
 
 A non-CMU BVH works too: `retarget.py file.bvh --frames a,b,c,d --side r --name x`, but
 the joint names in `PARTS` are CMU's (cgspeed conversion); other skeletons need a name map.

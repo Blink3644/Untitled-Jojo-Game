@@ -1202,10 +1202,16 @@ func _snap_kick_u(kick: String, f: float, st: float, hold: float, rest: float) -
 		var c0: float = minf(float(tuning.get(kick + "_chamber_frames")), st - 2.0)
 		var c1: float = minf(c0 + float(tuning.get(kick + "_chamber_hold")), st - 1.0)
 		if f < c0:
-			return f / c0 * chamber_u
+			# windup_ease < 1 front-loads the wind-up, so the chamber swing (the low kick's
+			# mocap foot is fastest there) doesn't outrun the whip.
+			var wind_p: float = float(tuning.get(kick + "_windup_ease")) if kick + "_windup_ease" in tuning else 1.0
+			return pow(f / c0, wind_p) * chamber_u
 		if f < c1:
 			return lerpf(chamber_u, chamber_end_u, (f - c0) / (c1 - c0))
-		return lerpf(chamber_end_u, 1.0, (f - c1) / (st - c1))
+		# The whip into contact: whip_ease > 1 starts it slower and lands it faster (the
+		# low kick's mocap foot slows into full extension; this keeps it speeding up).
+		var ease_p: float = float(tuning.get(kick + "_whip_ease")) if kick + "_whip_ease" in tuning else 1.0
+		return lerpf(chamber_end_u, 1.0, pow((f - c1) / (st - c1), ease_p))
 	if f < st + hold:
 		return 1.0 + (f - st) / hold
 	var r: float = f - st - hold
