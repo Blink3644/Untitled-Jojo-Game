@@ -82,13 +82,47 @@ func _process(delta: float) -> void:
 		elif back_here.dot(to_centre) < -2.0:
 			_film_sign = -_film_sign
 		rotation = Vector3(deg_to_rad(-8.0), yaw + PI * 0.5 * _film_sign, 0.0)
+	if Lobby.film_donut and lock_target != null and is_instance_valid(lock_target):
+		_film_close(delta)
 	# Shake: a quick random nudge that dies away.
 	_shake = maxf(0.0, _shake - delta * tuning.shake_decay)
 	# Locked on, the camera slides right so your own body doesn't hide the opponent.
-	var side_goal: float = tuning.lock_side_offset if lock_target != null and not film_side else 0.0
+	var side_goal: float = tuning.lock_side_offset if lock_target != null and not film_side and not Lobby.film_donut else 0.0
 	_side = lerpf(_side, side_goal, 1.0 - exp(-6.0 * delta))
 	_camera.h_offset = _side + randf_range(-1.0, 1.0) * _shake * 0.25
 	_camera.v_offset = randf_range(-1.0, 1.0) * _shake * 0.25
+
+
+## Dev (--film-donut): close on the target from behind its shoulder, looking the way it
+## faces, at gut height. Eases after it so knockback doesn't whip the view.
+func _film_close(delta: float) -> void:
+	var body: Node3D = lock_target.get_node_or_null(^"Visual") as Node3D
+	if body == null:
+		body = lock_target
+	var goal: Vector3 = body.global_position + Vector3.UP * 1.2
+	if Lobby.film_dist > 2.3 and _target != null:
+		# Wide: framed on the middle of the two fighters.
+		goal = (body.global_position + _target.global_position) * 0.5 + Vector3.UP * 1.0
+	var k: float = 1.0 - exp(-10.0 * delta)
+	# The view doesn't turn while the target hangs on the arm, so the hold reads.
+	var victim := lock_target as Player
+	var turn: float = k
+	if victim != null and victim.display_fight != null and victim.display_fight.action == FighterState.Action.IMPALED:
+		turn = 0.0
+	if _film_at == Vector3.INF:
+		_film_at = goal
+	_film_at = _film_at.lerp(goal, k)
+	# Their facing, not the drawn body (which turns to lie along the arm when impaled).
+	var base_yaw: float = victim.facing_yaw() if victim != null else body.global_rotation.y
+	_film_yaw = lerp_angle(_film_yaw, base_yaw + deg_to_rad(Lobby.film_donut_angle), turn)
+	global_position = _film_at
+	rotation = Vector3(deg_to_rad(-4.0), _film_yaw, 0.0)
+	_arm.spring_length = Lobby.film_dist
+	_camera.fov = 40.0 if Lobby.film_dist <= 2.3 else 50.0
+
+
+var _film_at: Vector3 = Vector3.INF
+var _film_yaw: float = 0.0
 
 
 ## Shakes the camera (strength about 0.1 for a light hit, 0.3 for a heavy one).

@@ -30,6 +30,7 @@ func _initialize() -> void:
 	_test_kicks()
 	_test_barrage_clash()
 	_test_grab()
+	_test_donut()
 	_test_cpu_brain()
 	_test_hit_geometry()
 	_test_hit_zones()
@@ -1336,6 +1337,92 @@ func _test_grab() -> void:
 	# New actions pack and unpack.
 	var back: FighterState = FighterState.unpack(victim.pack())
 	_check(back != null and back.action == FighterState.Action.GRABBED, "GRABBED packs")
+
+
+func _test_donut() -> void:
+	var idle := _buttons()
+	var special := _buttons()
+	special.special = true
+	var d: MoveData = Combat.donut
+	_check(d != null and Combat.donut_impale != null and Combat.donut_rip != null, "Donut moves load")
+	# Pressing special starts the lunge and the cooldown; it checks a catch each active frame.
+	var s := FighterState.new()
+	FighterSim.reset(s, Combat)
+	var r: FighterSim.StepResult = FighterSim.step(s, special, Combat)
+	_check(s.action == FighterState.Action.DONUT and r.used_special and s.special_cd > 0, "Donut starts and goes on cooldown")
+	_check(FighterSim.is_reaching(s, Combat), "Donut in its lunge counts as a grab reaching (a grab meeting it breaks)")
+	var checks: int = _run(s, idle, d.startup + d.active)
+	_check(checks == d.active, "Donut checks a catch on each active frame (%d)" % checks)
+	_run(s, idle, d.recovery)
+	_check(s.action == FighterState.Action.NONE, "a whiffed Donut ends after its recovery")
+	FighterSim.step(s, special, Combat)
+	_check(s.action == FighterState.Action.NONE, "Donut can't be used again while on cooldown")
+	_run(s, idle, Combat.donut_cooldown)
+	FighterSim.step(s, special, Combat)
+	_check(s.action == FighterState.Action.DONUT, "Donut is back after its cooldown")
+	# Caught: impale, then rip, on their frames; the victim can't break out.
+	var attacker := FighterState.new()
+	FighterSim.reset(attacker, Combat)
+	var victim := FighterState.new()
+	FighterSim.reset(victim, Combat)
+	FighterSim.start_impale(attacker, victim, Combat)
+	_check(attacker.action == FighterState.Action.DONUT_HOLD and victim.action == FighterState.Action.IMPALED and victim.is_stunned(), "a Donut catch impales")
+	var grab := _buttons()
+	grab.grab = true
+	var vr: FighterSim.StepResult = FighterSim.step(victim, grab, Combat)
+	_check(not vr.broke_free and victim.action == FighterState.Action.IMPALED, "Donut can't be broken like a grab")
+	_check(not FighterSim.can_be_grabbed(victim, Combat) and not FighterSim.can_be_grabbed(attacker, Combat), "nobody in a Donut can be grabbed")
+	var impale_at: int = -1
+	var rip_at: int = -1
+	for i: int in Combat.donut_end_tick():
+		var ar: FighterSim.StepResult = FighterSim.step(attacker, idle, Combat)
+		if ar.hit_move == Combat.donut_impale:
+			impale_at = i + 1
+		elif ar.hit_move == Combat.donut_rip:
+			rip_at = i + 1
+	_check(impale_at == Combat.donut_impale_frame and rip_at == Combat.donut_rip_tick() and Combat.donut_rip_tick() > Combat.donut_rip_frame, "impale and rip (after the impale freeze) land on their frames (%d, %d)" % [impale_at, rip_at])
+	_check(attacker.action == FighterState.Action.NONE, "the attacker is free after the rip")
+	var hp: int = victim.hp
+	FighterSim.apply_throw_hit(victim, Combat.donut_impale, false)
+	FighterSim.apply_throw_hit(victim, Combat.donut_rip, true, Combat.knockdown_frames)
+	_check(victim.hp == hp - Combat.donut_impale.damage - Combat.donut_rip.damage and victim.action == FighterState.Action.KNOCKDOWN, "Donut deals impale + rip and knocks them down")
+	_check(is_equal_approx(Combat.donut_draw_frame(float(Combat.donut_impale_frame + Combat.donut_impale_freeze())), float(Combat.donut_impale_frame)), "Donut's drawn frame holds on the impale through its freeze")
+	_check(is_equal_approx(Combat.donut_draw_frame(float(Combat.donut_end_tick())), float(Combat.donut_total_frames)), "Donut's drawn frames end with the hold")
+	var back: FighterState = FighterState.unpack(attacker.pack())
+	_check(back != null and back.special_cd == attacker.special_cd, "special cooldown packs")
+	_check(FighterState.unpack(victim.pack()) != null, "IMPALED packs")
+	# Switched off: the button does nothing.
+	var off: CombatTuning = Combat.duplicate()
+	off.donut_enabled = false
+	var o := FighterState.new()
+	FighterSim.reset(o, off)
+	FighterSim.step(o, special, off)
+	_check(o.action == FighterState.Action.NONE, "Donut switched off does nothing")
+	# The hole: a front-to-back tunnel through a solid block, rim recoloured.
+	var block := PackedByteArray()
+	for x: int in 8:
+		for y: int in 10:
+			for z: int in 10:
+				block.append_array([x, y, z, 1])
+	var pal := PackedColorArray()
+	pal.resize(256)
+	var model: Dictionary = {"size": Vector3i(8, 10, 10), "voxels": block, "palette": pal}
+	var line: Vector2 = CharacterModel._hole_line(model, 0.5)
+	_check(is_equal_approx(line.x, 5.0) and is_equal_approx(line.y, 5.0), "the hole is centred on the body (%s)" % line)
+	var carved: Dictionary = CharacterModel.carve_hole(model, line, 2.0, 1.0, Color.RED)
+	var left: int = (carved["voxels"] as PackedByteArray).size() / 4
+	_check(left < 800 and left > 600 and left % 8 == 0, "the hole goes all the way through (%d of 800 left)" % left)
+	var rim: int = 0
+	for i: int in left:
+		if (carved["voxels"] as PackedByteArray)[i * 4 + 3] != 1:
+			rim += 1
+	_check(rim > 0 and (carved["palette"] as PackedColorArray)[254] == Color.RED, "the hole has a rim")
+	var gore: Dictionary = CharacterModel.carve_hole(model, line, 2.0, 1.0, Color.RED, true)
+	var shades: Dictionary = {}
+	for i: int in (gore["voxels"] as PackedByteArray).size() / 4:
+		shades[(gore["voxels"] as PackedByteArray)[i * 4 + 3]] = true
+	_check(shades.size() >= 4, "the gory hole mixes blood and flesh shades (%d colours)" % shades.size())
+	_check(CharacterModel.carve_hole(model, line, 2.0, 1.0, Color.RED, true)["voxels"] == gore["voxels"], "the gory hole is the same every time (every peer sees one wound)")
 
 
 func _test_changelog() -> void:

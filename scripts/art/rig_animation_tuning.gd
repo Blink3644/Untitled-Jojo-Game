@@ -435,6 +435,49 @@ extends Resource
 @export var pin_collar_drop: float = 0.1
 @export var pin_in_rate: float = 20.0
 @export var pin_out_rate: float = 6.0
+## Donut (experimental special): the attacker's lunge, chamber and straight punch, then
+## whiff if nothing was caught (frames from the start of the move).
+@export var donut_track: Array = []
+## The attacker from the catch: the fist goes through, lifts them, rips back out.
+@export var donut_hold_track: Array = []
+## The impaled fighter from the catch: doubled over the arm, hanging, then torn off.
+@export var impaled_track: Array = []
+## Impaled, the attacker's wrist sits this far past the middle of the hole (metres), so
+## the forearm fills the hole and the fist is out of the back. Less puts the body farther
+## out along the arm, away from the attacker.
+@export var impale_fist_out: float = 0.12
+## Donut: how far (degrees) the impaled body may tilt to lie along a raised or lowered
+## punching arm. It always turns fully round the vertical to face along the arm.
+@export var impale_max_tilt: float = 12.0
+## Donut: the attacker's drawn hold frame (see CombatTuning.donut_draw_frame) from which
+## the impaled body stops following the arm and stays where it is while the fist tears
+## back out of it, until the rip flings it. Must be no later than the frame
+## donut_hold_track starts pulling the fist back (27), or the body is dragged back
+## through the attacker.
+@export var impale_release_frame: int = 27
+## Donut: the blow shoves the body this far (metres) out along the arm on the contact
+## frame (so the freeze holds it), peaking impale_knock_peak drawn frames on, then it
+## settles back onto the fist.
+@export var impale_knock: float = 0.2
+@export var impale_knock_peak: float = 3.0
+## Donut: the impaled body's limbs chase their pose through a damped spring per part
+## (stiffness, damping), so they lag, overshoot and settle; stiffer once on the ground.
+## Drawing only.
+@export var impale_limb_k: float = 70.0
+@export var impale_limb_damp: float = 7.0
+@export var impale_limb_k_ground: float = 140.0
+@export var impale_limb_damp_ground: float = 13.0
+## Donut: while hanging, a slow sway (degrees) that fades to this fraction over
+## impale_sway_fade frames, and weak leg twitches on these drawn frames after the catch.
+@export var impale_sway: float = 1.0
+@export var impale_sway_fade: float = 40.0
+@export var impale_twitch_frames: PackedInt32Array = PackedInt32Array([22, 35])
+## Donut: flung off the arm, the body bounces once this high (metres) over this long
+## (seconds) when it first lands.
+@export var impale_bounce_height: float = 0.04
+@export var impale_bounce_time: float = 0.14
+## Body height (metres) the Donut hole's height fraction is taken of.
+@export var impale_body_height: float = 1.9
 
 @export_group("Weight")
 ## Successive breaking: as a reaction settles, each link down the chain (hips, torso,

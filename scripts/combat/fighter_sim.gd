@@ -36,6 +36,7 @@ class StepResult:
 	var used_kick: bool = false
 	var used_dash: bool = false
 	var used_grab: bool = false
+	var used_special: bool = false
 	## Set when a caught fighter breaks the grab this tick (it is already in blockstun);
 	## the host then lets go of the thrower and pushes both apart (Arena.break_throw).
 	var broke_free: bool = false
@@ -55,6 +56,8 @@ class Buttons:
 	var grab: bool = false
 	## Buffered press: a front kick, or a low kick with the stick held away from the facing.
 	var kick: bool = false
+	## Buffered press: the special move (Donut), when it's off cooldown.
+	var special: bool = false
 	var barrage: bool = false
 	var guard: bool = false
 	## Held: breathe to charge Hamon (attacks spend it whenever the meter is high enough).
@@ -93,6 +96,7 @@ static func step(s: FighterState, b: FighterSim.Buttons, t: CombatTuning) -> Ste
 	s.breath_cd = maxi(0, s.breath_cd - 1)
 	s.dash_grace = maxi(0, s.dash_grace - 1)
 	s.rush_answer = maxi(0, s.rush_answer - 1)
+	s.special_cd = maxi(0, s.special_cd - 1)
 	_track_guard_button(s, b, t)
 	# Hamon fades whenever you aren't breathing (stunned or knocked out too).
 	if s.action != A.BREATHE:
@@ -116,7 +120,7 @@ static func step(s: FighterState, b: FighterSim.Buttons, t: CombatTuning) -> Ste
 					return r
 			else:
 				_set_action(s, A.NONE, false)
-		A.JAB, A.HEAVY, A.HAMON_STRIKE, A.HAMON_SPECIAL, A.DASH_JAB, A.DASH_HEAVY, A.GRAB, A.BARRAGE_FINISHER, A.FRONT_KICK, A.LOW_KICK, A.ROUND_KICK:
+		A.JAB, A.HEAVY, A.HAMON_STRIKE, A.HAMON_SPECIAL, A.DASH_JAB, A.DASH_HEAVY, A.GRAB, A.BARRAGE_FINISHER, A.FRONT_KICK, A.LOW_KICK, A.ROUND_KICK, A.DONUT:
 			s.frame += 1
 			if s.frame >= move_of(s, t).total_frames():
 				_set_action(s, A.NONE, false)
@@ -133,6 +137,26 @@ static func step(s: FighterState, b: FighterSim.Buttons, t: CombatTuning) -> Ste
 			else:
 				_body(s, b, t, r)
 				return r
+		A.DONUT_HOLD:
+			# Fist through the victim's gut: it goes in, hangs there, then is ripped out.
+			# The host applies both to whoever is impaled (Arena.resolve_throw).
+			s.frame += 1
+			if s.frame == t.donut_impale_frame:
+				r.hit_move = t.donut_impale
+			elif s.frame == t.donut_rip_tick():
+				r.hit_move = t.donut_rip
+			if s.frame >= t.donut_end_tick():
+				_set_action(s, A.NONE, false)
+			else:
+				_body(s, b, t, r)
+				return r
+		A.IMPALED:
+			# No break: once the fist is through, it's through. Let go if the rip never comes.
+			s.frame += 1
+			if s.frame >= s.stun:
+				_set_action(s, A.NONE, false)
+			_body(s, b, t, r)
+			return r
 		A.GRABBED:
 			s.frame += 1
 			if s.frame <= s.break_until and b.grab:
@@ -195,6 +219,11 @@ static func step(s: FighterState, b: FighterSim.Buttons, t: CombatTuning) -> Ste
 		else:
 			s.dash_yaw = wrapf(b.face + PI, -PI, PI)
 		r.used_dash = true
+	elif b.special and free and has_stamina and can_donut(s, t):
+		_set_action(s, A.DONUT, true)
+		_spend(s, t, t.donut_stamina)
+		s.special_cd = t.donut_cooldown
+		r.used_special = true
 	elif b.grab and free and has_stamina and t.grab != null:
 		_set_action(s, A.GRAB, true)
 		_spend(s, t, t.grab_stamina)
@@ -274,7 +303,7 @@ static func step(s: FighterState, b: FighterSim.Buttons, t: CombatTuning) -> Ste
 ## can call it on the ticks that don't advance the fight).
 static func _body(s: FighterState, b: FighterSim.Buttons, t: CombatTuning, r: StepResult) -> void:
 	match s.action:
-		A.KO, A.HITSTUN, A.BLOCKSTUN, A.GUARD_BROKEN, A.STAGGERED, A.CLASH, A.THROWING, A.GRABBED, A.KNOCKDOWN:
+		A.KO, A.HITSTUN, A.BLOCKSTUN, A.GUARD_BROKEN, A.STAGGERED, A.CLASH, A.THROWING, A.GRABBED, A.KNOCKDOWN, A.DONUT_HOLD, A.IMPALED:
 			_freeze(r)
 		A.NONE:
 			r.can_sprint = s.stamina > 0
@@ -361,6 +390,8 @@ static func move_of(s: FighterState, t: CombatTuning) -> MoveData:
 			return t.low_kick
 		A.ROUND_KICK:
 			return t.round_kick
+		A.DONUT:
+			return t.donut
 	return null
 
 
@@ -551,15 +582,35 @@ static func can_be_grabbed(s: FighterState, t: CombatTuning) -> bool:
 			return true
 		A.DASH:
 			return not is_invulnerable(s, t)
-		A.KO, A.HITSTUN, A.BLOCKSTUN, A.GUARD_BROKEN, A.STAGGERED, A.CLASH, A.THROWING, A.GRABBED, A.BARRAGE, A.DASH_BARRAGE, A.KNOCKDOWN:
+		A.KO, A.HITSTUN, A.BLOCKSTUN, A.GUARD_BROKEN, A.STAGGERED, A.CLASH, A.THROWING, A.GRABBED, A.BARRAGE, A.DASH_BARRAGE, A.KNOCKDOWN, \
+				A.DONUT_HOLD, A.IMPALED:
 			return false
 	var m: MoveData = move_of(s, t)
 	return m != null and s.frame >= m.startup + m.active
 
 
-## Whether this fighter's grab is in its catch (startup or active), for a grab meeting a grab.
+## Whether this fighter's grab (or Donut) is in its catch (startup or active), for a grab
+## meeting a grab.
 static func is_reaching(s: FighterState, t: CombatTuning) -> bool:
+	if s.action == A.DONUT:
+		return t.donut != null and s.frame < t.donut.startup + t.donut.active
 	return s.action == A.GRAB and t.grab != null and s.frame < t.grab.startup + t.grab.active
+
+
+## Whether Donut can start now: switched on, set up, and off cooldown.
+static func can_donut(s: FighterState, t: CombatTuning) -> bool:
+	return t.donut_enabled and t.donut != null and t.donut_impale != null and t.donut_rip != null and s.special_cd == 0
+
+
+## Host: a Donut caught `victim`. The fist goes through and holds them up until the rip.
+static func start_impale(attacker: FighterState, victim: FighterState, t: CombatTuning) -> void:
+	_set_action(attacker, A.DONUT_HOLD, true)
+	if victim.is_barrage():
+		victim.barrage_cd = t.barrage_cooldown
+	_set_action(victim, A.IMPALED, true)
+	# Held until the rip; a little longer, so a lost ruling still lets go.
+	victim.stun = t.donut_rip_tick() + 12
+	victim.break_until = 0
 
 
 ## Host: a grab caught `victim`. The thrower holds it for the knee and the throw.
@@ -583,11 +634,15 @@ static func break_throw(s: FighterState, t: CombatTuning) -> void:
 
 ## Host: the thrower's knee (`final` false, the victim stays held) or throw (`final`
 ## true, the victim flies off in hitstun). Can't be blocked. Returns like apply_hit.
-static func apply_throw_hit(victim: FighterState, m: MoveData, final: bool) -> Dictionary:
+static func apply_throw_hit(victim: FighterState, m: MoveData, final: bool, knockdown_frames: int = 60) -> Dictionary:
 	if victim.action == A.KO:
 		return {"result": HitResult.IGNORED, "damage": 0, "blocked": false}
 	victim.hp = maxi(0, victim.hp - m.damage)
-	if final:
+	if final and m.knockdown:
+		# Donut's rip: flung off the arm onto their back (CombatTuning.knockdown_frames).
+		_set_action(victim, A.KNOCKDOWN, true)
+		victim.stun = knockdown_frames
+	elif final:
 		_set_action(victim, A.HITSTUN, true)
 		victim.stun = m.hitstun
 	if victim.hp == 0:
@@ -619,6 +674,7 @@ static func reset(s: FighterState, t: CombatTuning) -> void:
 	s.barrage_held = 0
 	s.tap_cd = 0
 	s.break_until = 0
+	s.special_cd = 0
 
 
 ## Host: a blow that would knock this fighter out leaves it on 1 hp in hitstun instead

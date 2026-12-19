@@ -29,6 +29,12 @@ var sim_latency_ms: int = 0
 var bot_mode: bool = false
 ## --bot-focus=grab: the bots stage one mechanic for demo videos (see Player._bot_input).
 var bot_focus: String = ""
+## Dev (--film-donut): the camera films the locked-on target close up from behind its
+## shoulder, so Donut's fist out of the back and the hole show; no lock-on dot.
+var film_donut: bool = false
+var film_donut_angle: float = 22.0
+## Dev, --film-dist=M: --film-donut's camera distance, framed on both fighters when wide.
+var film_dist: float = 2.3
 ## Vs CPU: the difficulty (CpuBrain.Difficulty) of the CPU opponent the next hosted arena
 ## starts with, or -1 for none. Set by the main menu's VS CPU button, or --cpu=N.
 var start_cpu: int = -1
@@ -84,8 +90,12 @@ func _ready() -> void:
 		Engine.time_scale = 1.0 / n
 		Engine.physics_ticks_per_second = FighterSim.TICK_RATE / n
 	film_side = args.has("record-side")
+	film_donut = args.has("film-donut")
+	# --film-donut=<degrees>: how far round from behind the target (90: side on).
+	film_donut_angle = float(args.get("film-donut", "22")) if args.get("film-donut", "") != "" else 22.0
 	# --record-side=1 / -1 keeps the camera on one side (default: the roomier side).
 	film_side_fixed = signi(args.get("record-side", "0").to_int())
+	film_dist = float(args.get("film-dist", "2.3"))
 	if args.has("record"):
 		var rec := FrameRecorder.new()
 		rec.out_dir = args["record"]
