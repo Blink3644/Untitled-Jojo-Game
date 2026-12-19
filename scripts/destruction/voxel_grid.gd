@@ -185,10 +185,51 @@ func roughen(axis: int, plane: int, lo: Vector3i, hi: Vector3i, depth: float, se
 						break
 
 
+## Where a loose part breaks off: instead of a flat face along the cell grid, the crack
+## wanders. Per column across the face, smooth noise (on a `scale`-voxel lattice) says
+## how far the break sits from the plane, up to `depth` voxels either way: voxels on the
+## standing side go with the piece (take) or voxels on the piece's side stay (leave).
+## piece_side: 0 = the piece is on the +axis side of the plane, 1 = the -axis side.
+func interlock(axis: int, plane: int, lo: Vector3i, hi: Vector3i, depth: int, scale: int, seed: int, piece_side: int, take: PackedInt32Array, leave: PackedInt32Array) -> void:
+	var u: int = (axis + 1) % 3
+	var v: int = (axis + 2) % 3
+	var strides := Vector3i(1, size.x, size.x * size.y)
+	var sa: int = strides[axis]
+	var na: int = size[axis]
+	var p := Vector3i.ZERO
+	p[axis] = plane
+	for b: int in range(maxi(lo[v], 0), mini(hi[v], size[v])):
+		p[v] = b
+		for a: int in range(maxi(lo[u], 0), mini(hi[u], size[u])):
+			p[u] = a
+			var base: int = p.x * strides.x + p.y * strides.y + p.z * strides.z
+			var o: int = roundi(depth * (2.0 * noise_at(p.x, p.y, p.z, seed, scale) - 1.0))
+			if o == 0:
+				continue
+			# o > 0: the crack sits on the standing side, o < 0: inside the piece.
+			var into_standing: bool = o > 0
+			var side_plus: bool = (piece_side == 1) == into_standing
+			for d: int in absi(o):
+				var c: int = plane + d if side_plus else plane - 1 - d
+				if c < 0 or c >= na:
+					break
+				var i: int = base + (c - plane) * sa
+				if data[i] == 0:
+					break
+				if into_standing:
+					take.push_back(i)
+				else:
+					leave.push_back(i)
+
+
 ## Smooth deterministic noise in 0..1: trilinear value noise on a 3-voxel lattice plus
 ## a little per-voxel grain, so hole edges are ragged but not speckled.
 static func _noise(x: int, y: int, z: int, seed: int) -> float:
-	var s: int = 3
+	return noise_at(x, y, z, seed, 3)
+
+
+## Smooth value noise in 0..1 on an s-voxel lattice (plus the same light grain).
+static func noise_at(x: int, y: int, z: int, seed: int, s: int) -> float:
 	var gx: int = floori(x / float(s))
 	var gy: int = floori(y / float(s))
 	var gz: int = floori(z / float(s))
@@ -236,6 +277,40 @@ func extract(indices: PackedInt32Array, bytes: PackedByteArray) -> VoxelGrid:
 	for k: int in indices.size():
 		var v: Vector3i = coords(indices[k]) - lo
 		g.data[g.index(v.x, v.y, v.z)] = bytes[k]
+	return g
+
+
+## A copy cropped to its solid voxels, the crop snapped outward to multiples of step
+## (so cell-aligned data stays cell-aligned) and never past this grid. Same world
+## placement: origin moves with the crop. Returns self when nothing would be cut.
+func trimmed(step: int) -> VoxelGrid:
+	var lo := size
+	var hi := Vector3i(-1, -1, -1)
+	var sx: int = size.x
+	var sxy: int = sx * size.y
+	for i: int in data.size():
+		if data[i] != 0:
+			var v := Vector3i(i % sx, (i / sx) % size.y, i / sxy)
+			lo = lo.min(v)
+			hi = hi.max(v)
+	if hi.x < 0:
+		return self
+	var st: int = maxi(step, 1)
+	lo = Vector3i(lo.x / st * st, lo.y / st * st, lo.z / st * st)
+	var end := Vector3i(ceili((hi.x + 1) / float(st)) * st, ceili((hi.y + 1) / float(st)) * st, ceili((hi.z + 1) / float(st)) * st).min(size)
+	var n: Vector3i = end - lo
+	if n == size:
+		return self
+	var g := VoxelGrid.new(n, voxel_size, origin + Vector3(lo) * voxel_size)
+	g.materials = materials.duplicate()
+	var gx: int = n.x
+	var gxy: int = gx * n.y
+	for z: int in n.z:
+		for y: int in n.y:
+			var src: int = lo.x + (lo.y + y) * sx + (lo.z + z) * sxy
+			var dst: int = y * gx + z * gxy
+			for x: int in n.x:
+				g.data[dst + x] = data[src + x]
 	return g
 
 

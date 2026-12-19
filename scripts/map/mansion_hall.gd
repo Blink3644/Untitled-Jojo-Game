@@ -17,12 +17,19 @@ const HALF_Z: float = 11.0
 const CEILING: float = 11.0
 const WALL_T: float = 0.6
 const GALLERY_Y: float = 5.0
+const GALLERY_SLAB_T: float = 0.25    # timber gallery floor thickness (m)
+const SLAB_BOTTOM: float = GALLERY_Y - GALLERY_SLAB_T
+const BEAM_TOP: float = SLAB_BOTTOM + 0.05        # the stone beam under the slab's front edge
+const BEAM_BOTTOM: float = BEAM_TOP - 0.45        # columns stop here
 const GALLERY_EDGE: float = 9.0        # galleries run from |x| = 9 to the side walls
 const COLUMN_X: float = 9.4
 const COLUMN_Z: Array[float] = [-6.5, -2.0, 2.5, 7.0]
 const COLUMN_W: float = 0.7
 const BREAK_COLUMN: Vector2 = Vector2(9.4, 2.5)   # x, z of the one collapsible column
 const SIDE_WINDOWS_Z: Array[float] = [-5.0, 0.0, 5.0]
+const WINDOW_SILL: float = 6.0       # side window bottoms; the east wall below is breakable stone
+const GARDEN_X: float = 19.0         # the east garden runs from the wall out to here
+const GARDEN_HALF_Z: float = 9.0
 
 const MOON_DIR: Vector3 = Vector3(-0.035, -0.259, 0.965)  # a low moon in the north, seen through the great window
 
@@ -190,8 +197,16 @@ func _build_shell() -> void:
 	for sx: float in [-1.0, 1.0]:
 		var openings: Array = []
 		for z: float in SIDE_WINDOWS_Z:
-			openings.append([z, 2.2, 6.0, 9.0])
-		_wall_along_z(sx * HALF_X, sx, openings)
+			openings.append([z, 2.2, WINDOW_SILL, 9.0])
+		if sx > 0.0:
+			# East wall: solid stone up to the window sills (it can be broken through into
+			# the garden), plaster with the windows above.
+			k.span(&"stone", Vector3(HALF_X, 0, -HALF_Z), Vector3(HALF_X + WALL_T, WINDOW_SILL, HALF_Z))
+			for sz: float in [-1.0, 1.0]:   # the corners, where it meets the end walls
+				k.span(&"stone", Vector3(HALF_X, 0, sz * HALF_Z), Vector3(HALF_X + WALL_T, WINDOW_SILL, sz * (HALF_Z + WALL_T)))
+			_wall_along_z(HALF_X, 1.0, openings, WINDOW_SILL)
+		else:
+			_wall_along_z(-HALF_X, -1.0, openings)
 	# North wall: one great window behind the stair landing.
 	_wall_along_x(-HALF_Z, -1.0, [[0.0, 3.6, 4.2, 8.0]])
 	# South wall: entrance doors (closed, so solid) and two upper windows.
@@ -223,7 +238,8 @@ func _build_shell() -> void:
 
 ## A wall on the plane x = x_face (interior face), running along z. sign = outward side.
 ## openings: [centre_z, width, bottom_y, spring_y] of each arched window.
-func _wall_along_z(x_face: float, sign: float, openings: Array) -> void:
+## from_y: the wall starts this high (something else fills it below).
+func _wall_along_z(x_face: float, sign: float, openings: Array, from_y: float = 0.0) -> void:
 	var x0 := x_face
 	var x1 := x_face + sign * WALL_T
 	var z := -HALF_Z - WALL_T
@@ -232,12 +248,13 @@ func _wall_along_z(x_face: float, sign: float, openings: Array) -> void:
 		var w: float = o[1]
 		var bottom: float = o[2]
 		var spring: float = o[3]
-		_static.span(&"plaster", Vector3(x0, 0, z), Vector3(x1, CEILING, c - w * 0.5))
-		_static.span(&"plaster", Vector3(x0, 0, c - w * 0.5), Vector3(x1, bottom, c + w * 0.5))
+		_static.span(&"plaster", Vector3(x0, from_y, z), Vector3(x1, CEILING, c - w * 0.5))
+		if bottom > from_y:
+			_static.span(&"plaster", Vector3(x0, from_y, c - w * 0.5), Vector3(x1, bottom, c + w * 0.5))
 		_static.span(&"plaster", Vector3(x0, spring + w * 0.5, c - w * 0.5), Vector3(x1, CEILING, c + w * 0.5))
 		_static.arch_fill(&"plaster", Vector3((x0 + x1) * 0.5, spring, c), w * 0.5, WALL_T, Vector3(sign, 0, 0))
 		z = c + w * 0.5
-	_static.span(&"plaster", Vector3(x0, 0, z), Vector3(x1, CEILING, HALF_Z + WALL_T))
+	_static.span(&"plaster", Vector3(x0, from_y, z), Vector3(x1, CEILING, HALF_Z + WALL_T))
 
 
 func _wall_along_x(z_face: float, sign: float, openings: Array) -> void:
@@ -267,23 +284,23 @@ func _build_galleries() -> void:
 		# Slab, split around the breakable bay on the east side.
 		var bay := _break_bay()
 		if sx > 0.0:
-			k.span(&"wood", Vector3(inner, GALLERY_Y - 0.5, -HALF_Z), Vector3(outer, GALLERY_Y, bay.x))
-			k.span(&"wood", Vector3(inner, GALLERY_Y - 0.5, bay.y), Vector3(outer, GALLERY_Y, HALF_Z))
+			k.span(&"wood", Vector3(inner, SLAB_BOTTOM, -HALF_Z), Vector3(outer, GALLERY_Y, bay.x))
+			k.span(&"wood", Vector3(inner, SLAB_BOTTOM, bay.y), Vector3(outer, GALLERY_Y, HALF_Z))
 		else:
-			k.span(&"wood", Vector3(inner, GALLERY_Y - 0.5, -HALF_Z), Vector3(outer, GALLERY_Y, HALF_Z))
+			k.span(&"wood", Vector3(inner, SLAB_BOTTOM, -HALF_Z), Vector3(outer, GALLERY_Y, HALF_Z))
 		# Stone beam along the front edge, resting on the columns.
 		if sx > 0.0:
-			k.span(&"stone_plain", Vector3(inner - 0.05, GALLERY_Y - 0.9, -HALF_Z), Vector3(inner + 0.85, GALLERY_Y - 0.45, bay.x))
-			k.span(&"stone_plain", Vector3(inner - 0.05, GALLERY_Y - 0.9, bay.y), Vector3(inner + 0.85, GALLERY_Y - 0.45, HALF_Z))
+			k.span(&"stone_plain", Vector3(inner - 0.05, BEAM_BOTTOM, -HALF_Z), Vector3(inner + 0.85, BEAM_TOP, bay.x))
+			k.span(&"stone_plain", Vector3(inner - 0.05, BEAM_BOTTOM, bay.y), Vector3(inner + 0.85, BEAM_TOP, HALF_Z))
 		else:
-			k.span(&"stone_plain", Vector3(inner + 0.05, GALLERY_Y - 0.9, -HALF_Z), Vector3(inner - 0.85, GALLERY_Y - 0.45, HALF_Z))
+			k.span(&"stone_plain", Vector3(inner + 0.05, BEAM_BOTTOM, -HALF_Z), Vector3(inner - 0.85, BEAM_TOP, HALF_Z))
 		# Gold trim on the gallery fascia.
-		k.span(&"gold", Vector3(inner - sx * 0.08, GALLERY_Y - 0.45, -HALF_Z), Vector3(inner, GALLERY_Y - 0.38, HALF_Z), false)
+		k.span(&"gold", Vector3(inner - sx * 0.08, BEAM_TOP, -HALF_Z), Vector3(inner, BEAM_TOP + 0.07, HALF_Z), false)
 		# Columns (the breakable one is built separately).
 		for z: float in COLUMN_Z:
 			if sx > 0.0 and is_equal_approx(z, BREAK_COLUMN.y):
 				continue
-			k.column(&"stone", &"stone_plain", Vector3(sx * COLUMN_X, 0, z), GALLERY_Y - 0.9, COLUMN_W)
+			k.column(&"stone", &"stone_plain", Vector3(sx * COLUMN_X, 0, z), BEAM_BOTTOM, COLUMN_W)
 		# Balustrade along the gallery edge, open where the side stair arrives.
 		if sx > 0.0:
 			k.balustrade(&"stone_plain", Vector3(inner + 0.12, GALLERY_Y, -8.3), Vector3(inner + 0.12, GALLERY_Y, bay.x))
@@ -546,9 +563,9 @@ func _build_breakable() -> void:
 	var inner := GALLERY_EDGE
 	# Intact: the column, its bay of gallery slab, beam and railing.
 	var ki := _intact_kit
-	ki.column(&"stone", &"stone_plain", base, GALLERY_Y - 0.9, COLUMN_W)
-	ki.span(&"wood", Vector3(inner, GALLERY_Y - 0.5, bay.x), Vector3(HALF_X, GALLERY_Y, bay.y))
-	ki.span(&"stone_plain", Vector3(inner - 0.05, GALLERY_Y - 0.9, bay.x), Vector3(inner + 0.85, GALLERY_Y - 0.45, bay.y))
+	ki.column(&"stone", &"stone_plain", base, BEAM_BOTTOM, COLUMN_W)
+	ki.span(&"wood", Vector3(inner, SLAB_BOTTOM, bay.x), Vector3(HALF_X, GALLERY_Y, bay.y))
+	ki.span(&"stone_plain", Vector3(inner - 0.05, BEAM_BOTTOM, bay.x), Vector3(inner + 0.85, BEAM_TOP, bay.y))
 	ki.balustrade(&"stone_plain", Vector3(inner + 0.12, GALLERY_Y, bay.x), Vector3(inner + 0.12, GALLERY_Y, bay.y))
 
 	# Broken: a jagged stump, the bay's slab cracked and sagging onto the hall floor,
@@ -571,11 +588,11 @@ func _build_breakable() -> void:
 		var hinge_z: float = bay.x if s < 0.0 else bay.y
 		var length: float = absf(mid_z - hinge_z) - 0.15
 		var angle: float = atan2(drop, length)
-		var centre := Vector3((inner + HALF_X) * 0.5 - 0.2, GALLERY_Y - 0.25 - drop * 0.5, (hinge_z + mid_z) * 0.5)
+		var centre := Vector3((inner + HALF_X) * 0.5 - 0.2, GALLERY_Y - GALLERY_SLAB_T * 0.5 - drop * 0.5, (hinge_z + mid_z) * 0.5)
 		var basis := Basis(Vector3.RIGHT, angle * -s)
-		kb.box(&"wood", centre, Vector3(HALF_X - inner - 0.4, 0.5, length / cos(angle)), true, basis)
+		kb.box(&"wood", centre, Vector3(HALF_X - inner - 0.4, GALLERY_SLAB_T, length / cos(angle)), true, basis)
 		# The beam snapped with it.
-		kb.box(&"stone_plain", centre + Vector3(inner + 0.4 - (inner + HALF_X) * 0.5 + 0.2, -0.45, 0), Vector3(0.9, 0.45, length / cos(angle)), false, basis)
+		kb.box(&"stone_plain", centre + Vector3(inner + 0.4 - (inner + HALF_X) * 0.5 + 0.2, -(GALLERY_SLAB_T + 0.45) * 0.5, 0), Vector3(0.9, 0.45, length / cos(angle)), false, basis)
 		# Bent railing on top.
 		var rail_c := Vector3(inner + 0.12, centre.y + 0.75, centre.z)
 		kb.box(&"stone_plain", rail_c + Vector3(0, 0.45, 0), Vector3(0.22, 0.12, length / cos(angle)), false, basis * Basis(Vector3.FORWARD, 0.25 * s))
@@ -612,7 +629,8 @@ func _build_breakable() -> void:
 
 ## The east gallery (its four columns, beam, slab, railing, and the stair foot) as one
 ## breakable region, for the destruction lab and the first in-game test.
-const EAST_GALLERY := AABB(Vector3(GALLERY_EDGE - 0.2, 0.0, -HALF_Z), Vector3(HALF_X - GALLERY_EDGE + 0.2, GALLERY_Y + 1.3, HALF_Z * 2.0))
+## The east gallery and the stone east wall under the windows.
+const EAST_GALLERY := AABB(Vector3(GALLERY_EDGE - 0.2, 0.0, -HALF_Z), Vector3(HALF_X + WALL_T - GALLERY_EDGE + 0.2, GALLERY_Y + 1.3, HALF_Z * 2.0))
 
 
 ## Builds the map parts excluded by voxel_regions[index] as real voxels that can be
@@ -639,7 +657,11 @@ func make_voxel_structure(index: int, tuning: VoxelDestructionTuning, simulate: 
 	var t: float = vs * 0.5
 	var sz: Vector3 = hi - lo
 	g.anchor_box(AABB(lo, Vector3(sz.x, t, sz.z)))                      # floor
-	g.anchor_box(AABB(Vector3(hi.x - t, lo.y, lo.z), Vector3(t, sz.y, sz.z)))   # outer wall
+	if hi.x > HALF_X + 0.01:
+		# The wall is in it: it stands on the floor and holds up the wall above the sills.
+		g.anchor_box(AABB(Vector3(HALF_X, WINDOW_SILL - t, lo.z), Vector3(hi.x - HALF_X, t, sz.z)))
+	else:
+		g.anchor_box(AABB(Vector3(hi.x - t, lo.y, lo.z), Vector3(t, sz.y, sz.z)))   # outer wall
 	g.anchor_box(AABB(lo, Vector3(sz.x, sz.y, t)))                       # north end wall
 	g.anchor_box(AABB(Vector3(lo.x, lo.y, hi.z - t), Vector3(sz.x, sz.y, t)))   # south end wall
 	var mats: Dictionary = {}
@@ -662,6 +684,7 @@ func make_voxel_structure(index: int, tuning: VoxelDestructionTuning, simulate: 
 func _build_outside() -> void:
 	var k := _static
 	k.span(&"sand", Vector3(-160, -0.6, -160), Vector3(160, -0.5, 160), false)
+	_build_east_garden()
 	# Garden wall around the grounds.
 	var g := 26.0
 	for sz: float in [-1.0, 1.0]:
@@ -699,6 +722,42 @@ func _build_outside() -> void:
 			_dome(Vector3(c.x, h + 0.5, c.y), minf(w, dpt) * 0.45)
 		if not near_moon and _rng.randf() < 0.06:
 			_minaret(Vector3(c.x + w * 0.3, -0.5, c.y), _rng.randf_range(18.0, 26.0))
+
+
+## A small walled garden outside the east wall, level with the hall floor: break
+## through the wall and the fight can carry on out here.
+func _build_east_garden() -> void:
+	var k := _static
+	var x0: float = HALF_X + WALL_T
+	var z: float = GARDEN_HALF_Z
+	# Flagstone terrace, in two tones laid as a checker of 1.5 m slabs.
+	k.span(&"stone_plain", Vector3(x0, -0.5, -z), Vector3(GARDEN_X, -0.02, z))
+	var n_x: int = int((GARDEN_X - x0) / 1.5)
+	var n_z: int = int(z * 2.0 / 1.5)
+	for ix: int in n_x:
+		for iz: int in n_z:
+			if (ix + iz) % 2 == 0:
+				continue
+			var c := Vector3(x0 + (ix + 0.5) * 1.5, -0.01, -z + (iz + 0.5) * 1.5)
+			k.box(&"marble", c, Vector3(1.45, 0.02, 1.45), false)
+	# Low garden wall on the three open sides, with a stone cap.
+	for e: Array in [[Vector3(x0, -0.5, -z - 0.4), Vector3(GARDEN_X + 0.4, 1.1, -z)],
+			[Vector3(x0, -0.5, z), Vector3(GARDEN_X + 0.4, 1.1, z + 0.4)],
+			[Vector3(GARDEN_X, -0.5, -z), Vector3(GARDEN_X + 0.4, 1.1, z)]]:
+		k.span(&"city", e[0], e[1])
+		k.span(&"stone_plain", Vector3(e[0].x - 0.05, 1.1, e[0].z - 0.05), Vector3(e[1].x + 0.05, 1.25, e[1].z + 0.05), false)
+	# Two palms in planters and lanterns on the far wall.
+	for pz: float in [-5.5, 5.5]:
+		var base := Vector3(GARDEN_X - 2.5, 0.0, pz)
+		k.span(&"stone_plain", base + Vector3(-0.6, -0.5, -0.6), base + Vector3(0.6, 0.5, 0.6))
+		_palm(base + Vector3(0, 0.5, 0), _rng.randf_range(6.0, 7.5))
+	# Lamps on the far wall's cap.
+	for lz: float in [-3.0, 3.0]:
+		var top := Vector3(GARDEN_X + 0.2, 1.25, lz)
+		k.box(&"iron", top + Vector3(0, 0.3, 0), Vector3(0.08, 0.6, 0.08), false)
+		k.box(&"iron", top + Vector3(0, 0.65, 0), Vector3(0.3, 0.06, 0.3), false)
+		k.box(&"flame", top + Vector3(0, 0.75, 0), Vector3(0.06, 0.14, 0.06), false)
+		_candle_light(top + Vector3(-0.3, 0.8, 0), 3.0, 10.0)
 
 
 func _palm(base: Vector3, height: float) -> void:

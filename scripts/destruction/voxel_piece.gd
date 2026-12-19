@@ -61,6 +61,8 @@ func setup(p_id: int, p_grid: VoxelGrid, p_tuning: VoxelDestructionTuning, mater
 	_count = sd.count
 	com_local = sd.com
 	for box: Array in sd.boxes:
+		var b: Vector3 = box[1]
+		_thin = minf(_thin, minf(b.x, minf(b.y, b.z)))
 		var cs := CollisionShape3D.new()
 		var bs := BoxShape3D.new()
 		bs.size = box[1]
@@ -73,7 +75,9 @@ func setup(p_id: int, p_grid: VoxelGrid, p_tuning: VoxelDestructionTuning, mater
 	physics_material_override = PhysicsMaterial.new()
 	physics_material_override.friction = 0.9
 	physics_material_override.bounce = 0.05
-	continuous_cd = true
+	# The fast-motion check costs physics time on every body, so it is only on while the
+	# piece moves far enough in one tick to pass through something (see _physics_process).
+	continuous_cd = false
 	contact_monitor = simulate
 	max_contacts_reported = 4 if simulate else 0
 	if not simulate:
@@ -153,6 +157,10 @@ func follow(now: float, delay: float) -> void:
 	global_transform = a[1]
 
 
+## Thinnest collision box side: how far it may move in one tick before it could tunnel.
+var _thin: float = INF
+
+
 func _physics_process(delta: float) -> void:
 	if not simulate:
 		return
@@ -164,6 +172,7 @@ func _physics_process(delta: float) -> void:
 			release_hinge()
 	# A sudden drop in speed is a hard landing.
 	var v: Vector3 = linear_velocity
+	continuous_cd = v.length() * delta > _thin * tuning.ccd_fraction
 	var dv: float = (_prev_vel - v).length()
 	if dv > tuning.crumble_speed and _prev_vel.length() > tuning.crumble_speed:
 		landed_hard.emit(self, dv)

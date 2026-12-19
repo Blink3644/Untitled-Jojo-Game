@@ -29,6 +29,8 @@ var ccount: int = 0
 ## Per cell: weight, summed strength of its voxels, solid voxel count, anchored flag.
 var mass := PackedFloat32Array()
 var strength_sum := PackedFloat32Array()
+var arch_sum := PackedFloat32Array()   # per cell: the highest arch_share among its voxels
+var bendm_sum := PackedFloat32Array()  # per cell: sum of its voxels' bend_reserve
 var solid := PackedInt32Array()
 var anchored := PackedByteArray()
 ## Per cell and +axis (index cell * 3 + axis): solid voxel pairs across the face to the
@@ -48,6 +50,7 @@ var boost_t := PackedFloat32Array()
 var icost := PackedInt32Array()
 var load := PackedFloat32Array()
 var run := PackedInt32Array()
+var wall_hung := PackedByteArray()  # per cell: its sideways run starts at a wall (not a beam or column)
 var ratio := PackedFloat32Array()
 ## Cells cut off from the world since the last take_disconnected().
 var disconnected := PackedInt32Array()
@@ -58,6 +61,7 @@ var last_reload: int = 0
 var solve_stats: Dictionary = {}
 
 var _lever_step: float = 0.0          # lever growth per sideways cell
+var _detour_cap: int = 6
 var _ec := PackedInt32Array()          # cost of load moving in direction k (0..5)
 var _bend := PackedFloat32Array()      # stress factor per direction (sideways: base)
 var _sx: int = 0
@@ -75,10 +79,22 @@ var last_yielded := PackedInt32Array() # bonds that yielded in the last solve(),
 ## per bond: how worn a yielded link is (0..1+). Each hit while it is bent wears it by how
 ## far past its strength it is; at 1 it can't bend any more and snaps if still overloaded.
 var wear := PackedFloat32Array()
+## per cell: how deep the solid section it sits in is, in cells (the run of mostly full
+## cells straight up and down through it, capped). A sideways link in a deep section,
+## like the wall over a doorway, bends far less than one in a thin slab.
+var section := PackedByteArray()
+## per bond: its contact as built. A link that has lost contact since costs load more to
+## go through (see _ecb), so weight finds its way around a hole instead of piling onto
+## what is left at its edge. Contact only ever drops, so costs only ever rise.
+var _contact0 := PackedInt32Array()
+var _solid0 := PackedInt32Array()      # per cell: solid voxels as built
+var ratio0 := PackedFloat32Array()     # per bond: its stress as built (after calibrate)
 var _direct := PackedInt32Array()      # per cell: stamp of the last solve's changed cells
 var _direct_n: int = 0
 var _density := PackedFloat32Array()   # by material id
 var _strength := PackedFloat32Array()
+var _arch := PackedFloat32Array()
+var _bendm := PackedFloat32Array()
 ## Scratch, sized once: stamps instead of clearing per update.
 var _stamp := PackedInt32Array()
 var _stamp_n: int = 0
@@ -103,12 +119,16 @@ func _init(p_grid: VoxelGrid, p_tuning: VoxelDestructionTuning) -> void:
 	_sxy = cdim.x * cdim.y
 	mass.resize(ccount)
 	strength_sum.resize(ccount)
+	arch_sum.resize(ccount)
+	bendm_sum.resize(ccount)
 	solid.resize(ccount)
 	anchored.resize(ccount)
 	contact.resize(ccount * 3)
 	broken.resize(ccount * 3)
 	yielded.resize(ccount * 3)
 	wear.resize(ccount * 3)
+	section.resize(ccount)
+	section.fill(1)
 	_direct.resize(ccount)
 	boost.resize(ccount * 3)
 	boost.fill(1.0)
@@ -119,6 +139,7 @@ func _init(p_grid: VoxelGrid, p_tuning: VoxelDestructionTuning) -> void:
 	icost.fill(INF_COST)
 	load.resize(ccount)
 	run.resize(ccount)
+	wall_hung.resize(ccount)
 	ratio.resize(ccount * 3)
 	_dirty_mark.resize(ccount)
 	_stamp.resize(ccount)
@@ -127,10 +148,16 @@ func _init(p_grid: VoxelGrid, p_tuning: VoxelDestructionTuning) -> void:
 	_strength.resize(16)
 	_density.fill(1.0)
 	_strength.fill(3.0)
+	_arch.resize(16)
+	_arch.fill(0.0)
+	_bendm.resize(16)
+	_bendm.fill(1.0)
 	for m: int in grid.materials.size():
 		var key: StringName = grid.materials[m]
 		_density[m + 1] = float(tuning.density.get(key, 1.0))
 		_strength[m + 1] = float(tuning.bond_strength.get(key, 3.0))
+		_arch[m + 1] = float(tuning.arch_share.get(key, 0.0))
+		_bendm[m + 1] = float(tuning.bend_reserve.get(key, 1.0))
 	_nbr.resize(ccount * 6)
 	_bnd.resize(ccount * 6)
 	_open.resize(ccount * 3)
@@ -147,6 +174,7 @@ func _init(p_grid: VoxelGrid, p_tuning: VoxelDestructionTuning) -> void:
 		for k: int in 6:
 			_nbr[ci * 6 + k] = nb[k]
 			_bnd[ci * 6 + k] = ((ci if (k & 1) == 0 else nb[k]) * 3 + (k >> 1)) if nb[k] >= 0 else -1
+	_detour_cap = maxi(1, tuning.detour_cap)
 	_lever_step = tuning.lever_per_metre * cs * grid.voxel_size
 	_ec.resize(6)
 	_bend.resize(6)
@@ -155,12 +183,15 @@ func _init(p_grid: VoxelGrid, p_tuning: VoxelDestructionTuning) -> void:
 		if k == 3:
 			c = 1.0
 		elif k == 2:
-			c = (1.0 + tuning.sideways_factor) * 0.5
+			c = tuning.sideways_factor * tuning.hang_factor
 		_ec[k] = maxi(1, roundi(c * 4.0))
 		_bend[k] = tuning.bend_factor
 	_bend[3] = 1.0
 	_bend[2] = tuning.tension_factor
 	refresh(Vector3i.ZERO, grid.size - Vector3i.ONE)
+	_contact0 = contact.duplicate()
+	_solid0 = solid.duplicate()
+	_update_sections(0, cdim.x - 1, 0, cdim.z - 1)
 	_dirty.clear()
 	_dirty_mark.fill(0)
 
@@ -199,6 +230,7 @@ func refresh(lo: Vector3i, hi: Vector3i) -> void:
 		for cy: int in range(clo.y, chi.y + 1):
 			for cx: int in range(clo.x, chi.x + 1):
 				_count_cell(cx, cy, cz)
+	_update_sections(clo.x, chi.x, clo.z, chi.z)
 
 
 ## Only these cells are re-counted: [lo, hi] in cell coordinates (no border).
@@ -209,6 +241,7 @@ func refresh_cells(clo: Vector3i, chi: Vector3i) -> void:
 		for cy: int in range(clo.y, chi.y + 1):
 			for cx: int in range(clo.x, chi.x + 1):
 				_count_cell(cx, cy, cz)
+	_update_sections(clo.x, chi.x, clo.z, chi.z)
 
 
 ## Recounts the given cells and their neighbours (a loose part was taken out).
@@ -221,6 +254,52 @@ func refresh_list(cells: PackedInt32Array) -> void:
 			if n >= 0 and _stamp[n] != st:
 				_stamp[n] = st
 				_count_cell(n % _sx, (n / _sx) % cdim.y, n / _sxy)
+	var cols: Dictionary = {}
+	for ci: int in cells:
+		cols[Vector2i(ci % _sx, ci / _sxy)] = true
+	for c: Vector2i in cols.keys():
+		_update_sections(maxi(c.x - 1, 0), mini(c.x + 1, cdim.x - 1), maxi(c.y - 1, 0), mini(c.y + 1, cdim.z - 1))
+
+
+## Re-measures the section depth of every cell in these columns of cells (x, z ranges)
+## and marks the cells whose depth changed, so their sideways links get new strengths.
+func _update_sections(x0: int, x1: int, z0: int, z1: int) -> void:
+	var cap: int = clampi(tuning.section_cap, 1, 255)
+	for cz: int in range(z0, z1 + 1):
+		for cx: int in range(x0, x1 + 1):
+			var cy: int = 0
+			while cy < cdim.y:
+				var ci: int = cx + cy * _sx + cz * _sxy
+				if not _full(ci):
+					_set_section(ci, 1)
+					cy += 1
+					continue
+				var top: int = cy
+				while top + 1 < cdim.y and _full(cx + (top + 1) * _sx + cz * _sxy):
+					top += 1
+				var d: int = mini(top - cy + 1, cap)
+				for y: int in range(cy, top + 1):
+					_set_section(cx + y * _sx + cz * _sxy, d)
+				cy = top + 1
+
+
+## Still holds at least section_fill of what it held as built (a wall slice that only
+## ever filled a quarter of its cells counts while most of that quarter is there).
+func _full(ci: int) -> bool:
+	if solid[ci] == 0:
+		return false
+	var built: int = _solid0[ci] if ci < _solid0.size() else solid[ci]
+	return solid[ci] >= maxi(1, roundi(built * tuning.section_fill)) and built * 8 >= cs * cs * cs
+
+
+func _set_section(ci: int, d: int) -> void:
+	if section[ci] != d:
+		section[ci] = d
+		_mark_dirty(ci)
+		for k: int in [0, 1, 4, 5]:
+			var n: int = _nbr[ci * 6 + k]
+			if n >= 0:
+				_mark_dirty(n)
 
 
 func _mark_dirty(ci: int) -> void:
@@ -233,6 +312,8 @@ func _count_cell(cx: int, cy: int, cz: int) -> void:
 	var ci: int = cx + cy * _sx + cz * _sxy
 	var m: float = 0.0
 	var st: float = 0.0
+	var ar: float = 0.0
+	var bm: float = 0.0
 	var n: int = 0
 	var anc: int = 0
 	var con0: int = 0
@@ -261,6 +342,8 @@ func _count_cell(cx: int, cy: int, cz: int) -> void:
 				n += 1
 				m += _density[mat]
 				st += _strength[mat]
+				ar = maxf(ar, _arch[mat])
+				bm += _bendm[mat]
 				if anchor[i]:
 					anc = 1
 				# Contacts across this cell's +x, +y, +z faces.
@@ -273,6 +356,8 @@ func _count_cell(cx: int, cy: int, cz: int) -> void:
 	var changed: bool = solid[ci] != n or anchored[ci] != anc or mass[ci] != m
 	mass[ci] = m
 	strength_sum[ci] = st
+	arch_sum[ci] = ar
+	bendm_sum[ci] = bm
 	solid[ci] = n
 	anchored[ci] = anc
 	var cons: Array[int] = [con0, con1, con2]
@@ -295,7 +380,11 @@ func capacity(bond: int) -> float:
 	var b: int = a + (1 if axis == 0 else (_sx if axis == 1 else _sxy))
 	var sa: float = strength_sum[a] / maxf(solid[a], 1)
 	var sb: float = strength_sum[b] / maxf(solid[b], 1)
-	return contact[bond] * minf(sa, sb) * boost[bond]
+	var deep: float = 1.0
+	if axis != 1:
+		deep = pow(float(mini(section[a], section[b])), tuning.section_power)
+	var cracked: float = 1.0 - tuning.wear_weakens * minf(wear[bond], 1.0) if bond < wear.size() else 1.0
+	return contact[bond] * minf(sa, sb) * boost[bond] * deep * cracked
 
 
 func capacity_tension(bond: int) -> float:
@@ -315,14 +404,73 @@ func calibrate(margin: float, spread: int = 2) -> float:
 	need.resize(ccount * 3)
 	var need_t := PackedFloat32Array()
 	need_t.resize(ccount * 3)
+	# Stone is far stronger squeezed than bent: links carrying weight straight down get
+	# a bigger reserve (compression_margin), so a wall or column takes the weight of a
+	# hole beside it; bending and hanging links keep the thin design margin.
+	var squeeze: float = minf(margin, tuning.compression_margin)
 	for b: int in ccount * 3:
 		worst = maxf(worst, ratio[b])
-		need[b] = 1.0 if _tens[b] else maxf(1.0, ratio[b] / margin)
+		var m: float = squeeze if b % 3 == 1 else margin
+		if b % 3 != 1:
+			# Timber is built with more to spare in bending (bend_reserve): a wooden floor
+			# takes a fair extra load before it starts to bow.
+			var a: int = b / 3
+			var o: int = a + (1 if b % 3 == 0 else _sxy)
+			if o < ccount and solid[a] > 0 and solid[o] > 0:
+				m /= maxf(1.0, minf(bendm_sum[a] / solid[a], bendm_sum[o] / solid[o]))
+		need[b] = 1.0 if _tens[b] else maxf(1.0, ratio[b] / m)
 		need_t[b] = maxf(1.0, ratio[b] / margin) if _tens[b] else 1.0
 	boost = _max_filter(need, spread)
 	boost_t = _max_filter(need_t, spread)
+	# Stone that carries a wall above it carries itself across a gap as an arch, which
+	# is squeezing too: sideways links in a deep section get the material's arch_share
+	# of the strength of the links carrying weight down through either cell. A shallow
+	# section (a slab, a beam) has to bend instead and gets less, none one cell deep;
+	# wood never arches (its share is 0), it bends. Without this a wall, which carries
+	# nothing sideways as built, could not span the smallest hole.
+	for ci: int in ccount:
+		if solid[ci] == 0:
+			continue
+		var v: float = boost[ci * 3 + 1]
+		if ci >= _sx:
+			v = maxf(v, boost[(ci - _sx) * 3 + 1])
+		for k: int in [0, 1, 4, 5]:
+			var bnd: int = _bnd[ci * 6 + k]
+			if bnd < 0:
+				continue
+			var n: int = _nbr[ci * 6 + k]
+			if solid[n] == 0:
+				continue
+			# Any stone in a cell carries the arch through it (cells are 40 cm, so a wall's
+			# top and the ceiling on it share a row).
+			var mat_share: float = minf(arch_sum[ci], arch_sum[n])
+			var d: int = mini(section[ci], section[n])
+			var arch: float = clampf(float(d - 1) / maxf(float(tuning.arch_depth - 1), 1.0), 0.0, 1.0)
+			var floor_b: float = v * mat_share * arch
+			if boost[bnd] < floor_b:
+				boost[bnd] = floor_b
 	full_trace()   # ratios with the new strengths
+	ratio0 = ratio.duplicate()
 	return worst
+
+
+## Is this cell part of a wall (not a beam or a column)? Deep non-timber section, and
+## the cell under it runs on both sides along x or z (a column is too narrow).
+func _is_wall(m: int) -> bool:
+	if is_timber(m) or section[m] < tuning.arch_depth:
+		return false
+	var b: int = m - _sx if m >= _sx and solid[m - _sx] > 0 else m
+	for step: int in [1, _sxy]:
+		var l: int = b - step
+		var r: int = b + step
+		if l >= 0 and r < ccount and solid[l] > 0 and solid[r] > 0 and not is_timber(l) and not is_timber(r):
+			return true
+	return false
+
+
+## Is this cell timber (most of its voxels bend, see bend_reserve)?
+func is_timber(ci: int) -> bool:
+	return solid[ci] > 0 and bendm_sum[ci] > solid[ci] * 1.5
 
 
 ## Separable max filter of a per-bond array, per bond axis: along x, then y, then z.
@@ -351,6 +499,7 @@ func solve() -> Array:
 	var snapped: Array = []
 	solve_stats = {"rounds": 0, "recost": 0, "reload": 0, "us": 0}
 	last_yielded.clear()
+	var carry := PackedInt32Array()   # overloaded links left for a later round
 	for rnd: int in maxi(1, tuning.max_strain_rounds):
 		var t0: int = Time.get_ticks_usec()
 		update()
@@ -358,13 +507,24 @@ func solve() -> Array:
 		solve_stats.recost += last_recost
 		solve_stats.reload += last_reload
 		solve_stats.us += Time.get_ticks_usec() - t0
+		for b: int in carry:
+			if broken[b] == 0 and ratio[b] > 1.0:
+				_over.push_back(b)
+		carry.clear()
 		if _over.is_empty():
 			break
 		_over.sort()
-		var n_snapped: int = 0
+		# Links that bend (yield) do so now; of the rest, the worst-overloaded go first and
+		# the others only snap if they are still overloaded once the load has moved off
+		# those (a wall hanging from a ceiling tears at its weak top joint, it does not
+		# rip the ceiling down with it).
+		var cand := PackedInt32Array()
+		var worst: float = 0.0
+		var last: int = -1
 		for b: int in _over:
-			if broken[b] != 0 or ratio[b] <= 1.0:
+			if b == last or broken[b] != 0 or ratio[b] <= 1.0:
 				continue
+			last = b
 			var a: int = b / 3
 			var axis: int = b % 3
 			var other: int = a + (1 if axis == 0 else (_sx if axis == 1 else _sxy))
@@ -373,6 +533,17 @@ func solve() -> Array:
 					yielded[b] = 1
 					last_yielded.push_back(b)
 				continue
+			cand.push_back(b)
+			worst = maxf(worst, ratio[b])
+		var first: float = maxf(1.0, worst * tuning.snap_worst_share)
+		var n_snapped: int = 0
+		for b: int in cand:
+			if ratio[b] < first:
+				carry.push_back(b)
+				continue
+			var a: int = b / 3
+			var axis: int = b % 3
+			var other: int = a + (1 if axis == 0 else (_sx if axis == 1 else _sxy))
 			snapped.append([b, ratio[b], rnd])
 			n_snapped += 1
 			broken[b] = 1
@@ -407,34 +578,100 @@ func begin_hit(rings: int = 1) -> void:
 		front = next
 
 
-## A hit shakes what is bent: every yielded link wears by ln(load / capacity) * rate.
-## Links worn through are marked dirty, so the next solve() snaps them if they are still
-## overloaded. Returns how many wore through.
-func wear_yielded(rate: float) -> int:
+## A hit shakes what is bent: each of these links (the ones bending, see
+## stressed_bonds) cracks further by rate x how far its load is past `floor` of its
+## strength. Cracking weakens a link (wear_weakens of its strength at 1), and a link worn
+## through can't bend any more: it snaps if it is still overloaded. Changed links are
+## marked dirty so the next solve() re-checks them. Returns how many wore through.
+func wear_bent(bonds: PackedInt32Array, rate: float, floor: float) -> int:
 	var through: int = 0
 	if rate <= 0.0:
 		return 0
-	for b: int in yielded.size():
-		if yielded[b] == 0 or broken[b] != 0:
+	for b: int in bonds:
+		if broken[b] != 0:
+			continue
+		var add: float = maxf(ratio[b] - floor, 0.0) * rate * reach_factor(b)
+		if add <= 0.0:
 			continue
 		var before: float = wear[b]
-		wear[b] = before + log(maxf(ratio[b], 1.0)) * rate
+		wear[b] = before + add
 		if before < 1.0 and wear[b] >= 1.0:
 			through += 1
+		var a: int = b / 3
+		var axis: int = b % 3
+		_mark_dirty(a)
+		_mark_dirty(a + (1 if axis == 0 else (_sx if axis == 1 else _sxy)))
+	return through
+
+
+## How much faster a link cracks for hanging out past hang_reach from a wall that holds
+## it up: (distance / hang_reach)^2, at least 1. Joists in wall pockets carry weight
+## but not a long overhang; a beam over columns can, so those don't count.
+func reach_factor(bond: int) -> float:
+	if tuning.hang_reach <= 0.0:
+		return 1.0
+	var a: int = bond / 3
+	var axis: int = bond % 3
+	var o: int = a + (1 if axis == 0 else (_sx if axis == 1 else _sxy))
+	if o >= ccount:
+		return 1.0
+	if wall_hung[a] == 0 and wall_hung[o] == 0:
+		return 1.0
+	var d: float = mini(run[a], run[o]) * cs * grid.voxel_size / tuning.hang_reach
+	return maxf(1.0, d * d)
+
+
+## Snaps these links outright (a crack runs through them).
+func break_bonds(bonds: PackedInt32Array) -> void:
+	for b: int in bonds:
+		if broken[b] != 0:
+			continue
+		broken[b] = 1
+		yielded[b] = 0
+		_open[b] = 0
+		var a: int = b / 3
+		var axis: int = b % 3
+		_mark_dirty(a)
+		_mark_dirty(a + (1 if axis == 0 else (_sx if axis == 1 else _sxy)))
+
+
+## Cracks these links through at once (the part gave way however little it was
+## loaded): they keep wear_weakens less strength and can no longer bend.
+func wear_through(bonds: PackedInt32Array) -> void:
+	for b: int in bonds:
+		if broken[b] == 0:
+			wear[b] = maxf(wear[b], 1.0)
 			var a: int = b / 3
 			var axis: int = b % 3
 			_mark_dirty(a)
 			_mark_dirty(a + (1 if axis == 0 else (_sx if axis == 1 else _sxy)))
-	return through
 
 
-## How far through the most worn yielded link is (0..1).
-func max_yield_wear() -> float:
-	var m: float = 0.0
-	for b: int in yielded.size():
-		if yielded[b] != 0 and broken[b] == 0:
-			m = maxf(m, wear[b])
-	return minf(m, 1.0)
+## Links that bend visibly, in order: every yielded one, and every sideways one loaded at
+## least `floor` of its strength and `rise` times what it carried as built (weight that
+## moved onto it, so it deflects). skip_direct leaves out links next to the current hit (stress
+## around a fresh hole is not a part bending).
+func stressed_bonds(rise: float, floor: float, skip_direct: bool) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	var has0: bool = ratio0.size() == ratio.size()
+	for b: int in ratio.size():
+		if broken[b] != 0:
+			continue
+		if yielded[b] != 0:
+			out.push_back(b)
+			continue
+		if b % 3 == 1 or _open[b] == 0:
+			continue
+		var r: float = ratio[b]
+		if r < floor or r < (ratio0[b] if has0 else 0.0) * rise:
+			continue
+		if skip_direct:
+			var a: int = b / 3
+			var o: int = a + (1 if b % 3 == 0 else _sxy)
+			if _direct[a] == _direct_n or _direct[o] == _direct_n:
+				continue
+		out.push_back(b)
+	return out
 
 
 ## Every yielded link, in order.
@@ -456,6 +693,15 @@ func release_yield() -> void:
 			var axis: int = b % 3
 			_mark_dirty(a)
 			_mark_dirty(a + (1 if axis == 0 else (_sx if axis == 1 else _sxy)))
+
+
+## These yielded links stop holding on and crack through (so they can't bend again):
+## the next solve() snaps the ones still overloaded. Other yielded links keep holding.
+func release_yield_list(bonds: PackedInt32Array) -> void:
+	for b: int in bonds:
+		if yielded[b] != 0:
+			yielded[b] = 0
+	wear_through(bonds)
 
 
 ## Cells cut off since the last call, in a fixed order (and forgets them).
@@ -490,6 +736,16 @@ func _refresh_all_bonds() -> void:
 			_open[b] = 1
 			_cap[b] = capacity(b)
 			_cap_t[b] = capacity_tension(b)
+
+
+## What it costs load to step across bond in direction k: the plain step cost, times how
+## much of its built contact the link has lost (capped at detour_cap).
+func _ecb(bond: int, k: int) -> int:
+	var c: int = contact[bond]
+	var c0: int = _contact0[bond] if bond < _contact0.size() else c
+	if c <= 0 or c >= c0:
+		return _ec[k]
+	return _ec[k] * clampi(roundi(float(c0) / c), 1, _detour_cap)
 
 
 # ------------------------------------------------------------------ neighbours
@@ -529,6 +785,7 @@ func full_trace() -> void:
 	ratio.fill(0.0)
 	icost.fill(INF_COST)
 	run.fill(0)
+	wall_hung.fill(0)
 	var heap := PackedInt64Array()
 	for ci: int in ccount:
 		if solid[ci] > 0 and anchored[ci]:
@@ -575,7 +832,7 @@ func _dijkstra(seeds: PackedInt64Array, only_inv: bool) -> void:
 			if not (_open[bond] != 0):
 				continue
 			# ni's load flows to ci: direction k ^ 1.
-			var nc: int = d + _ec[k ^ 1]
+			var nc: int = d + _ecb(bond, k ^ 1)
 			if nc < icost[ni]:
 				icost[ni] = nc
 				_heap_push(heap, (nc << 32) | ni)
@@ -702,7 +959,7 @@ func update() -> void:
 					if m < 0 or _inv[m] != 0:
 						continue
 					var bond: int = _bnd[x * 6 + k]
-					if (_open[bond] != 0) and icost[m] + _ec[k] == cx:
+					if (_open[bond] != 0) and icost[m] + _ecb(bond, k) == cx:
 						ok = true
 						break
 		if ok:
@@ -715,7 +972,7 @@ func update() -> void:
 				continue
 			var bond: int = _bnd[x * 6 + k]
 			# n leaned on x if its cost came through x (n's load flows in k ^ 1).
-			if contact[bond] > 0 and icost[n] == cx + _ec[k ^ 1]:
+			if contact[bond] > 0 and icost[n] == cx + _ecb(bond, k ^ 1):
 				_stamp[n] = st
 				_heap_push(cand, (icost[n] << 32) | n)
 	# Repair the invalidated cells from their still-valid neighbours.
@@ -737,7 +994,7 @@ func update() -> void:
 			var bond: int = _bnd[x * 6 + k]
 			if not (_open[bond] != 0):
 				continue
-			var c: int = icost[m] + _ec[k]
+			var c: int = icost[m] + _ecb(bond, k)
 			if c < best:
 				best = c
 		if best < INF_COST:
@@ -825,19 +1082,31 @@ func update() -> void:
 
 ## Lever arm of a cell, independent of visit order: the shortest sideways run over all
 ## of its cheapest supports (0 if one of them is straight below... or above).
+## Also sets wall_hung[x]: the run started where load went sideways into a wall (deep
+## non-timber section) or into the fixed world, so the part hangs off a wall.
 func _canonical_run(x: int) -> int:
 	var cx: int = icost[x]
 	if cx == 0 or cx >= INF_COST:
+		wall_hung[x] = 1 if cx == 0 else 0
 		return 0
 	var best: int = 0x7FFFFFFF
+	var hung: int = 0
 	for k: int in 6:
 		var m: int = _nbr[x * 6 + k]
 		if m < 0:
 			continue
 		var bond: int = _bnd[x * 6 + k]
-		if (_open[bond] != 0) and icost[m] + _ec[k] == cx:
+		if (_open[bond] != 0) and icost[m] + _ecb(bond, k) == cx:
 			var r: int = run[m] + 1 if (k >> 1) != 1 else 0
-			best = mini(best, r)
+			var h: int = 0
+			if (k >> 1) != 1:
+				h = wall_hung[m]
+				if run[m] == 0 and _is_wall(m):
+					h = 1
+			if r < best or (r == best and h > hung):
+				best = r
+				hung = h
+	wall_hung[x] = hung
 	return best if best != 0x7FFFFFFF else 0
 
 
@@ -867,7 +1136,7 @@ func _update_runs(dirty: PackedInt32Array, inv: PackedInt32Array) -> PackedInt32
 			var n: int = _nbr[x * 6 + k]
 			if n < 0 or _stamp[n] == st or icost[n] >= INF_COST:
 				continue
-			if icost[n] == cx + _ec[k ^ 1] and (_open[_bnd[x * 6 + k]] != 0):
+			if icost[n] == cx + _ecb(_bnd[x * 6 + k], k ^ 1) and (_open[_bnd[x * 6 + k]] != 0):
 				_stamp[n] = st
 				_heap_push(heap, (icost[n] << 32) | n)
 	return changed

@@ -19,6 +19,8 @@ const CAMS: Dictionary = {
 	"bay": {"pos": Vector3(4.6, 2.6, 8.4), "look": Vector3(9.6, 2.6, 2.4), "fov": 62.0},
 	"wide": {"pos": Vector3(2.0, 3.4, 10.0), "look": Vector3(9.4, 2.5, 1.8), "fov": 66.0},
 	"close": {"pos": Vector3(7.0, 1.6, 4.6), "look": Vector3(9.4, 1.4, 2.5), "fov": 58.0},
+	"wall": {"pos": Vector3(4.0, 1.6, 0.4), "look": Vector3(12.3, 1.4, 0.0), "fov": 55.0},
+	"gallery": {"pos": Vector3(0.5, 3.2, 0.0), "look": Vector3(10.0, 3.6, 0.0), "fov": 82.0},
 }
 const SNAP_HZ: float = 20.0
 const CLIENT_DELAY: float = 0.1
@@ -37,6 +39,7 @@ var _t: float = 0.0
 var _frame: int = 0
 var _schedule: Array = []       # [time, centre, damage, push]
 var _frame_ms: PackedFloat32Array = []
+var _bay_slab_start: int = 0
 var _cmds: Array = []           # stats of every applied command (host)
 var _queue: Array = []          # host commands waiting to reach the client: [arrive_t, cmd]
 var _snap_t: float = 0.0
@@ -103,6 +106,7 @@ func _setup() -> void:
 	_cam.look_at_from_position(shot.pos, shot.look, Vector3.UP)
 	_build_schedule(String(_args.get("schedule", "column")))
 	_gallery_start = _count_above(4.0)
+	_bay_slab_start = _count_box(AABB(Vector3(9.0, 4.7, 0.5), Vector3(3.0, 0.3, 4.0)))
 	var layer := CanvasLayer.new()
 	root.add_child(layer)
 	_label = Label.new()
@@ -120,6 +124,27 @@ func _build_schedule(kind: String) -> void:
 	var col := Vector3(9.4, 0, 2.5)
 	var push := Vector3(1, 0, -0.15).normalized()
 	var t: float = 1.0
+	if kind == "wall":
+		# Punch a doorway through the east wall into the garden (2 m wide, 2.4 m high),
+		# from the hall side, row by row from the floor up.
+		for row: int in 6:
+			for cx: int in 5:
+				for depth: float in [12.1, 12.45]:
+					_schedule.append([t, Vector3(depth, 0.3 + row * 0.4, -0.8 + cx * 0.4), 35.0, push])
+					t += 0.15
+		return
+	if kind == "all_columns":
+		# Cut every column under the east gallery, one after another: only then does the
+		# floor have nothing but the wall (and its own stiffness) to hang from.
+		for cz: float in [2.5, -2.0, 7.0, -6.5]:
+			var c := Vector3(9.4, 0, cz)
+			# Knock a whole drum out (1.0 to 2.2 m), so the top can't settle back onto
+			# the stump.
+			for k: int in 15:
+				_schedule.append([t, c + Vector3(-0.3 + (k % 3) * 0.3, 1.1 + (k / 3) * 0.28, (k % 2) * 0.2 - 0.1), 35.0, push])
+				t += 0.4
+			t += 3.0
+		return
 	if kind == "chip":
 		for i: int in 12:
 			_schedule.append([t, col + Vector3(-0.35, 1.0 + (i % 4) * 0.3, (i % 3 - 1) * 0.2), 9.0, push])
@@ -133,12 +158,24 @@ func _build_schedule(kind: String) -> void:
 	for k: int in 5:
 		t += 0.55
 		_schedule.append([t, col + Vector3(-0.3 + k * 0.12, 1.25, (k % 2) * 0.2 - 0.1), 35.0, push])
-	if kind == "sag":
+	if kind == "sag" or kind == "sag_more":
+		# Finish the column off higher up, so nothing of it carries the bay.
+		for k: int in 4:
+			t += 0.55
+			_schedule.append([t, col + Vector3(-0.3 + (k % 2) * 0.3, 1.65 + (k / 2) * 0.3, (k % 2) * 0.2 - 0.1), 35.0, push])
 		# The bay now sags on its neighbours: heavies on what is left of the column
-		# under the slab bow it deeper, until it comes down (sag_hits_to_fall).
-		for k: int in 3:
+		# under the slab wear the bent links, until they give and it comes down.
+		for k: int in 6:
 			t += 2.2
-			_schedule.append([t, col + Vector3(-0.32, 3.4 + k * 0.4, 0.0), 35.0, push])
+			_schedule.append([t, col + Vector3(-0.32 + (k / 3) * 0.2, 3.4 + (k % 3) * 0.4, (k % 2) * 0.3 - 0.15), 35.0, push])
+	if kind == "sag_more":
+		# Then break the beam through on both sides of the lost column: the bay hangs on
+		# the slab alone, and the load decides whether that holds.
+		t += 2.0
+		for side: float in [-1.1, 1.1]:
+			for k: int in 6:
+				t += 0.6
+				_schedule.append([t, col + Vector3(-0.3 + (k % 3) * 0.35, 4.45 + (k / 3) * 0.25, side), 35.0, push])
 
 
 ## The most loaded links right now: where the structure would give next.
@@ -171,6 +208,48 @@ func _column_profile() -> String:
 						n += 1
 		out.append(str(n))
 	return " ".join(out)
+
+
+## Voxels in loose pieces whose centre is still above y: a floor that broke off but
+## is resting on something (column tops on their stumps) rather than down.
+func _loose_high(y: float) -> int:
+	var n: int = 0
+	for p: VoxelPiece in _host.pieces.values():
+		if p.global_position.y > y:
+			n += p.grid.count_solid()
+	return n
+
+
+func _awake() -> int:
+	var n: int = 0
+	for p: VoxelPiece in _host.pieces.values():
+		if not p.freeze and not p.sleeping:
+			n += 1
+			_awake_shapes += p.get_shape_owners().size()
+	return n
+
+
+var _awake_shapes: int = 0
+
+
+func _take_shapes() -> int:
+	var n: int = _awake_shapes
+	_awake_shapes = 0
+	return n
+
+
+## Solid voxels inside a box (world space).
+func _count_box(box: AABB) -> int:
+	var g: VoxelGrid = _host.grid
+	var lo: Vector3i = g.to_voxel(box.position)
+	var hi: Vector3i = g.to_voxel(box.end)
+	var n: int = 0
+	for z: int in range(maxi(lo.z, 0), mini(hi.z, g.size.z)):
+		for y: int in range(maxi(lo.y, 0), mini(hi.y, g.size.y)):
+			for x: int in range(maxi(lo.x, 0), mini(hi.x, g.size.x)):
+				if g.get_v(Vector3i(x, y, z)) != 0:
+					n += 1
+	return n
 
 
 func _count_above(y: float) -> int:
@@ -210,12 +289,16 @@ func _process(delta: float) -> bool:
 	if _frame > 2:
 		_frame_ms.append(delta * 1000.0)
 		if delta > 0.03:
-			print("[lab] slow frame t=%.2f %.1f ms pieces %d" % [_t, delta * 1000.0, _host.pieces.size()])
+			print("[lab] slow frame t=%.2f %.1f ms pieces %d physics %.1f ms process %.1f ms awake %d shapes %d %s" % [_t, delta * 1000.0, _host.pieces.size(),
+					Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, _awake(), _take_shapes(), _host.frame_cost])
 	while not _schedule.is_empty() and float(_schedule[0][0]) <= _t:
 		var h: Array = _schedule.pop_front()
 		var r: float = _host.radius_for_damage(h[2])
 		if _host.touches(h[1], r):
 			_send(_host.make_carve(h[1], r, h[3], _next_seed()))
+	var creep: Array = _host.host_creep(delta)
+	if not creep.is_empty():
+		_send(creep)
 	while not _queue.is_empty() and float(_queue[0][0]) <= _t:
 		_client.apply_command(_queue.pop_front()[1], true)
 	_snap_t += delta
@@ -240,6 +323,12 @@ func _save_frame() -> void:
 
 
 func _finish() -> void:
+	var faces: int = 0
+	for e: Dictionary in _host._chunks.values():
+		var sh: Shape3D = (e.shape as CollisionShape3D).shape
+		if sh is ConcavePolygonShape3D:
+			faces += (sh as ConcavePolygonShape3D).get_faces().size() / 3
+	print("[lab] chunk collision triangles %d" % faces)
 	while not _queue.is_empty():
 		_client.apply_command(_queue.pop_front()[1], true)
 	_host.flush()
@@ -275,6 +364,9 @@ func _finish() -> void:
 		"peak_pieces": _peak_pieces,
 		"voxels_left": _host.grid.count_solid(),
 		"gallery_voxels_left": _count_above(4.0),
+		"bay_slab_left": _count_box(AABB(Vector3(9.0, 4.7, 0.5), Vector3(3.0, 0.3, 4.0))),
+		"bay_slab_start": _bay_slab_start,
+		"loose_voxels_high": _loose_high(3.5),
 		"gallery_voxels_start": _gallery_start,
 		"strain_top": _strain_top(8),
 		"column_profile": _column_profile(),

@@ -35,6 +35,7 @@ signal applied(stats: Dictionary)
 const CHUNK: int = 16
 const CMD_CARVE: int = 0
 const CMD_CRUMBLE: int = 1
+const CMD_CREEP: int = 2
 
 @export var tuning: VoxelDestructionTuning
 ## Host (true) simulates pieces; clients (false) follow snapshots.
@@ -77,6 +78,10 @@ var _sag_span: float = 1.0
 var _sag_share: float = 1.0        # how overloaded it was when it started (0..1 of sag_depth)
 var _sag_wear: float = 0.0         # mean wear of its overloaded bent links (0..1)
 var _sag_broke: bool = false       # set by _strain_islands when the sagging part came loose
+var _sag_cells: Dictionary = {}    # cells the bending links run through (last settle)
+var _creep_t: float = 0.0
+var _creep_seed: int = 0
+var _sag_bonds := PackedInt32Array() # the bending links (last settle)
 ## The dip as drawn (local, cosmetic): a spring toward the stage's depth.
 var _sag_draw := Vector3.ZERO      # centre of the dip being drawn
 var _sag_draw_to := Vector3.ZERO   # where that centre is heading (it eases, never jumps)
@@ -111,6 +116,7 @@ func build(g: VoxelGrid, p_materials: Dictionary, p_tuning: VoxelDestructionTuni
 func repair() -> void:
 	_finish_in_flight()
 	_queue.clear()
+	_spawn_queue.clear()
 	_pending_shapes.clear()
 	grid.data = _source.duplicate()
 	grid.anchor = _source_anchor.duplicate()
@@ -121,6 +127,7 @@ func repair() -> void:
 		if c is VoxelDebris or c is VoxelDust:
 			c.queue_free()
 	_next_piece = 1
+	_creep_t = 0.0
 	_log.clear()
 	_rebuild_all()
 
@@ -153,6 +160,32 @@ func make_crumble(piece_id: int, seed: int) -> Array:
 	return [CMD_CRUMBLE, piece_id, seed, host_budget() + 1]
 
 
+## Host, every frame: while something sags and its bending links are loaded past
+## creep_floor of their strength, returns a creep command every creep_interval seconds
+## (empty otherwise). The load keeps cracking them, faster the worse it is, so a bad sag
+## comes down by itself and a light one holds. The time rides in the command, so every
+## peer cracks the same amount.
+func host_creep(delta: float) -> Array:
+	if sag_stage == 0 or not tuning.sag_enabled or tuning.creep_rate <= 0.0:
+		_creep_t = 0.0
+		return []
+	_creep_t += delta
+	if _creep_t < tuning.creep_interval or busy():
+		return []
+	var loaded: bool = false
+	for b: int in _sag_bonds:
+		if strain.broken[b] == 0 and strain.ratio[b] > tuning.creep_floor:
+			loaded = true
+			break
+	if not loaded:
+		_creep_t = 0.0
+		return []
+	var dt: float = minf(_creep_t, tuning.creep_interval * 4.0)
+	_creep_t = 0.0
+	_creep_seed += 1
+	return [CMD_CREEP, _sag_center, 0.0, Vector3.ZERO, 900000 + _creep_seed, host_budget(), dt]
+
+
 ## How many more moving bodies the host can afford (resting rubble is free).
 func host_budget() -> int:
 	var active: int = 0
@@ -177,10 +210,25 @@ func flush() -> void:
 	_apply_shapes(-1)
 
 
+## Last frame's main-thread cost (ms) per step, for the lab.
+var frame_cost: Dictionary = {}
+
+
 func _process(delta: float) -> void:
+	var t: int = Time.get_ticks_usec()
+	_spawn_pending(tuning.spawn_per_frame)
+	var t1: int = Time.get_ticks_usec()
 	_pump(false)
+	var t2: int = Time.get_ticks_usec()
+	_pump_collision(false)
+	_throttle_physics()
+	var t3: int = Time.get_ticks_usec()
 	_apply_shapes(2000)
+	var t4: int = Time.get_ticks_usec()
 	_sag_step(delta)
+	var t5: int = Time.get_ticks_usec()
+	frame_cost = {"spawn": (t1 - t) / 1000.0, "commit": (t2 - t1) / 1000.0, "collide": (t3 - t2) / 1000.0,
+		"shapes": (t4 - t3) / 1000.0, "sag": (t5 - t4) / 1000.0}
 
 
 ## Rebuilds pending chunk collision for up to budget_us microseconds (all if < 0).
@@ -209,6 +257,7 @@ func _exit_tree() -> void:
 
 ## Waits for worker work in flight (without committing it).
 func _finish_in_flight() -> void:
+	_pump_collision(true)
 	if _task >= 0:
 		WorkerThreadPool.wait_for_task_completion(_task)
 		_task = -1
@@ -238,16 +287,18 @@ func _pump(block: bool) -> void:
 		if _queue.is_empty():
 			return
 		var e: Array = _queue.pop_front()
+		# A new command may act on any piece, so every queued one must exist first.
+		_spawn_pending(-1)
 		_start(e[0], e[1])
 
 
 func _start(cmd: Array, quiet: bool) -> void:
 	_job = {"cmd": cmd, "quiet": quiet, "t0": Time.get_ticks_usec(), "chunks": [], "new_pieces": [],
 		"seam_removed": PackedInt32Array(), "seam_old": PackedByteArray(),
-		"stats": {"cmd": "carve" if int(cmd[0]) == CMD_CARVE else "crumble"}}
+		"stats": {"cmd": ["carve", "crumble", "creep"][int(cmd[0])]}}
 	_stage = 1
 	match int(cmd[0]):
-		CMD_CARVE:
+		CMD_CARVE, CMD_CREEP:
 			_job.budget = _cmd_budget(cmd, 5)
 			if threaded:
 				_task = WorkerThreadPool.add_task(_carve_work.bind(_job), true, "voxel carve")
@@ -280,38 +331,41 @@ func _carve_work(job: Dictionary) -> void:
 	var center: Vector3 = cmd[1]
 	var push: Vector3 = cmd[3]
 	var t0: int = Time.get_ticks_usec()
-	var res: Dictionary = grid.carve(center, float(cmd[2]), tuning.carve_jag, tuning.crack_band, int(cmd[4]), tuning.toughness)
-	var removed: PackedInt32Array = res.indices
+	var creep: bool = int(cmd[0]) == CMD_CREEP
 	var stats: Dictionary = job.stats
-	stats.removed = removed.size()
 	stats.pieces = 0
 	stats.snapped = 0
-	job.removed = removed
-	job.old = res.old
-	if removed.is_empty():
-		return
-	var lo: Vector3i = res.lo
-	var hi: Vector3i = res.hi
-	strain.refresh(lo, hi)
+	var removed := PackedInt32Array()
 	var chunk_set: Dictionary = {}
-	_add_chunks(chunk_set, lo - Vector3i.ONE, hi + Vector3i.ONE)
+	if creep:
+		job.removed = removed
+		job.old = PackedByteArray()
+		stats.removed = 0
+		if sag_stage == 0:
+			return
+	else:
+		var res: Dictionary = grid.carve(center, float(cmd[2]), tuning.carve_jag, tuning.crack_band, int(cmd[4]), tuning.toughness)
+		removed = res.indices
+		stats.removed = removed.size()
+		job.removed = removed
+		job.old = res.old
+		if removed.is_empty():
+			return
+		var lo: Vector3i = res.lo
+		var hi: Vector3i = res.hi
+		strain.refresh(lo, hi)
+		_add_chunks(chunk_set, lo - Vector3i.ONE, hi + Vector3i.ONE)
 	stats.strain_ms = 0.0
 	stats.islands_ms = 0.0
 	var count: int = 0
 	strain.begin_hit(ceili(tuning.sag_tear_radius / (strain.cs * grid.voxel_size)))
-	var policy: Dictionary = _sag_policy(center)
+	var policy: Dictionary = _creep_policy(float(cmd[6])) if creep else _sag_policy(center)
 	# Snap, cut loose, and look again: removing a piece can leave what is left
 	# overloaded (a beam that was resting on it), up to a few passes per hit.
 	for pass_i: int in 4:
 		var t1: int = Time.get_ticks_usec()
 		var snapped: Array = strain.solve()
-		if policy.second_support and not strain.last_yielded.is_empty():
-			# Another support gave way under the part that was already sagging.
-			policy.collapse = true
-			strain.yield_enabled = false
-			strain.release_yield()
-			snapped.append_array(strain.solve())
-		elif sag_stage == 0 and strain.yield_enabled and not strain.last_yielded.is_empty() \
+		if sag_stage == 0 and strain.yield_enabled and not strain.last_yielded.is_empty() \
 				and strain.last_yielded.size() < tuning.sag_min_links:
 			# Only a little load moved (around a hole, not off a lost support): it gives
 			# the old way.
@@ -332,15 +386,20 @@ func _carve_work(job: Dictionary) -> void:
 			strain.yield_enabled = false
 			strain.release_yield()
 		stats.strain_islands_ms = stats.get("strain_islands_ms", 0.0) + (Time.get_ticks_usec() - t2) / 1000.0
-		if pass_i == 0:
+		if pass_i == 0 and not creep:
 			loose.append_array(_local_islands(removed))
 		stats.islands_ms += (Time.get_ticks_usec() - t2) / 1000.0
 		var t3: int = Time.get_ticks_usec()
 		if loose.is_empty():
 			break
+		var hinged_cells: Dictionary = {}
+		for isl: Dictionary in loose:
+			if isl.has("cells") and not (isl.get("hinge", {}) as Dictionary).is_empty():
+				for ci: int in isl.cells:
+					hinged_cells[ci] = true
 		for isl: Dictionary in loose:
 			if isl.has("cells"):
-				_roughen_breaks(isl, int(cmd[4]), job)
+				_roughen_breaks(isl, int(cmd[4]), job, hinged_cells)
 				for box: Array in isl.boxes:
 					_add_chunks(chunk_set, box[0] - Vector3i.ONE - Vector3i.ONE * strain.cs, box[1] + Vector3i.ONE * strain.cs)
 			else:
@@ -352,6 +411,8 @@ func _carve_work(job: Dictionary) -> void:
 				stats.pieces += 1
 			if isl.has("cells"):
 				strain.refresh_list(isl.cells)
+				if not (isl.get("touched", []) as Array).is_empty():
+					strain.refresh_list(PackedInt32Array(isl.touched))
 			else:
 				strain.refresh(isl.lo, isl.hi)
 		stats.take_ms = stats.get("take_ms", 0.0) + (Time.get_ticks_usec() - t3) / 1000.0
@@ -376,7 +437,8 @@ func _carve_work(job: Dictionary) -> void:
 
 ## Ragged break lines: every face where a loose part still touches material (where it
 ## snapped off, or where it was split into sections) loses voxels on both sides.
-func _roughen_breaks(isl: Dictionary, seed: int, job: Dictionary) -> void:
+## hinged: cells of pieces that will hang from a hinge (the crack doesn't bite into them).
+func _roughen_breaks(isl: Dictionary, seed: int, job: Dictionary, hinged: Dictionary = {}) -> void:
 	var depth: float = tuning.seam_depth / grid.voxel_size
 	if depth <= 0.0:
 		return
@@ -386,6 +448,11 @@ func _roughen_breaks(isl: Dictionary, seed: int, job: Dictionary) -> void:
 	var cs: int = strain.cs
 	var removed: PackedInt32Array = job.seam_removed
 	var old: PackedByteArray = job.seam_old
+	var take := PackedInt32Array()
+	var leave := PackedInt32Array()
+	var touched: Dictionary = {}
+	var crack: int = roundi(tuning.crack_wander / grid.voxel_size)
+	var crack_scale: int = maxi(2, roundi(tuning.crack_scale / grid.voxel_size))
 	for ci: int in isl.cells:
 		for k: int in 6:
 			var n: int = strain._nbr[ci * 6 + k]
@@ -395,9 +462,19 @@ func _roughen_breaks(isl: Dictionary, seed: int, job: Dictionary) -> void:
 			var c0: Vector3i = strain.cell_coords(ci) * cs
 			var c1: Vector3i = (c0 + Vector3i.ONE * cs).min(grid.size)
 			var plane: int = c1[axis] if (k & 1) == 0 else c0[axis]
+			if crack > 0 and not hinged.has(n):
+				# The same noise from both sides of a face (seeded by the plane, not the
+				# cell), so neighbouring pieces fit together like a real crack.
+				var fseed: int = seed + axis * 1000003 + plane * 7919
+				grid.interlock(axis, plane, c0, c1, crack, crack_scale, fseed, 1 if (k & 1) == 0 else 0, take, leave)
+				touched[n] = true
 			grid.roughen(axis, plane, c0, c1, depth, seed + ci * 6 + k, removed, old)
 	job.seam_removed = removed
 	job.seam_old = old
+	isl.take = take
+	isl.leave = leave
+	isl.touched = touched.keys()
+	isl.pad = crack
 
 
 ## True when every strain cell in chunk c is empty (needs chunks made of whole cells).
@@ -431,7 +508,41 @@ func _take_island(isl: Dictionary, push: Vector3, count: int, job_budget: int) -
 	if isl.has("cells"):
 		for ci: int in isl.cells:
 			n += strain.solid[ci]
-		sub = grid.take_boxes(isl.boxes, isl.lo, isl.hi)
+		var pad := Vector3i.ONE * int(isl.get("pad", 0))
+		var lo: Vector3i = (isl.lo - pad).max(Vector3i.ZERO)
+		var hi: Vector3i = (isl.hi + pad).min(grid.size - Vector3i.ONE)
+		sub = grid.take_boxes(isl.boxes, lo, hi)
+		# The crack wanders off the cell faces: some voxels beside the piece go with it,
+		# some of its own stay behind.
+		var gx: int = grid.size.x
+		var gxy: int = gx * grid.size.y
+		var sx: int = sub.size.x
+		var sxy: int = sx * sub.size.y
+		# A piece that hangs from a hinge keeps clean edges: one that bit into its support
+		# would jam against it.
+		var hinged: bool = not (isl.get("hinge", {}) as Dictionary).is_empty()
+		var leave: PackedInt32Array = PackedInt32Array() if hinged else isl.get("leave", PackedInt32Array())
+		var take: PackedInt32Array = PackedInt32Array() if hinged else isl.get("take", PackedInt32Array())
+		for i: int in leave:
+			var c := Vector3i(i % gx, (i / gx) % grid.size.y, i / gxy) - lo
+			var j: int = c.x + c.y * sx + c.z * sxy
+			if sub.data[j] != 0:
+				grid.data[i] = sub.data[j]
+				sub.data[j] = 0
+				n -= 1
+		for i: int in take:
+			if grid.data[i] == 0:
+				continue
+			var c := Vector3i(i % gx, (i / gx) % grid.size.y, i / gxy) - lo
+			if c.x < 0 or c.y < 0 or c.z < 0 or c.x >= sub.size.x or c.y >= sub.size.y or c.z >= sub.size.z:
+				continue
+			sub.data[c.x + c.y * sx + c.z * sxy] = grid.data[i]
+			grid.data[i] = 0
+			n += 1
+		# The padding was only room for the crack; crop it back to the stone (in whole
+		# cells, so colliders and the pattern line up exactly as before).
+		if int(isl.get("pad", 0)) > 0:
+			sub = sub.trimmed(tuning.cells_for(grid.voxel_size))
 	else:
 		var idx: PackedInt32Array = isl.idx
 		n = idx.size()
@@ -464,16 +575,26 @@ func _crumble_work(job: Dictionary) -> void:
 	var groups: Array = []
 	for k: int in n_parts:
 		groups.append(PackedInt32Array())
+	# Noisy cells, not flat cuts: each voxel's distance to every seed gets its own smooth
+	# noise, so the bits come out with rough, wandering edges.
+	var wander: float = tuning.crack_wander / g.voxel_size * 0.6
+	var nscale: int = maxi(2, roundi(tuning.crack_scale / g.voxel_size))
+	var cseed: int = int(cmd[2])
 	for i: int in solid:
-		var v := Vector3(g.coords(i))
+		var cv: Vector3i = g.coords(i)
+		var v := Vector3(cv)
 		var best: int = 0
 		var bd: float = INF
 		for k: int in n_parts:
-			var d: float = v.distance_squared_to(seeds[k])
+			var d: float = v.distance_to(seeds[k])
+			if wander > 0.0:
+				d += wander * VoxelGrid.noise_at(cv.x, cv.y, cv.z, cseed + k * 104729, nscale)
 			if d < bd:
 				bd = d
 				best = k
 		(groups[best] as PackedInt32Array).push_back(i)
+	if wander > 0.0:
+		groups = _fold_slivers(g, groups, tuning.sliver_voxels)
 	var xf: Transform3D = job.xf
 	var lin: Vector3 = job.lin
 	var ang: Vector3 = job.ang
@@ -532,10 +653,13 @@ func _mesh_item(i: int, job: Dictionary) -> void:
 		var pad: PackedByteArray = VoxelGreedyMesher.padded(grid, v0, n)
 		var surfaces: Dictionary = VoxelGreedyMesher.mesh(pad, n, grid.voxel_size, grid.origin + Vector3(v0) * grid.voxel_size)
 		var mesh: ArrayMesh = null if surfaces.is_empty() else VoxelGreedyMesher.to_array_mesh(surfaces, grid, materials)
-		job.mesh_out[i] = [mesh, VoxelGreedyMesher.to_faces(surfaces)]
+		# Collision is meshed after the break is drawn (_start_collision), from this copy.
+		job.mesh_out[i] = [mesh, VoxelGreedyMesher.solid_only(pad), n, grid.origin + Vector3(v0) * grid.voxel_size]
 		return
 	var np: Dictionary = job.new_pieces[i - chunks.size()]
 	if np.chips:
+		if not bool(job.get("quiet", false)):
+			job.mesh_out[i] = _chip_points(np.grid)
 		return
 	var g: VoxelGrid = np.grid
 	var local := VoxelGrid.new(g.size, g.voxel_size, Vector3.ZERO)
@@ -548,6 +672,101 @@ func _mesh_item(i: int, job: Dictionary) -> void:
 # ------------------------------------------------------------------ commands: commit
 
 ## Main thread: swaps in the new chunk meshes, spawns pieces, chips and dust.
+## Collision jobs in flight, oldest first: {chunks, items, faces, group}. The new stone
+## is drawn first and its collision follows a few frames later, so a break shows sooner.
+var _collide_jobs: Array = []
+
+
+func _start_collision(chunks: Array, out: Array) -> void:
+	if chunks.is_empty():
+		return
+	var cj: Dictionary = {"chunks": chunks.duplicate(), "items": [], "faces": []}
+	for k: int in chunks.size():
+		cj.items.append([out[k][1], out[k][2], out[k][3]])
+	(cj.faces as Array).resize(chunks.size())
+	if threaded:
+		cj.group = WorkerThreadPool.add_group_task(_collide_item.bind(cj), chunks.size(), maxi(1, OS.get_processor_count() - 1), true, "voxel collision")
+	else:
+		cj.group = -1
+		for k: int in chunks.size():
+			_collide_item(k, cj)
+	_collide_jobs.append(cj)
+
+
+func _collide_item(k: int, cj: Dictionary) -> void:
+	var it: Array = cj.items[k]
+	cj.faces[k] = VoxelGreedyMesher.to_faces(VoxelGreedyMesher.mesh(it[0], it[1], grid.voxel_size, it[2]))
+
+
+## Hands finished collision jobs, in order, to the shape queue (all of them if block).
+func _pump_collision(block: bool) -> void:
+	while not _collide_jobs.is_empty():
+		var cj: Dictionary = _collide_jobs[0]
+		if int(cj.group) >= 0:
+			if not block and not WorkerThreadPool.is_group_task_completed(cj.group):
+				return
+			WorkerThreadPool.wait_for_group_task_completion(cj.group)
+		_collide_jobs.pop_front()
+		for k: int in (cj.chunks as Array).size():
+			var c: Vector3i = cj.chunks[k]
+			if _chunks.has(c):
+				_pending_shapes[c] = cj.faces[k]
+
+
+## When the last physics step ran over budget, the slowest loose pieces settle into
+## rubble early (a few per frame), so a big pile can't push frames past their slot.
+## Only debris: players and combat keep every physics tick.
+func _throttle_physics() -> void:
+	if not simulate or tuning.physics_budget_ms <= 0.0:
+		return
+	if Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0 <= tuning.physics_budget_ms:
+		return
+	var slow: Array = []
+	for p: VoxelPiece in pieces.values():
+		# Only pieces resting on something: one slow at the top of a bounce or tipping off
+		# a ledge would freeze in mid-air.
+		if p.freeze or p.sleeping or p.hinge != null or p.get_contact_count() == 0:
+			continue
+		var sp: float = p.linear_velocity.length()
+		if sp < tuning.throttle_speed:
+			slow.append([sp, p])
+	slow.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	for k: int in mini(tuning.throttle_per_frame, slow.size()):
+		(slow[k][1] as VoxelPiece).freeze = true
+
+
+## Loose pieces waiting to be added: [new-piece entry, prebuilt mesh+shapes, transform].
+var _spawn_queue: Array = []
+
+
+func _count_hinged(q: Array) -> int:
+	var n: int = 0
+	for e: Array in q:
+		if not ((e[0] as Dictionary).hinge as Dictionary).is_empty():
+			n += 1
+	return n
+
+
+## Adds up to budget queued pieces (all of them if budget < 0), in order, so ids stay
+## the same on host and client.
+func _spawn_pending(budget: int) -> void:
+	var done: int = 0
+	while not _spawn_queue.is_empty() and (budget < 0 or done < budget):
+		var e: Array = _spawn_queue.pop_front()
+		var np: Dictionary = e[0]
+		var h: Dictionary = np.hinge
+		var p: VoxelPiece = _spawn_piece(np.grid, e[2], np.pattern, e[1])
+		done += 1
+		if np.get("rubble", false):
+			p.make_rubble()
+		elif not h.is_empty():
+			p.keep_hinge = h.has("sag_reach") and tuning.sag_halves_hang
+			p.attach_hinge(h.point, h.axis)
+		elif simulate:
+			p.linear_velocity = np.lin
+			p.angular_velocity = np.ang
+
+
 func _commit() -> void:
 	var job: Dictionary = _job
 	_job = {}
@@ -559,7 +778,8 @@ func _commit() -> void:
 	var chunks: Array = job.chunks
 	var out: Array = job.get("mesh_out", [])
 	for k: int in chunks.size():
-		_set_chunk(chunks[k], out[k][0], out[k][1])
+		_set_chunk(chunks[k], out[k][0], null)
+	_start_collision(chunks, out)
 	for c: Vector3i in job.get("empty_chunks", []):
 		_set_chunk(c, null, PackedVector3Array())
 	stats.commit_chunks_ms = (Time.get_ticks_usec() - t0) / 1000.0
@@ -577,6 +797,8 @@ func _commit() -> void:
 		for k: int in clouds:
 			var at: Vector3 = grid.voxel_center(grid.coords(seams[int((k + 0.5) * seams.size() / clouds)]))
 			_spawn_dust(at, 0.6, seams.size() / clouds)
+	var t_fx: int = Time.get_ticks_usec()
+	stats.commit_fx_ms = (t_fx - t0) / 1000.0 - float(stats.commit_chunks_ms)
 	var nps: Array = job.new_pieces
 	var moved := Transform3D()
 	if job.has("remove_piece"):
@@ -591,28 +813,29 @@ func _commit() -> void:
 		var g: VoxelGrid = np.grid
 		if np.chips:
 			if not quiet:
-				_chips_from_grid(g, moved * (np.xf as Transform3D), np.lin, int(np.chip_seed))
+				var pc: Variant = out[chunks.size() + k]
+				if pc == null:
+					pc = _chip_points(g)
+				_chips_from_points(pc, moved * (np.xf as Transform3D), np.lin, int(np.chip_seed))
 			continue
-		var pre: Array = out[chunks.size() + k]
-		var h: Dictionary = np.hinge
 		var xf: Transform3D = moved * (np.xf as Transform3D)
-		if h.has("sag_reach"):
-			xf = _tilt_to_dip(xf, h, g)
-		var p: VoxelPiece = _spawn_piece(g, xf, np.pattern, pre)
-		if np.get("rubble", false):
-			p.make_rubble()
-		elif not h.is_empty():
-			p.keep_hinge = h.has("sag_reach") and tuning.sag_halves_hang
-			p.attach_hinge(h.point, h.axis)
-		elif simulate:
-			p.linear_velocity = np.lin
-			p.angular_velocity = np.ang
+		if (np.hinge as Dictionary).has("sag_reach"):
+			xf = _tilt_to_dip(xf, np.hinge, g)
+		_spawn_queue.append([np, out[chunks.size() + k], xf])
+	var t_pc: int = Time.get_ticks_usec()
+	stats.commit_piece_chips_ms = (t_pc - t_fx) / 1000.0
+	# Hinged halves first: they replace stone that was just removed, so they can't wait.
+	_spawn_pending(maxi(tuning.spawn_per_frame, _count_hinged(_spawn_queue)))
+	var t_sp: int = Time.get_ticks_usec()
+	stats.commit_spawn_ms = (t_sp - t_pc) / 1000.0
+	stats.commit_spawned = mini(maxi(tuning.spawn_per_frame, 0), nps.size())
 	if job.has("sag"):
 		_sag_show(job.sag, quiet)
 	if job.has("dust") and not quiet:
 		var gsz: Vector3 = Vector3((job.piece_grid as VoxelGrid).size) * grid.voxel_size
 		_spawn_dust(job.dust, gsz.length() * 0.35, int(job.get("dust_voxels", 400)))
 	var now: int = Time.get_ticks_usec()
+	stats.commit_sag_dust_ms = (now - t_sp) / 1000.0
 	stats.mesh_ms = (t0 - int(job.get("t_mesh", t0))) / 1000.0
 	stats.commit_ms = (now - t0) / 1000.0
 	stats.chunks = chunks.size()
@@ -669,6 +892,7 @@ func follow_snapshots(now: float, delay: float) -> void:
 
 ## Same bytes and same pieces -> same number on every peer.
 func checksum() -> int:
+	_spawn_pending(-1)
 	var ids: Array = pieces.keys()
 	ids.sort()
 	var h: int = hash([grid.checksum(), sag_stage])
@@ -730,7 +954,7 @@ func _strain_islands(snapped: Array, cells: PackedInt32Array, halve: bool = fals
 					inset[n] = false
 					comp.push_back(n)
 		comp.sort()
-		if halve and _sags_over(_cell_island(comp)):
+		if halve and _sags_over(comp):
 			_sag_broke = true
 			out.append_array(_halves(comp))
 			continue
@@ -741,18 +965,30 @@ func _strain_islands(snapped: Array, cells: PackedInt32Array, halve: bool = fals
 	return out
 
 
-## Does this loose part reach across the lost support (it is what sagged)?
-func _sags_over(isl: Dictionary) -> bool:
-	var lo: Vector3 = grid.origin + Vector3(isl.lo) * grid.voxel_size
-	var hi: Vector3 = grid.origin + Vector3(isl.hi + Vector3i.ONE) * grid.voxel_size
-	var c: Vector3 = _sag_center
-	if not (c.x > lo.x and c.x < hi.x and c.z > lo.z and c.z < hi.z):
+## Is this loose part what was sagging? It holds a good share of the cells the bending
+## links run through (a column falling out from under it does not).
+func _sags_over(comp: PackedInt32Array) -> bool:
+	if _sag_cells.is_empty():
 		return false
-	# It has to reach well out on both sides: a chunk a hit knocks out of the middle is
-	# just a chunk, not the sagging part giving way.
-	var axis: int = 0 if hi.x - lo.x >= hi.z - lo.z else 2
+	var n: int = 0
+	var lo := Vector3i(1 << 30, 1 << 30, 1 << 30)
+	var hi := -lo
+	for ci: int in comp:
+		if _sag_cells.has(ci):
+			n += 1
+		var c: Vector3i = strain.cell_coords(ci)
+		lo = lo.min(c)
+		hi = hi.max(c)
+	if n * 3 < _sag_cells.size():
+		return false
+	# And it reaches well out on both sides of the bend: a corner a hit knocks off over
+	# the lost support is just a chunk.
+	var cell_m: float = strain.cs * grid.voxel_size
+	var wlo: Vector3 = grid.origin + Vector3(lo) * cell_m
+	var whi: Vector3 = grid.origin + Vector3(hi + Vector3i.ONE) * cell_m
+	var axis: int = 0 if whi.x - wlo.x >= whi.z - wlo.z else 2
 	var reach: float = _sag_span * 0.5
-	return c[axis] - lo[axis] >= reach and hi[axis] - c[axis] >= reach
+	return _sag_center[axis] - wlo[axis] >= reach and whi[axis] - _sag_center[axis] >= reach
 
 
 ## The sagging part cracks in half where it bowed most, over the lost support, along its
@@ -1000,6 +1236,49 @@ func _flood(s: int, cap: int) -> Array:
 
 
 ## Splits a set of voxel indices into face-connected parts (in index order).
+## Noisy cuts leave thin bits; each bit under min_size voxels joins the group it touches
+## most, so a shatter makes a few solid chunks and not a cloud of slivers.
+func _fold_slivers(g: VoxelGrid, groups: Array, min_size: int) -> Array:
+	var label := PackedInt32Array()
+	label.resize(g.data.size())
+	label.fill(-1)
+	for k: int in groups.size():
+		for i: int in (groups[k] as PackedInt32Array):
+			label[i] = k
+	var sx: int = g.size.x
+	var sxy: int = sx * g.size.y
+	var n: int = label.size()
+	for k: int in groups.size():
+		for part: PackedInt32Array in _components(g, groups[k]):
+			if part.size() >= min_size:
+				continue
+			var touch := PackedInt32Array()
+			touch.resize(groups.size())
+			for i: int in part:
+				var x: int = i % sx
+				var y: int = (i / sx) % g.size.y
+				for j: int in [i - 1 if x > 0 else -1, i + 1 if x + 1 < sx else -1,
+						i - sx if y > 0 else -1, i + sx if y + 1 < g.size.y else -1, i - sxy, i + sxy]:
+					if j >= 0 and j < n and label[j] >= 0 and label[j] != k:
+						touch[label[j]] += 1
+			var best: int = -1
+			var most: int = 0
+			for m: int in touch.size():
+				if touch[m] > most:
+					most = touch[m]
+					best = m
+			if best >= 0:
+				for i: int in part:
+					label[i] = best
+	var out: Array = []
+	for k: int in groups.size():
+		out.append(PackedInt32Array())
+	for k: int in groups.size():
+		for i: int in (groups[k] as PackedInt32Array):
+			(out[label[i]] as PackedInt32Array).push_back(i)
+	return out
+
+
 func _components(g: VoxelGrid, idx: PackedInt32Array) -> Array:
 	# 1 = in the set and not yet taken; stamps on a grid-sized array, no Dictionary.
 	var inset := PackedByteArray()
@@ -1133,6 +1412,8 @@ func _rebuild_all() -> void:
 	strain.calibrate(tuning.design_margin)
 	sag_stage = 0
 	_sag_wear = 0.0
+	_sag_cells.clear()
+	_sag_bonds = PackedInt32Array()
 	_sag_zone = AABB()
 	_sag_meshes.clear()
 	_sag_depth = 0.0
@@ -1157,11 +1438,14 @@ func _rebuild_all() -> void:
 		for i: int in all.size():
 			_mesh_item(i, job)
 	for k: int in all.size():
-		_set_chunk(all[k], out[k][0], out[k][1])
+		_set_chunk(all[k], out[k][0], null)
+	_start_collision(all, out)
+	_pump_collision(true)
 	_apply_shapes(-1)
 
 
-func _set_chunk(c: Vector3i, mesh: ArrayMesh, faces: PackedVector3Array) -> void:
+## faces null: leave the collision as it is (a later collision job brings the new one).
+func _set_chunk(c: Vector3i, mesh: ArrayMesh, faces: Variant) -> void:
 	var e: Dictionary = _chunks.get(c, {})
 	if e.is_empty():
 		if mesh == null:
@@ -1179,7 +1463,8 @@ func _set_chunk(c: Vector3i, mesh: ArrayMesh, faces: PackedVector3Array) -> void
 		e = {"mesh": mi, "body": body, "shape": shape}
 		_chunks[c] = e
 	(e.mesh as MeshInstance3D).mesh = mesh
-	_pending_shapes[c] = faces
+	if faces != null:
+		_pending_shapes[c] = faces
 
 
 # ------------------------------------------------------------------ sag (layer 2)
@@ -1189,30 +1474,83 @@ func _set_chunk(c: Vector3i, mesh: ArrayMesh, faces: PackedVector3Array) -> void
 ## held bow instead of falling: those links yield (VoxelStrain.yield_enabled). Every later
 ## hit wears the bent links (more for hits on the sagging part); worn-through links snap
 ## in the solve, and it comes down when what is left lets go (_strain_islands sees it come
-## loose). sag_hits_to_fall hits on it bring it down anyway. A second support giving way
-## elsewhere brings it down at once.
+## loose). Between hits the load keeps cracking them (host_creep). sag_hit_cap, if set,
+## brings it down after that many hits anyway.
 func _sag_policy(center: Vector3) -> Dictionary:
-	var out := {"collapse": false, "second_support": false, "deeper": false, "wore": false, "worn": 0}
-	var hits: int = tuning.sag_hits_to_fall
-	if hits <= 0:
+	var out := {"collapse": false, "deeper": false, "wore": false, "worn": 0}
+	var hits: int = tuning.sag_hit_cap
+	if not tuning.sag_enabled:
 		strain.yield_enabled = false
 		return out
 	strain.yield_enabled = true
 	if sag_stage == 0:
 		return out
 	var near: bool = _in_sag(center)
-	out.worn = strain.wear_yielded(tuning.sag_wear_rate * (1.0 if near else tuning.sag_far_wear_share))
+	out.worn = strain.wear_bent(_sag_bonds, tuning.sag_wear_rate * (1.0 if near else tuning.sag_far_wear_share), tuning.bow_floor)
 	out.wore = true
 	if near:
 		sag_stage += 1
 		out.deeper = true
-		if sag_stage > hits:
-			out.collapse = true
-			strain.yield_enabled = false
-			strain.release_yield()
-	else:
-		out.second_support = true
+		if hits > 0 and sag_stage > hits:
+			_crack_through(out)
+	if not out.collapse:
+		_crack_if_worn(out)
+	# A hit elsewhere that moves more weight onto it (another support going) just makes
+	# more links bend: the wear and the load decide when it goes, not a rule.
 	return out
+
+
+## Creep (worker thread): the load alone keeps cracking the bending links, by how far
+## past creep_floor of their strength each one is, for dt seconds. Cracked links are
+## weaker, so the load climbs on them and it speeds up until one goes through and snaps.
+func _creep_policy(dt: float) -> Dictionary:
+	var out := {"collapse": false, "deeper": false, "wore": true, "worn": 0, "creep": true}
+	strain.yield_enabled = true
+	out.worn = strain.wear_bent(_sag_bonds, tuning.creep_rate * dt, tuning.creep_floor)
+	_crack_if_worn(out)
+	return out
+
+
+## Once the crack along the line where it bends most has worn through somewhere, it
+## tears along that line through the part that bends and wherever else the line is
+## cracked (tear_wear); where the line is sound (over a support), it stops. The solve
+## then says what still holds.
+func _crack_if_worn(out: Dictionary) -> void:
+	var line: PackedInt32Array = _crack_line_bonds()
+	var through: bool = false
+	for b: int in line:
+		if strain.broken[b] == 0 and strain.wear[b] >= 1.0:
+			through = true
+			break
+	if not through:
+		return
+	var tear := PackedInt32Array()
+	for b: int in line:
+		if strain.wear[b] >= tuning.tear_wear or _sag_cells.has(b / 3):
+			tear.push_back(b)
+	strain.break_bonds(tear)
+	out.worn += tear.size()
+	# The part that bends lets go: its yielded links crack through and snap if they are
+	# still overloaded, and what comes loose falls as halves. Links yielding below it
+	# (a wall arching over a gap under a ceiling) keep holding.
+	var let_go := PackedInt32Array()
+	for b: int in strain.yielded_bonds():
+		if strain.bond_point(b).y >= _sag_center.y:
+			let_go.push_back(b)
+	strain.release_yield_list(let_go)
+	# The sag goes on: the load now hangs on what is left either side of the crack, and
+	# keeps working on it until it holds or lets go.
+
+
+## The hit cap: it cracks right through along the line where it bent most, and every
+## bending link cracks through. What happens next is the load's business:
+## halves that still rest on something hang on, the rest falls.
+func _crack_through(out: Dictionary) -> void:
+	out.collapse = true
+	strain.break_bonds(_crack_line_bonds())
+	strain.wear_through(_sag_bonds)
+	strain.yield_enabled = false
+	strain.release_yield()
 
 
 ## Is this point on the part that sags? Within the dip (sag_span around the lost
@@ -1228,12 +1566,23 @@ func _sag_settle(policy: Dictionary, center: Vector3, radius: float, job: Dictio
 	if policy.collapse:
 		sag_stage = 0
 		_sag_wear = 0.0
+		_sag_cells.clear()
+		_sag_bonds = PackedInt32Array()
 		_sag_zone = AABB()
 		job.sag = {"stage": 0}
 		return
-	if tuning.sag_hits_to_fall <= 0:
+	if not tuning.sag_enabled:
 		return
-	var bonds: PackedInt32Array = strain.yielded_bonds()
+	# What bends: links that yielded, and sideways links that weight moved onto, loaded
+	# near their strength (they deflect before they give).
+	var bonds: PackedInt32Array = strain.stressed_bonds(tuning.bow_rise, tuning.bow_floor, sag_stage == 0)
+	if sag_stage == 0 and bonds.size() < tuning.bow_min_links:
+		return
+	if bonds.is_empty() and policy.get("creep", false):
+		# Nothing bends any more: what fell fell, what is left holds.
+		policy.collapse = true
+		_sag_settle(policy, center, radius, job, chunk_set)
+		return
 	if bonds.is_empty():
 		if sag_stage > 0 and policy.deeper:
 			job.sag = {"stage": sag_stage, "zone": _sag_zone, "center": _sag_center, "span": _sag_span, "share": _sag_share, "wear": _sag_wear, "points": []}
@@ -1241,7 +1590,12 @@ func _sag_settle(policy: Dictionary, center: Vector3, radius: float, job: Dictio
 	var started: bool = sag_stage == 0
 	if started:
 		sag_stage = 1
-		_sag_center = Vector3(center.x, center.y + radius, center.z)
+		# The dip starts at the lowest bending link: hits below it (on the support under
+		# it, the wall under a ceiling) are not hits on the part that bends.
+		var base_y: float = INF
+		for b: int in bonds:
+			base_y = minf(base_y, strain.bond_point(b).y)
+		_sag_center = Vector3(center.x, base_y - 0.2, center.z)
 	if not started and not policy.deeper and not policy.wore and strain.last_yielded.is_empty():
 		return
 	# Where it bends and will crack: the middle of the yielded links, each weighted by
@@ -1258,22 +1612,29 @@ func _sag_settle(policy: Dictionary, center: Vector3, radius: float, job: Dictio
 		wx += p.x * w
 		wz += p.z * w
 		wsum += w
-		lsum += log(maxf(r, 1.0))
-	if wsum > 0.0:
+		lsum += minf(r, 3.0)
+	# Creep alone doesn't move it: the bend stays where it is until a hit moves the load.
+	if wsum > 0.0 and (started or not policy.get("creep", false)):
 		var vs: float = grid.voxel_size
 		_sag_center.x = roundf(wx / wsum / vs) * vs
 		_sag_center.z = roundf(wz / wsum / vs) * vs
 	var wsum2: float = 0.0
 	var nover: int = 0
 	for b: int in bonds:
-		if strain.ratio[b] > 1.0:
-			wsum2 += minf(strain.wear[b], 1.0)
-			nover += 1
+		wsum2 += minf(strain.wear[b], 1.0)
+		nover += 1
 	_sag_wear = wsum2 / nover if nover > 0 else 0.0
 	if started:
-		# How hard the weight that moved overloads what is left decides how far it bows.
+		# How hard the weight that moved loads what is left decides how far it bows.
 		_sag_share = clampf(lsum / bonds.size() / maxf(tuning.sag_overload_full, 0.001),
 			tuning.sag_depth_min_share, 1.0)
+	_sag_cells.clear()
+	_sag_bonds = bonds
+	for b: int in bonds:
+		var a: int = b / 3
+		_sag_cells[a] = true
+		var ax: int = b % 3
+		_sag_cells[a + (1 if ax == 0 else (strain._sx if ax == 1 else strain._sxy))] = true
 	var zone := AABB(_sag_center, Vector3.ZERO)
 	var span: float = 0.0
 	for b: int in bonds:
@@ -1292,7 +1653,8 @@ func _sag_settle(policy: Dictionary, center: Vector3, radius: float, job: Dictio
 	var points: Array = []
 	for k: int in 3:
 		points.append(strain.bond_point(bonds[int((k + 0.5) * bonds.size() / 3.0)]))
-	job.sag = {"stage": sag_stage, "zone": _sag_zone, "center": _sag_center, "span": _sag_span, "share": _sag_share, "wear": _sag_wear, "points": points}
+	job.sag = {"stage": sag_stage, "zone": _sag_zone, "center": _sag_center, "span": _sag_span, "share": _sag_share, "wear": _sag_wear, "points": points,
+		"kick": not policy.get("creep", false)}
 
 
 ## Marks voxels on both sides of each yielded link's face as cracked (darker), more of
@@ -1320,6 +1682,31 @@ func _crack_faces(bonds: PackedInt32Array, chunk_set: Dictionary) -> void:
 					if ((i * 73856093) ^ (b * 19349663)) & 1023 < share:
 						grid.data[i] = by | VoxelGrid.CRACKED
 		_add_chunks(chunk_set, lo - Vector3i.ONE, hi + Vector3i.ONE)
+
+
+## The links crossing the crack line: across the sagging part's longer side at the
+## sag centre, from where the dip starts to the top of the zone, over its width.
+func _crack_line_bonds() -> PackedInt32Array:
+	var out := PackedInt32Array()
+	var axis: int = 0 if _sag_zone.size.x >= _sag_zone.size.z else 2
+	var other: int = 2 - axis
+	var cell_m: float = strain.cs * grid.voxel_size
+	var line: int = int(floor((_sag_center[axis] - grid.origin[axis]) / cell_m))
+	var y0: int = maxi(0, int(floor((_sag_center.y - 0.2 - grid.origin.y) / cell_m)))
+	var y1: int = mini(strain.cdim.y - 1, int(floor((_sag_zone.end.y - grid.origin.y) / cell_m)))
+	var w0: int = maxi(0, int(floor((_sag_zone.position[other] - grid.origin[other]) / cell_m)))
+	var w1: int = mini(strain.cdim[other] - 1, int(floor((_sag_zone.end[other] - grid.origin[other]) / cell_m)))
+	if line < 0 or line >= strain.cdim[axis] - 1:
+		return out
+	for y: int in range(y0, y1 + 1):
+		for w: int in range(w0, w1 + 1):
+			var c := Vector3i(0, y, 0)
+			c[axis] = line
+			c[other] = w
+			var ci: int = strain.cell_index(c)
+			if strain.solid[ci] > 0:
+				out.push_back(ci * 3 + axis)
+	return out
 
 
 ## A half of a sagging part that gave way starts tilted about its hinge as far as the
@@ -1403,8 +1790,9 @@ func _sag_show(sag: Dictionary, quiet: bool) -> void:
 		_sag_depth = _sag_target
 		_sag_vel = 0.0
 		_sag_draw = _sag_draw_to
-	else:
-		# It gives: a quick drop past the new depth, then a bounce that settles.
+	elif sag.get("kick", true):
+		# A hit makes it give: a quick drop past the new depth, then a bounce that settles.
+		# Between hits (creep) it just sinks slowly toward the new depth.
 		_sag_vel = maxf(_sag_vel, tuning.sag_depth * tuning.sag_jolt)
 		for p: Vector3 in sag.points:
 			_spawn_dust(p, 0.5, 300)
@@ -1458,6 +1846,11 @@ func _spawn_chips(removed: PackedInt32Array, old: PackedByteArray, push: Vector3
 
 
 func _chips_from_grid(g: VoxelGrid, xf: Transform3D, push: Vector3, seed: int) -> void:
+	_chips_from_points(_chip_points(g), xf, push, seed)
+
+
+## Picks a bit's chip points (local to its grid) and colours: safe on a worker thread.
+func _chip_points(g: VoxelGrid) -> Array:
 	var pts := PackedVector3Array()
 	var cols := PackedColorArray()
 	var total: int = 0
@@ -1473,11 +1866,20 @@ func _chips_from_grid(g: VoxelGrid, xf: Transform3D, push: Vector3, seed: int) -
 		k += 1
 		if k % every != 0:
 			continue
-		var local: Vector3 = (Vector3(g.coords(i)) + Vector3.ONE * 0.5) * g.voxel_size
-		pts.push_back(xf * local)
+		pts.push_back((Vector3(g.coords(i)) + Vector3.ONE * 0.5) * g.voxel_size)
 		cols.push_back(_colors.get(b & VoxelGrid.MAT_MASK, Color.GRAY))
-	if pts.is_empty():
+	return [pts, cols]
+
+
+func _chips_from_points(pc: Array, xf: Transform3D, push: Vector3, seed: int) -> void:
+	var local: PackedVector3Array = pc[0]
+	var cols: PackedColorArray = pc[1]
+	if local.is_empty():
 		return
+	var pts := PackedVector3Array()
+	pts.resize(local.size())
+	for k: int in local.size():
+		pts[k] = xf * local[k]
 	var d := VoxelDebris.new()
 	add_child(d)
 	d.setup(pts, cols, push, floor_y, tuning, seed)
