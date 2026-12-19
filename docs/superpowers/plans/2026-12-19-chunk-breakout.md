@@ -18,7 +18,7 @@
 - Debris: at most about 8 chips per hit, coloured and lit like the stone.
 - Cracks follow organic borders (noisy Voronoi), never cell or voxel grid lines. No fixed chunk count: chunks form only where cracks enclose a region (Elijah, 2026-12-19).
 - **Acceptance (Elijah, 2026-12-19):** punching one spot opens a walkable hole after about one heavy (`heavy.tres`, 18 damage) or one jab combo (`jab_1..3`, 6 + 6 + 10). Measured on the east wall's thickness (`WALL_T` 0.6 m stone): afterwards a player capsule passes through the wall at that spot. Today's crater from a heavy is about 0.02 m³; a doorway through 0.6 m is about 0.8 m³ (about 40x), so this has to come from breakout freeing big pieces, not from the crush.
-- Load-bearing stone (columns, the wall under the gallery beam) still fails gradually through strain: one heavy must not drop a column.
+- Damage is dramatic, anime-scale, for all stone, columns included (Elijah, 2026-12-19). "Gradual" means a column that has lost about half its cross-section cracks and gives way under the load it can no longer carry, over a few seconds after the hits. It does not mean columns resist hits.
 - Chunks stay for the round as rubble (existing freeze-to-rubble). Opened cracks show as visible dark lines on the surface (default; Elijah didn't object).
 - Budget on Elijah's PC (all_columns lab, 2 runs): worst frame < 33 ms, p95 < 16.7 ms, median hit-to-break < 200 ms, slowest hit-to-break no worse than 598 ms, peak bodies ≤ 120.
 - The gallery bay must still "bow, hold, and more damage drops it" (`tests/test_voxel_sag.gd` stays green).
@@ -90,7 +90,7 @@
   - `test_first_jab_no_chunk`: one 6-damage hit (jab_1) on a fresh 0.6 m wall makes no piece, but opens some cracks.
   - `test_walkable_hole_heavy`: one 18-damage hit at 1.2 m height on a fresh 0.6 m stone wall (4 m wide, 3 m tall, anchored at the floor and top), then 3 s of settling. Afterwards a capsule the player's size, swept straight through the wall at the hit point, touches no solid voxel and no piece.
   - `test_walkable_hole_combo`: the same with three hits on one spot (6, 6, 10), 0.3 s apart.
-  - `test_column_survives_heavy`: one 18-damage hit on a load-bearing column does not drop it (`sag_stage` may rise).
+  - `test_column_big_bite`: one 18-damage hit on a 0.8 m stone column under load removes or frees at least 30% of its cross-section at the hit height.
   - `test_breakout_deterministic`: two structures given the same command give equal `checksum()`, and one replays it quiet.
   - `test_no_breakout_hinged`: a hit on a hinged sag half adds no piece.
   - `test_no_breakout_anchored`: a hit on the floor slab frees no anchored voxel.
@@ -109,7 +109,7 @@
 **Interfaces:**
 - Produces: tuning `cracked_strength: float = 0.5`. A `CRACKED` voxel adds `cracked_strength` instead of 1 to the cell's strength sums (`st`, `ar`, `bm`), not to its mass.
 
-- [ ] Step 1: Failing test `test_wears_down`: hits spaced 0.5 m apart on a free-standing stone column. No single hit drops it, and it bows (`sag_stage > 0`) before it falls, within 12 hits.
+- [ ] Step 1: Failing test `test_half_cut_column_fails`: cut about half a loaded column's cross-section at 1.2 m (two heavies on one side). With no more hits, creep cracks it within 5 s and it falls within 10 s, visibly bowing or cracking first (`sag_stage > 0` or opened cracks grow between creep steps). A column cut by only 20% stands for 20 s.
 - [ ] Step 2: Run. Expect FAIL.
 - [ ] Step 3: Implement it in `_count_cell`.
 - [ ] Step 4: Run all suites. If `test_voxel_sag` "bows and holds" fails, lower the effect (raise `cracked_strength`) instead of changing the sag test. Report the value.
