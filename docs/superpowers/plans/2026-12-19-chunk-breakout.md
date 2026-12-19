@@ -17,6 +17,8 @@
 - Hinged sag halves keep clean edges: no breakout or interlock on pieces with a hinge.
 - Debris: at most about 8 chips per hit, coloured and lit like the stone.
 - Cracks follow organic borders (noisy Voronoi), never cell or voxel grid lines. No fixed chunk count: chunks form only where cracks enclose a region (Elijah, 2026-12-19).
+- **Acceptance (Elijah, 2026-12-19):** punching one spot opens a walkable hole after about one heavy (`heavy.tres`, 18 damage) or one jab combo (`jab_1..3`, 6 + 6 + 10). Measured on the east wall's thickness (`WALL_T` 0.6 m stone): afterwards a player capsule passes through the wall at that spot. Today's crater from a heavy is about 0.02 m³; a doorway through 0.6 m is about 0.8 m³ (about 40x), so this has to come from breakout freeing big pieces, not from the crush.
+- Load-bearing stone (columns, the wall under the gallery beam) still fails gradually through strain: one heavy must not drop a column.
 - Chunks stay for the round as rubble (existing freeze-to-rubble). Opened cracks show as visible dark lines on the surface (default; Elijah didn't object).
 - Budget on Elijah's PC (all_columns lab, 2 runs): worst frame < 33 ms, p95 < 16.7 ms, median hit-to-break < 200 ms, slowest hit-to-break no worse than 598 ms, peak bodies ≤ 120.
 - The gallery bay must still "bow, hold, and more damage drops it" (`tests/test_voxel_sag.gd` stays green).
@@ -80,12 +82,15 @@
 
 **Interfaces:**
 - Consumes: `opened` from Task 2; `_components`, `_fold_slivers`, `_take_island` and `trimmed` (existing).
-- Produces: tuning `chunk_max_voxels: int` (larger freed regions are left to the strain solver, not breakout) and `chunk_push: float`. Each freed part is appended to `job.new_pieces` exactly like an island, with `chips: false`.
+- Produces: tuning `chunk_max_voxels: int = 9000` (big enough for a doorway panel of 0.7 × 1.9 × 0.6 m ≈ 6400 voxels; larger freed regions are left to the strain solver) and `chunk_push: float`. Each freed part is appended to `job.new_pieces` exactly like an island, with `chips: false`.
 - Algorithm: flood-fill the solid voxels within `stress_reach` of the hit, without crossing removed or opened voxels. A component that touches no anchored voxel and no solid voxel outside that region is enclosed, so it is cut free. A component under `sliver_voxels` folds into its neighbour (`_fold_slivers`). There is no count cap: the crack network decides.
 
 - [ ] Step 1: Failing tests:
   - `test_breakout_real_voxels`: hits on one spot until a piece forms (≤ 8 hits). Every piece voxel's world position was solid in the grid before the first hit.
-  - `test_first_jab_no_chunk`: one 10-damage hit on a fresh 1 m wall makes no piece, but opens some cracks.
+  - `test_first_jab_no_chunk`: one 6-damage hit (jab_1) on a fresh 0.6 m wall makes no piece, but opens some cracks.
+  - `test_walkable_hole_heavy`: one 18-damage hit at 1.2 m height on a fresh 0.6 m stone wall (4 m wide, 3 m tall, anchored at the floor and top), then 3 s of settling. Afterwards a capsule the player's size, swept straight through the wall at the hit point, touches no solid voxel and no piece.
+  - `test_walkable_hole_combo`: the same with three hits on one spot (6, 6, 10), 0.3 s apart.
+  - `test_column_survives_heavy`: one 18-damage hit on a load-bearing column does not drop it (`sag_stage` may rise).
   - `test_breakout_deterministic`: two structures given the same command give equal `checksum()`, and one replays it quiet.
   - `test_no_breakout_hinged`: a hit on a hinged sag half adds no piece.
   - `test_no_breakout_anchored`: a hit on the floor slab frees no anchored voxel.
