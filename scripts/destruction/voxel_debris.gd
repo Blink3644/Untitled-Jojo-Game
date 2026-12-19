@@ -15,7 +15,9 @@ var _rest := PackedByteArray()
 
 
 ## points/colors: where chips start and their colour. push: the hit's direction.
-func setup(points: PackedVector3Array, colors: PackedColorArray, push: Vector3, floor_y: float, t: VoxelDestructionTuning, seed: int) -> void:
+## look: the stone's own material (the map's voxel shader), so chips are lit exactly like
+## the wall they came from; null falls back to a plain vertex-colour material.
+func setup(points: PackedVector3Array, colors: PackedColorArray, push: Vector3, floor_y: float, t: VoxelDestructionTuning, seed: int, look: Material = null) -> void:
 	_life = t.debris_life
 	_floor = floor_y
 	var n: int = points.size()
@@ -27,10 +29,13 @@ func setup(points: PackedVector3Array, colors: PackedColorArray, push: Vector3, 
 	mm.mesh = cube
 	mm.instance_count = n
 	multimesh = mm
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.roughness = 0.9
-	material_override = mat
+	if look:
+		material_override = look
+	else:
+		var mat := StandardMaterial3D.new()
+		mat.vertex_color_use_as_albedo = true
+		mat.roughness = 0.9
+		material_override = mat
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed

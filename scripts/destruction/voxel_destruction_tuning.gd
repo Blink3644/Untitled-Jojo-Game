@@ -194,8 +194,9 @@ extends Resource
 @export var throttle_per_frame: int = 2
 
 @export_group("Debris")
-## Cosmetic cubes thrown per carve, at most.
-@export var debris_per_carve: int = 70
+## Cosmetic cubes thrown per carve, at most. A garnish: what breaks off is real chunks
+## of the wall, so a handful of chips is enough.
+@export var debris_per_carve: int = 8
 @export var debris_size_min: float = 0.04
 @export var debris_size_max: float = 0.11
 @export var debris_life: float = 4.5

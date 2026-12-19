@@ -1842,7 +1842,7 @@ func _spawn_chips(removed: PackedInt32Array, old: PackedByteArray, push: Vector3
 		cols.push_back(_colors.get(old[j] & VoxelGrid.MAT_MASK, Color.GRAY))
 	var d := VoxelDebris.new()
 	add_child(d)
-	d.setup(pts, cols, push, floor_y, tuning, seed)
+	d.setup(pts, cols, push, floor_y, tuning, seed, _chip_look(old[0]))
 
 
 func _chips_from_grid(g: VoxelGrid, xf: Transform3D, push: Vector3, seed: int) -> void:
@@ -1882,7 +1882,22 @@ func _chips_from_points(pc: Array, xf: Transform3D, push: Vector3, seed: int) ->
 		pts[k] = xf * local[k]
 	var d := VoxelDebris.new()
 	add_child(d)
-	d.setup(pts, cols, push, floor_y, tuning, seed)
+	d.setup(pts, cols, push, floor_y, tuning, seed, _chip_look_color(cols[0]))
+
+
+## The material chips of this voxel byte are drawn with: the map's own voxel shader for
+## that stone, so they take the room's light like the wall does (a plain material went
+## purple-blue under the hall's ambient while the stone beside it stayed dark brown).
+func _chip_look(byte: int) -> Material:
+	return materials.get(grid.material_of(byte))
+
+
+## Same, found from a chip colour (pieces' chip points carry colours, not bytes).
+func _chip_look_color(c: Color) -> Material:
+	for m: int in _colors:
+		if _colors[m] == c:
+			return _chip_look(m)
+	return null
 
 
 ## A dust cloud of a size (m) for this many voxels breaking or landing.
