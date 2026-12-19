@@ -15,7 +15,10 @@ func check(cond: bool, what: String) -> void:
 
 func _init() -> void:
 	# There are no built-in characters; these checks run on pack models and skip without a pack.
-	var ids: PackedStringArray = CharacterModel.list_models()
+	var ids := PackedStringArray()
+	for want: String in ["josuke", "dio"]:
+		if CharacterModel.list_models().has(want):
+			ids.append(want)
 	if ids.is_empty():
 		print("SKIP no character-pack models here, loader checks need josuke/dio")
 		print("vox loader tests: 0 failure(s)")

@@ -56,7 +56,7 @@ for id in "$a" "$b"; do
 		mkdir -p "$chars"
 		cp -r "$src/$id".* "$src/${id}"_* "$chars/" 2>/dev/null || true
 	fi
-	if [ ! -f "$chars/$id.vox" ]; then
+	if [ ! -f "$chars/$id.vox" ] || [ ! -d "$chars/${id}_parts" ]; then
 		echo "clip.sh: no character-pack model '$id' in $chars. There are no stand-in characters, so I won't film. Run: eval \"\$(tools/cloud_setup.sh)\"" >&2
 		exit 3
 	fi

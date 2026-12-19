@@ -2,7 +2,7 @@ class_name CharacterModel
 extends MeshInstance3D
 ## Shows a character's voxel model, chosen by name. Swapping a model needs no code:
 ##
-## - Replace res://assets/characters/<model_id>.vox (ships with the game), or
+## - (No built-in characters ship any more; res://assets/characters/ is only a drop-in folder.)
 ## - drop <model_id>.vox into user://characters/ on any PC (wins over the built-in
 ##   one, no rebuild needed), or
 ## - put it in the character pack next to the game's .exe (wins over both; the build
