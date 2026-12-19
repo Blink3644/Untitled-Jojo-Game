@@ -620,7 +620,10 @@ func _server_tick(delta: float) -> void:
 	var used: int = 0
 	if brain != null:
 		var target: Player = _find_opponent(brain.ignores_dummy())
-		var df: NetCodec.InputFrame = brain.think(self, target, combat)
+		var seen: FighterBrain.Body = null
+		if target != null:
+			seen = FighterBrain.Body.new(target.fight, target.global_position, target.facing_yaw())
+		var df: NetCodec.InputFrame = brain.think(FighterBrain.Body.new(fight, global_position, facing_yaw()), seen, combat)
 		_seq += 1
 		df.seq = _seq
 		var dr: FighterSim.StepResult = _simulate(df)

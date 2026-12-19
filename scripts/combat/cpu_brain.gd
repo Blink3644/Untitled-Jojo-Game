@@ -79,9 +79,9 @@ func ignores_dummy() -> bool:
 	return true
 
 
-func think(me: Player, target: Player, t: CombatTuning) -> NetCodec.InputFrame:
+func think(me: FighterBrain.Body, target: FighterBrain.Body, t: CombatTuning) -> NetCodec.InputFrame:
 	var f := NetCodec.InputFrame.new()
-	f.face = me.facing_yaw()
+	f.face = me.yaw
 	if target == null:
 		_seen.clear()
 		_plan = Plan.NONE
@@ -89,7 +89,7 @@ func think(me: Player, target: Player, t: CombatTuning) -> NetCodec.InputFrame:
 	_seen.append(target.fight.copy())
 	if _seen.size() > MEMORY:
 		_seen.pop_front()
-	var to: Vector3 = target.global_position - me.global_position
+	var to: Vector3 = target.position - me.position
 	var flat := Vector2(to.x, to.z)
 	var dist: float = flat.length()
 	var toward: Vector2 = flat / dist if dist > 0.001 else Vector2(0, -1)
