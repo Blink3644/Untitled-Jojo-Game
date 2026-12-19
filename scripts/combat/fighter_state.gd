@@ -8,11 +8,11 @@ extends RefCounted
 
 enum Action { NONE, JAB, HEAVY, BARRAGE, DASH, GUARD, HITSTUN, BLOCKSTUN, GUARD_BROKEN, KO, BREATHE, HAMON_STRIKE, HAMON_SPECIAL,
 	STAGGERED, DASH_JAB, DASH_HEAVY, DASH_BARRAGE, CLASH, GRAB, THROWING, GRABBED,
-	BARRAGE_FINISHER, KNOCKDOWN }
-const LAST_ACTION: Action = Action.KNOCKDOWN
+	BARRAGE_FINISHER, KNOCKDOWN, FRONT_KICK, LOW_KICK, ROUND_KICK, DONUT, DONUT_HOLD, IMPALED }
+const LAST_ACTION: Action = Action.IMPALED
 
 ## Fields in network order. Host and client must match: NetFingerprint checks that on join.
-const PACKED_SIZE: int = 24
+const PACKED_SIZE: int = 25
 ## Stamina is kept in tenths of a point, so it stays a whole number (exact on host and client).
 const STAMINA_SCALE: int = 10
 ## Hamon is kept in hundredths, fine enough for its slow fade to be exact per tick.
@@ -71,11 +71,13 @@ var clash_taps: int = 0
 ## it from the break window plus this fighter's round trip, so a remote player who sees
 ## the catch late still gets the whole window.
 var break_until: int = 0
+## Frames until the Donut special can be used again.
+var special_cd: int = 0
 
 
 func pack() -> Array:
 	return [int(action), frame, combo, stamina, stamina_delay, barrage_cd, stun, serial, hp, dash_yaw, hamon, breath_cd,
-		guard_age, parry_window, guard_cd, slow, time_acc, dash_grace, clash_taps, slow_in, rush_answer, barrage_held, tap_cd, break_until]
+		guard_age, parry_window, guard_cd, slow, time_acc, dash_grace, clash_taps, slow_in, rush_answer, barrage_held, tap_cd, break_until, special_cd]
 
 
 ## Returns null if the data is malformed.
@@ -115,6 +117,7 @@ static func unpack(data: Variant) -> FighterState:
 	s.barrage_held = a[21]
 	s.tap_cd = a[22]
 	s.break_until = a[23]
+	s.special_cd = a[24]
 	return s
 
 
@@ -147,6 +150,7 @@ func copy_from(other: FighterState) -> void:
 	barrage_held = other.barrage_held
 	tap_cd = other.tap_cd
 	break_until = other.break_until
+	special_cd = other.special_cd
 
 
 ## Same simulation state (hp is left out: only the host changes it).
@@ -157,18 +161,26 @@ func same_as(other: FighterState) -> bool:
 		and hamon == other.hamon and breath_cd == other.breath_cd and guard_age == other.guard_age \
 		and parry_window == other.parry_window and guard_cd == other.guard_cd and slow == other.slow \
 		and time_acc == other.time_acc and dash_grace == other.dash_grace and clash_taps == other.clash_taps and slow_in == other.slow_in and rush_answer == other.rush_answer \
-		and barrage_held == other.barrage_held and tap_cd == other.tap_cd and break_until == other.break_until
+		and barrage_held == other.barrage_held and tap_cd == other.tap_cd and break_until == other.break_until \
+		and special_cd == other.special_cd
 
 
 func is_stunned() -> bool:
 	return action == Action.HITSTUN or action == Action.BLOCKSTUN or action == Action.GUARD_BROKEN \
-		or action == Action.STAGGERED or action == Action.GRABBED or action == Action.KNOCKDOWN
+		or action == Action.STAGGERED or action == Action.GRABBED or action == Action.IMPALED \
+		or action == Action.KNOCKDOWN
 
 
 func is_attacking() -> bool:
 	return action == Action.JAB or action == Action.HEAVY or is_barrage() \
 		or action == Action.HAMON_STRIKE or action == Action.HAMON_SPECIAL \
-		or action == Action.DASH_JAB or action == Action.DASH_HEAVY or action == Action.BARRAGE_FINISHER
+		or action == Action.DASH_JAB or action == Action.DASH_HEAVY or action == Action.BARRAGE_FINISHER \
+		or is_kick()
+
+
+## A kick of any kind (front kick to the gut, low kick to the legs, heavy round kick).
+func is_kick() -> bool:
+	return action == Action.FRONT_KICK or action == Action.LOW_KICK or action == Action.ROUND_KICK
 
 
 ## A barrage of either kind (the dash barrage drives forward first).

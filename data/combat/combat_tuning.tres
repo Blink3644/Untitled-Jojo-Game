@@ -1,4 +1,4 @@
-[gd_resource type="Resource" script_class="CombatTuning" load_steps=18 format=3]
+[gd_resource type="Resource" script_class="CombatTuning" load_steps=24 format=3]
 
 [ext_resource type="Script" path="res://scripts/combat/combat_tuning.gd" id="1"]
 [ext_resource type="Resource" path="res://data/combat/jab_1.tres" id="2"]
@@ -17,6 +17,12 @@
 [ext_resource type="Resource" path="res://data/combat/throw_knee.tres" id="15"]
 [ext_resource type="Resource" path="res://data/combat/throw_finish.tres" id="16"]
 [ext_resource type="Resource" path="res://data/combat/barrage_finisher.tres" id="17"]
+[ext_resource type="Resource" path="res://data/combat/front_kick.tres" id="18"]
+[ext_resource type="Resource" path="res://data/combat/low_kick.tres" id="19"]
+[ext_resource type="Resource" path="res://data/combat/round_kick.tres" id="rk"]
+[ext_resource type="Resource" path="res://data/combat/donut.tres" id="dn"]
+[ext_resource type="Resource" path="res://data/combat/donut_impale.tres" id="dn_impale"]
+[ext_resource type="Resource" path="res://data/combat/donut_rip.tres" id="dn_rip"]
 
 [resource]
 script = ExtResource("1")
@@ -51,6 +57,9 @@ dash_iframe_end = 8
 perfect_dash_frames = 6
 dash_jab = ExtResource("10")
 dash_heavy = ExtResource("11")
+front_kick = ExtResource("18")
+low_kick = ExtResource("19")
+round_kick = ExtResource("rk")
 dash_barrage = ExtResource("12")
 dash_attack_from = 8
 dash_attack_grace = 8
@@ -73,6 +82,9 @@ clash_finisher = ExtResource("13")
 grab = ExtResource("14")
 throw_knee = ExtResource("15")
 throw_finish = ExtResource("16")
+donut = ExtResource("dn")
+donut_impale = ExtResource("dn_impale")
+donut_rip = ExtResource("dn_rip")
 clash_tie_knockback = 6.0
 clash_tie_stun = 18
 clash_tie_hitstop = 0.12

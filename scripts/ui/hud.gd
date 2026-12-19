@@ -45,8 +45,8 @@ func _ready() -> void:
 
 func _build() -> void:
 	_ping_label.position = Vector2(30, 100)
-	_controls_label.text = "LMB jab   R heavy   E barrage (hold)   F guard (hold)   Q dash   G grab   C breathe   Tab lock-on   Space jump   Shift sprint   Esc menu"
-	_controls_label.tooltip_text = "Hold breathe to charge Hamon. Once charged, your next jab is a Hamon strike and your next heavy (at a fuller charge) is the Hamon special.\nF8 saves the last 15 seconds as a clip for bug reports.\nController: X jab, Y heavy, RB barrage, LB guard, B dash, RT grab, LT breathe, R3 lock-on, A jump, L3 sprint, Share save clip"
+	_controls_label.text = "LMB jab   R heavy   E barrage (hold)   F guard (hold)   Q dash   G grab   V kick (S+V low, W+V round kick)   T Donut   C breathe   Tab lock-on   Space jump   Shift sprint   Esc menu"
+	_controls_label.tooltip_text = "Hold breathe to charge Hamon. Once charged, your next jab is a Hamon strike and your next heavy (at a fuller charge) is the Hamon special.\nF8 saves the last 15 seconds as a clip for bug reports.\nController: X jab, Y heavy, RB barrage, LB guard, B dash, RT grab, D-pad down kick (stick back for a low kick, forward for a round kick), D-pad up Donut, LT breathe, R3 lock-on, A jump, L3 sprint, Share save clip"
 	for side: int in 2:
 		var bar := HealthBar.new()
 		bar.size = Vector2(BAR_WIDTH, BAR_HEIGHT)
@@ -120,7 +120,7 @@ func _process(delta: float) -> void:
 	_show_fighter(0, me)
 	_show_fighter(1, other)
 	_lock_dot.target_point = Vector2.INF
-	if me != null and me.lock_target != null and is_instance_valid(me.lock_target):
+	if me != null and me.lock_target != null and is_instance_valid(me.lock_target) and not Lobby.film_donut:
 		var cam: Camera3D = get_viewport().get_camera_3d()
 		var chest: Vector3 = me.lock_target.get_node(^"Visual").global_position + Vector3.UP * LOCK_HEIGHT
 		if cam != null and not cam.is_position_behind(chest):

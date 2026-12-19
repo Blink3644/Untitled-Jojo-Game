@@ -59,6 +59,12 @@ label = "Heavy"
 actions = PackedStringArray("heavy_attack")
 hint = "A slower, harder hit ({heavy.damage} damage) that breaks a guard."
 
+[sub_resource type="Resource" id="Resource_kick1"]
+script = ExtResource("1_gmud3")
+label = "Kick"
+actions = PackedStringArray("kick")
+hint = "A front kick to the gut ({front_kick.damage} damage) that pushes them away. Hold back while you kick for a quick low kick ({low_kick.damage} damage) to the legs. Hold forward for a heavy round kick ({round_kick.damage} damage) that breaks a guard."
+
 [sub_resource type="Resource" id="Resource_4dx38"]
 script = ExtResource("1_gmud3")
 label = "Barrage"
@@ -78,6 +84,12 @@ script = ExtResource("1_gmud3")
 label = "Grab"
 actions = PackedStringArray("grab")
 hint = "Beats a guard but loses to any strike. If you get grabbed, press it fast to break free."
+
+[sub_resource type="Resource" id="Resource_donut"]
+script = ExtResource("1_gmud3")
+label = "Donut (special)"
+actions = PackedStringArray("special")
+hint = "Experimental. A lunging punch straight through the gut: goes through a guard, loses to any strike, can't be broken once it lands. Long cooldown."
 
 [sub_resource type="Resource" id="Resource_i7ugx"]
 script = ExtResource("1_gmud3")
@@ -104,4 +116,4 @@ hint = "Saves the last 15 seconds as a clip with logs, to send with a bug report
 [resource]
 script = ExtResource("2_sikit")
 groups = PackedStringArray("Move", "Fight", "Hamon & more")
-rows = Array[ExtResource("1_gmud3")]([SubResource("Resource_awsc2"), SubResource("Resource_tchi2"), SubResource("Resource_xihyw"), SubResource("Resource_tnbes"), SubResource("Resource_3kdb7"), SubResource("Resource_5ug34"), SubResource("Resource_2c0wd"), SubResource("Resource_60jio"), SubResource("Resource_4dx38"), SubResource("Resource_jvxhf"), SubResource("Resource_ucbr7"), SubResource("Resource_i7ugx"), SubResource("Resource_ubgxh"), SubResource("Resource_clip8")])
+rows = Array[ExtResource("1_gmud3")]([SubResource("Resource_awsc2"), SubResource("Resource_tchi2"), SubResource("Resource_xihyw"), SubResource("Resource_tnbes"), SubResource("Resource_3kdb7"), SubResource("Resource_5ug34"), SubResource("Resource_2c0wd"), SubResource("Resource_60jio"), SubResource("Resource_kick1"), SubResource("Resource_4dx38"), SubResource("Resource_jvxhf"), SubResource("Resource_ucbr7"), SubResource("Resource_donut"), SubResource("Resource_i7ugx"), SubResource("Resource_ubgxh"), SubResource("Resource_clip8")])

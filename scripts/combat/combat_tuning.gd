@@ -34,6 +34,18 @@ extends Resource
 ## previous move's recovery comes out the moment it can. Longer flows better.
 @export var attack_buffer_time: float = 0.2
 
+@export_group("Kicks")
+## The kick button: a front kick to the gut, or with the stick held back a low kick to the legs.
+@export var front_kick: MoveData
+@export var low_kick: MoveData
+## Stick forward + kick: a slow, heavy round kick that breaks guard (from CMU mocap 135_07).
+@export var round_kick: MoveData
+## How far back (toward the camera) the stick must be pulled for the low kick, 0..1
+## (0.5: S alone, or the stick past halfway down).
+@export var kick_back_threshold: float = 0.5
+## How far forward the stick must be pushed for the round kick, 0..1.
+@export var kick_forward_threshold: float = 0.5
+
 @export_group("Dash attacks")
 ## An attack pressed late in a dash, or just after one, comes out as its dash version.
 @export var dash_jab: MoveData
@@ -188,6 +200,33 @@ extends Resource
 ## Can't catch someone this far above or below you (in the air), metres.
 @export var grab_max_height: float = 0.4
 
+@export_group("Donut (experimental special)")
+## Donut: a lunging command grab that punches through the victim's gut. Like a grab it
+## goes through a guard and loses to strikes; it can't be broken once it lands. Off:
+## the special button does nothing.
+@export var donut_enabled: bool = true
+## The lunge and catch (startup, active catch frames, whiff recovery, reach, lunge).
+@export var donut: MoveData
+@export var donut_stamina: float = 25.0
+## Frames before Donut can be used again, counted from its start (a whiff costs it too).
+@export var donut_cooldown: int = 600
+## Once caught: the fist goes through on donut_impale_frame, is ripped out on
+## donut_rip_frame (the victim flies off), and the attacker is free at donut_total_frames.
+## These count drawn frames, the way the review clips were timed: the impale's and the
+## rip's hitstop (the drawn bodies freeze while the fight clock runs on) are added on top
+## by donut_rip_tick() and donut_end_tick(), so a longer freeze never eats the hang.
+@export var donut_impale_frame: int = 1
+@export var donut_rip_frame: int = 34
+@export var donut_total_frames: int = 63
+@export var donut_impale: MoveData
+@export var donut_rip: MoveData
+## Metres between centres while the victim hangs on the arm (the fist out their back).
+@export var donut_hold_distance: float = 0.6
+## The hole left in the victim's body: radius in metres, and its centre's height above
+## the feet as a fraction of the body's height (0.7: the abs, above the belt).
+@export var donut_hole_radius: float = 0.11
+@export var donut_hole_height: float = 0.7
+
 @export_group("Netcode")
 ## Host hit checks rewind the target to where the attacker saw it: the attacker's round
 ## trip (its view was half a trip old, and its input took the other half to arrive),
@@ -203,3 +242,37 @@ static func hamon_units(points: float) -> int:
 
 static func stamina_units(points: float) -> int:
 	return roundi(points * FighterState.STAMINA_SCALE)
+
+
+## Donut: fight frames the impale's hitstop freezes the drawn bodies for.
+func donut_impale_freeze() -> int:
+	return roundi(donut_impale.hitstop * 60.0) if donut_impale != null else 0
+
+
+## Donut: fight frames the rip's hitstop freezes the drawn bodies for.
+func donut_rip_freeze() -> int:
+	return roundi(donut_rip.hitstop * 60.0) if donut_rip != null else 0
+
+
+## Donut: the hold's fight frame the rip lands on (donut_rip_frame plus the impale freeze).
+func donut_rip_tick() -> int:
+	return donut_rip_frame + donut_impale_freeze()
+
+
+## Donut: the hold's fight frame the attacker is free on (both freezes added).
+func donut_end_tick() -> int:
+	return donut_total_frames + donut_impale_freeze() + donut_rip_freeze()
+
+
+## Donut: the drawn frame (the one the tracks are keyed on) of hold fight frame `tick`:
+## held on the impale through its freeze, and on the rip through its own.
+func donut_draw_frame(tick: float) -> float:
+	var f: float = tick
+	var fi: float = float(donut_impale_freeze())
+	if f > float(donut_impale_frame):
+		f -= minf(f - float(donut_impale_frame), fi)
+	var rip_at: float = float(donut_rip_tick())
+	if tick > rip_at:
+		f -= minf(tick - rip_at, float(donut_rip_freeze()))
+	return f
+

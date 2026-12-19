@@ -88,7 +88,8 @@ var _virtual_root: Transform3D = Transform3D.IDENTITY
 # Punch state: side "l"/"r" or "" when idle; clock in 60 fps frames.
 var _punch_side: String = ""
 var _punch_heavy: bool = false
-## Which attack the punch clock is playing: "jab", "heavy", "dash_jab" or "knee".
+## Which attack the punch clock is playing: "jab", "heavy", "dash_jab", "knee",
+## "finisher", "front_kick" or "low_kick".
 var _move_kind: String = ""
 ## Perfect block (deflect) and parried stagger clocks, in frames; -1 when not playing.
 var _deflect_t: float = -1.0
@@ -101,6 +102,13 @@ var _clash: bool = false
 var _track: Array = []
 var _track_t: float = -1.0
 var _track_open: bool = false
+## Donut's victim (Player.set_impale_springs): limbs chase their pose through springs.
+enum Springs { OFF, HANG, FLUNG, GROUND }
+var _springs: Springs = Springs.OFF
+var _spring_cur: Dictionary = {}
+var _spring_vel: Dictionary = {}
+var _spring_jolted: bool = false
+var _spring_last_t: float = -1.0
 ## Legs the track lifts off the ground (the knee; both while hanging from a grip), which
 ## foot planting then lets go of.
 var _track_free: PackedStringArray = []
@@ -154,6 +162,12 @@ var _streak_done: int = 0
 ## The upper body follows the stiff wind-up spring this frame.
 var _punch_stiff: bool = false
 var _smear_side: String = ""
+## A kick played from its keyframe track (tuning.front_kick_keys / low_kick_keys): every
+## part lands exactly on the track (no springs), so the shape is the one authored. Also
+## the support foot's heel lift (0..1) and turn-out (degrees) from the track.
+var _kick_exact: bool = false
+var _kick_heel: float = 0.0
+var _kick_turn: float = 0.0
 var _smear_left: float = 0.0
 ## Per leg ("l"/"r"): planting and stepping state (see _feet).
 var _feet: Dictionary = {}
@@ -268,6 +282,93 @@ func set_guard(on: bool) -> void:
 
 
 ## Hitstun, guard break, knockdown: no walk cycle; the feet skid if the body slides.
+## Donut's victim, drawing only: HANG while impaled (jolted on the impale, swaying and
+## twitching on the arm), FLUNG off the arm after the rip, GROUND once it lands; OFF
+## otherwise. Each change of mode kicks the limbs the way the body was jolted.
+func set_impale_springs(mode: Springs) -> void:
+	if mode == _springs:
+		return
+	var was: Springs = _springs
+	_springs = mode
+	if mode == Springs.OFF:
+		_spring_cur.clear()
+		_spring_vel.clear()
+		_spring_jolted = false
+		_spring_last_t = -1.0
+		return
+	if mode == Springs.FLUNG and was == Springs.HANG:
+		# Torn off the arm: the limbs are left behind by the jolt and swing out.
+		_kick_springs({"head": Vector3(-160, 40, 0), "torso": Vector3(-90, 0, 0), "arm_l": Vector3(-260, 0, -200), "arm_r": Vector3(-260, 0, 200),
+			"forearm_l": Vector3(220, 0, 0), "forearm_r": Vector3(220, 0, 0), "leg_l": Vector3(320, 0, 0), "leg_r": Vector3(200, 0, 0), "shin_l": Vector3(-300, 0, 0), "shin_r": Vector3(-200, 0, 0)})
+	elif mode == Springs.GROUND and was != Springs.OFF:
+		# Lands: the limbs slap the floor and rebound.
+		_kick_springs({"head": Vector3(-220, 0, 60), "arm_l": Vector3(200, 0, -260), "arm_r": Vector3(200, 0, 260),
+			"leg_l": Vector3(-260, 0, 0), "leg_r": Vector3(-180, 0, 0), "shin_l": Vector3(240, 0, 0), "shin_r": Vector3(200, 0, 0)})
+
+
+func _kick_springs(spin: Dictionary) -> void:
+	for part: String in spin:
+		_spring_vel[part] = (_spring_vel.get(part, Vector3.ZERO) as Vector3) + (spin[part] as Vector3)
+
+
+## Runs Donut's victim springs over `pose` (see set_impale_springs). Returns whether they
+## drive the pose (then the usual follow lands on it as is).
+func _apply_impale_springs(pose: Dictionary, dt: float) -> bool:
+	if _springs == Springs.OFF:
+		return false
+	var t: RigAnimationTuning = tuning
+	var target: Dictionary = pose.duplicate()
+	var k: float = t.impale_limb_k
+	var damp: float = t.impale_limb_damp
+	if _springs == Springs.HANG:
+		var f: float = _track_t
+		if f < 1.0:
+			return false
+		if not _spring_jolted:
+			# The punch whips the head forward and the legs back.
+			_spring_jolted = true
+			for part: String in target:
+				_spring_cur[part] = target[part]
+				_spring_vel[part] = Vector3.ZERO
+			_kick_springs({"head": Vector3(400, 0, 0), "torso": Vector3(200, 0, 0), "leg_l": Vector3(-300, 0, 0), "leg_r": Vector3(-260, 0, 0),
+				"arm_l": Vector3(-67, 0, 40), "arm_r": Vector3(-67, 0, -40), "shin_l": Vector3(-200, 0, 0), "shin_r": Vector3(-160, 0, 0)})
+		var since: float = f - 1.0
+		if since > 6.0:
+			# Still alive on the arm: a slow sway and a few weak twitches, fading out.
+			var fade: float = clampf(1.0 - (since - 6.0) / t.impale_sway_fade, 0.25, 1.0) * t.impale_sway
+			_add_to(target, "head", Vector3(5.0 * sin(since * 0.23), 4.0 * sin(since * 0.17), 3.0 * sin(since * 0.31)) * fade)
+			_add_to(target, "arm_l", Vector3(6.0 * sin(since * 0.19 + 1.0), 0, 4.0 * sin(since * 0.27)) * fade)
+			_add_to(target, "arm_r", Vector3(6.0 * sin(since * 0.21 + 2.0), 0, -4.0 * sin(since * 0.25)) * fade)
+			_add_to(target, "leg_l", Vector3(5.0 * sin(since * 0.18), 0, 0) * fade)
+			_add_to(target, "leg_r", Vector3(5.0 * sin(since * 0.16 + 1.5), 0, 0) * fade)
+		for i: int in t.impale_twitch_frames.size():
+			var at: float = float(t.impale_twitch_frames[i])
+			if _spring_last_t >= 0.0 and _spring_last_t - 1.0 < at and since >= at:
+				var side: String = "r" if i % 2 == 0 else "l"
+				_kick_springs({"leg_" + side: Vector3(220, 0, 0), "shin_" + side: Vector3(-260, 0, 0)})
+		_spring_last_t = f
+	elif _springs == Springs.FLUNG:
+		target.merge(t.grab_poses.get("donut_flung", {}), true)
+	else:
+		target.merge(t.grab_poses.get("donut_limp", {}), true)
+		k = t.impale_limb_k_ground
+		damp = t.impale_limb_damp_ground
+	for part: String in target:
+		var goal: Vector3 = target[part]
+		var cur: Vector3 = _spring_cur.get(part, goal)
+		var vel: Vector3 = _spring_vel.get(part, Vector3.ZERO)
+		vel += ((goal - cur) * k - vel * damp) * dt
+		cur += vel * dt
+		_spring_cur[part] = cur
+		_spring_vel[part] = vel
+		pose[part] = cur
+	return true
+
+
+static func _add_to(pose: Dictionary, part: String, d: Vector3) -> void:
+	pose[part] = (pose.get(part, Vector3.ZERO) as Vector3) + d
+
+
 func set_stunned(on: bool) -> void:
 	_stunned = on
 
@@ -302,7 +403,9 @@ func play_move(side: String, heavy: bool, startup: int, active: int, recovery: i
 
 ## Plays an attack by kind: "jab", "heavy", "dash_jab" (a long lunging straight),
 ## "finisher" (the barrage finisher's straight, finisher_pose) or
-## "knee" (a flying knee with the rear leg). Unknown kinds play as a jab or heavy.
+## "knee" (a flying knee with the rear leg), "front_kick" (a push kick to the gut) or
+## "low_kick" (a round kick to the thigh); `side` is the striking leg for the knee and
+## kicks. Unknown kinds play as a jab or heavy.
 func play_move_kind(side: String, kind: StringName, startup: int, active: int, recovery: int) -> void:
 	var k: String = String(kind)
 	play_move(side, k != "jab", startup, active, recovery)
@@ -328,7 +431,8 @@ func set_clash(on: bool) -> void:
 
 
 ## Plays a grab keyframe track from its start: &"grab" (the reach and its whiff),
-## &"throw" (the thrower's hold, knee and headbutt) or &"grabbed" (the caught fighter).
+## &"throw" (the thrower's hold, knee and headbutt) or &"grabbed" (the caught fighter);
+## Donut's &"donut" (lunge and punch), &"donut_hold" (through, lift, rip) and &"impaled".
 func play_track(kind: StringName) -> void:
 	cancel_moves()
 	match kind:
@@ -338,10 +442,16 @@ func play_track(kind: StringName) -> void:
 			_track = tuning.throw_track
 		&"grabbed":
 			_track = tuning.grabbed_track
+		&"donut":
+			_track = tuning.donut_track
+		&"donut_hold":
+			_track = tuning.donut_hold_track
+		&"impaled":
+			_track = tuning.impaled_track
 		_:
 			_track = []
 	_track_t = 0.0 if not _track.is_empty() else -1.0
-	_track_free = PackedStringArray(["l", "r"]) if kind == &"grabbed" else PackedStringArray()
+	_track_free = PackedStringArray(["l", "r"]) if kind == &"grabbed" or kind == &"impaled" else PackedStringArray()
 
 
 ## Keeps the track on the fight's own frame (the move's frame since it started), so the
@@ -472,7 +582,10 @@ func step(dt: float) -> void:
 	var frames: float = dt * FPS
 	if _freeze_left > 0.0:
 		_freeze_left -= dt
-		if _hit_t != 0.0 and _deflect_t != 0.0 and _stagger_t != 0.0:
+		# Donut's hold shows its contact pose through the freeze (the catch can land while
+		# the drawn fist is still coming up; the hold track starts on the thrust).
+		var donut_hold: bool = _track_t >= 0.0 and (_track == tuning.donut_hold_track or _track == tuning.impaled_track)
+		if _hit_t != 0.0 and _deflect_t != 0.0 and _stagger_t != 0.0 and not donut_hold:
 			_hitstop_shake()
 			return
 		# A fresh hit, deflect or stagger shows at once (the contact pose is what hitstop
@@ -501,6 +614,9 @@ func step(dt: float) -> void:
 		_land_t += frames
 		if _land_t >= tuning.land_frames:
 			_land_t = -1.0
+	_kick_exact = false
+	_kick_heel = 0.0
+	_kick_turn = 0.0
 	if _punch_side != "":
 		# Advance first, so the pose shown after N frames is frame N of the move.
 		_punch_t += frames
@@ -566,6 +682,14 @@ func step(dt: float) -> void:
 		if _squash_t >= tuning.hit_squash_frames:
 			_squash_t = -1.0
 
+	if frames > 0.0 and _apply_impale_springs(pose, dt):
+		snap = true
+		_whip = false
+	elif _springs != Springs.OFF and not _spring_cur.is_empty():
+		# Frozen in a hitstop: hold the springs where they are.
+		for part: String in _spring_cur:
+			pose[part] = _spring_cur[part]
+		snap = true
 	_drift(pose)
 	_look_chest(pose, dt)
 	_target = pose
@@ -600,6 +724,9 @@ func _follow(pose: Dictionary, snap: bool, dt: float, gait: float) -> void:
 	var t: RigAnimationTuning = tuning
 	var leg_rate: float = lerpf(t.smooth_rate, t.leg_rate, gait)
 	var big_step: bool = dt > 0.1  # a hitch or a test's long frame: land on the pose
+	# A kicking leg is the strike: it follows its pose as tightly as a walking leg does,
+	# not with the standing legs' slower settle (which made the kick land late and low).
+	var kick_suffix: String = ("_" + _punch_side) if _is_kick() and _punch_side != "" else ""
 	for key: String in rig:
 		if not is_instance_valid(rig[key]):
 			continue  # the model reloaded and setup() wasn't called again
@@ -613,7 +740,7 @@ func _follow(pose: Dictionary, snap: bool, dt: float, gait: float) -> void:
 			var bres: Array = _spring(cur, vel, goal, bf, t.whip_damping, dt)
 			cur = bres[0]
 			vel = bres[1]
-		elif big_step or (snap and not _whip):
+		elif big_step or (snap and not _whip) or _kick_exact:
 			cur = goal
 			vel = Vector3.ZERO
 		elif snap and not key in LEGS:
@@ -628,7 +755,8 @@ func _follow(pose: Dictionary, snap: bool, dt: float, gait: float) -> void:
 				cur.x = minf(goal.x, 0.0)
 				vel.x = 0.0
 		elif key in LEGS:
-			cur = cur.lerp(goal, minf(leg_rate * dt, 1.0))
+			var rate: float = t.leg_rate if kick_suffix != "" and key.ends_with(kick_suffix) else leg_rate
+			cur = cur.lerp(goal, minf(rate * dt, 1.0))
 			vel = Vector3.ZERO
 		else:
 			var f: float = t.trail_freq if key in TRAILING else t.spring_freq
@@ -643,7 +771,7 @@ func _follow(pose: Dictionary, snap: bool, dt: float, gait: float) -> void:
 	if rig.has("hips") and is_instance_valid(rig["hips"]):
 		var hips: Node3D = rig["hips"]
 		var goal_pos: Vector3 = _hips_offset
-		if big_step or (snap and not _whip):
+		if big_step or (snap and not _whip) or _kick_exact:
 			_hips_pos = goal_pos
 			_hips_pos_vel = Vector3.ZERO
 		elif snap:
@@ -979,6 +1107,10 @@ func _apply_dash(pose: Dictionary) -> void:
 ## when the pose should snap.
 func _apply_punch(pose: Dictionary) -> bool:
 	var t: RigAnimationTuning = tuning
+	var kick_keys: Array = _kick_keys()
+	if not kick_keys.is_empty():
+		_apply_kick_keys(pose, kick_keys)
+		return true
 	var out_src: Dictionary = t.heavy_pose if _punch_heavy else t.jab_pose
 	var chamber_src: Dictionary = t.heavy_chamber_pose if _punch_heavy else t.chamber_pose
 	if _move_kind == "dash_jab" and not t.dash_jab_pose.is_empty():
@@ -987,6 +1119,12 @@ func _apply_punch(pose: Dictionary) -> bool:
 	elif _move_kind == "knee" and not t.knee_pose.is_empty():
 		out_src = t.knee_pose
 		chamber_src = t.knee_chamber_pose
+	elif _move_kind == "front_kick" and not t.front_kick_pose.is_empty():
+		out_src = t.front_kick_pose
+		chamber_src = t.front_kick_chamber_pose
+	elif _move_kind == "low_kick" and not t.low_kick_pose.is_empty():
+		out_src = t.low_kick_pose
+		chamber_src = t.low_kick_chamber_pose
 	elif _move_kind == "finisher" and not t.finisher_pose.is_empty():
 		out_src = t.finisher_pose
 		if not t.finisher_chamber_pose.is_empty():
@@ -999,15 +1137,22 @@ func _apply_punch(pose: Dictionary) -> bool:
 		out_src = aimed
 	var out: Dictionary = _side(out_src, _punch_side)
 	var chamber: Dictionary = _side(chamber_src, _punch_side)
+	# A kick pulls back to a re-chambered knee before the foot comes down (the recoil).
+	var recoil_src: Dictionary = t.front_kick_recoil_pose if _move_kind == "front_kick" else (t.low_kick_recoil_pose if _move_kind == "low_kick" else {})
+	var recoil: Dictionary = _side(recoil_src, _punch_side)
 	var keys: Dictionary = {}
 	for key: String in chamber:
 		keys[key] = true
 	for key: String in out:
 		keys[key] = true
+	for key: String in recoil:
+		keys[key] = true
 	var snap: bool = false
 	var base: Dictionary = pose.duplicate()
 	for key: String in keys:
-		var lead: float = float(t.punch_lead.get(_lead_group(key), 0.0))
+		# A kicking leg is the strike, so it runs on the arm's clock, not ahead with the hips.
+		var group: String = "arm" if _is_kick() and key.ends_with("_" + _punch_side) and _lead_group(key) == "hips" and key != "hips" else _lead_group(key)
+		var lead: float = float(t.punch_lead.get(group, 0.0))
 		var w: Vector2 = _punch_weights(_punch_t + lead)
 		# Coming back from the strike, a part that has a strike pose returns straight to
 		# rest instead of swinging back through the wind-up (no loop on the way home).
@@ -1032,19 +1177,24 @@ func _apply_punch(pose: Dictionary) -> bool:
 			elif key == "arm_" + _punch_side:
 				wy = pow(wy, lag_arm)
 			v = v.lerp(out[key], wy)
+		if recoil.has(key):
+			v = v.lerp(recoil[key], _kick_recoil_weight(_punch_t + lead))
 		pose[key] = v
 	# The arm's own clock decides snapping and the stretch frame.
 	var f: float = _punch_t
 	var snap_start: float = float(maxi(_p_startup - t.snap_frames, 0))
 	snap = f >= snap_start and f < _p_startup + _p_active + _follow_frames()
 	_punch_stiff = f < snap_start
-	if f >= _p_startup - t.smear_frames and f < _p_startup and _smear_left <= 0.0 and _smear_side == "":
+	if f >= _p_startup - t.smear_frames and f < _p_startup and _smear_left <= 0.0 and _smear_side == "" and not _is_kick():
 		_smear_side = _punch_side
 		_smear_left = float(t.smear_frames)
 	# Weight rocks back into the wind-up, then drives forward and down into the punch.
 	var wb: Vector2 = _punch_weights(_punch_t + float(t.punch_lead.get("hips", 0.0)))
 	var shift: Vector2 = t.heavy_body_shift if _punch_heavy else t.jab_body_shift
 	var wind: Vector2 = t.heavy_wind_shift if _punch_heavy else t.jab_wind_shift
+	if _is_kick():
+		shift = t.kick_body_shift
+		wind = Vector2.ZERO
 	_hips_offset += Vector3(0, -shift.y, -shift.x) * wb.y
 	if _move_kind == "knee":
 		_hips_offset.y += t.knee_hop * wb.y - t.knee_dip * wb.x * (1.0 - wb.y)
@@ -1054,7 +1204,8 @@ func _apply_punch(pose: Dictionary) -> bool:
 
 ## Lays the grab track's pose at its clock over `pose`: between two keys each part eases
 ## (smoothstep) from one to the other; a part only one key names fades in or out. A track
-## that ends on a pose holds it until the fight state moves on.
+## that ends on a pose holds it until the fight state moves on. A key is
+## [frame, pose name, open hands, optional hips offset (Vector3), optional "in" ease].
 func _apply_track(pose: Dictionary) -> void:
 	var poses: Dictionary = tuning.grab_poses
 	var prev: Array = _track[0]
@@ -1068,7 +1219,16 @@ func _apply_track(pose: Dictionary) -> void:
 		prev = next
 	var span: float = maxf(float(next[0]) - float(prev[0]), 1.0)
 	var u: float = clampf((_track_t - float(prev[0])) / span, 0.0, 1.0)
-	u = u * u * (3.0 - 2.0 * u)
+	# A key marked "in" is struck: the move into it speeds up all the way (fastest at
+	# contact) instead of easing to a stop.
+	if next.size() > 4 and String(next[4]) == "in":
+		u = u * u
+	else:
+		u = u * u * (3.0 - 2.0 * u)
+	# A key's optional hips offset (metres: x right, y up, z back), e.g. Donut's knee dip.
+	var ha: Vector3 = prev[3] if prev.size() > 3 and prev[3] is Vector3 else Vector3.ZERO
+	var hb: Vector3 = next[3] if next.size() > 3 and next[3] is Vector3 else Vector3.ZERO
+	_hips_offset += ha.lerp(hb, u)
 	var pa: Dictionary = poses.get(String(prev[1]), {})
 	var pb: Dictionary = poses.get(String(next[1]), {})
 	var keys: Dictionary = {}
@@ -1083,7 +1243,7 @@ func _apply_track(pose: Dictionary) -> void:
 		pose[k] = va.lerp(vb, u)
 	_track_open = bool(prev[2]) if u < 0.5 else bool(next[2])
 	# A key that raises a thigh past horizontal-ish (the knee) frees that foot.
-	if _track != tuning.grabbed_track:
+	if _track != tuning.grabbed_track and _track != tuning.impaled_track:
 		_track_free = PackedStringArray()
 		for side: String in SIDES:
 			if ((pa.get("leg_" + side, Vector3.ZERO) as Vector3).x > 60.0) or ((pb.get("leg_" + side, Vector3.ZERO) as Vector3).x > 60.0):
@@ -1110,7 +1270,7 @@ func _drop_streak() -> void:
 	if _punch_side == "" or _freeze_left > 0.0:
 		return
 	var streaks: int = tuning.heavy_streak if _punch_heavy else tuning.jab_streak
-	if _move_kind == "knee":
+	if _move_kind == "knee" or _is_kick():
 		streaks = 0
 	var snap_start: float = float(maxi(_p_startup - tuning.snap_frames, 0))
 	if _streak_done < streaks and _punch_t > snap_start and _punch_t < float(_p_startup):
@@ -1118,7 +1278,196 @@ func _drop_streak() -> void:
 		_streak_done += 1
 
 
+## The keyframe track of the kick in progress, or [] (then the kick plays the punch way:
+## chamber, strike and recoil poses).
+func _kick_keys() -> Array:
+	if _move_kind == "front_kick":
+		return tuning.front_kick_keys
+	if _move_kind == "low_kick":
+		return tuning.low_kick_keys
+	if _move_kind == "round_kick":
+		return tuning.round_kick_keys
+	return []
+
+
+## Track time u of punch frame f: 0..1 is the startup, 1..2 the active frames and the
+## hold after them (kick_follow_frames), 2..3 the rest of the recovery. So a track keeps
+## its shape when the move's frame data is tuned.
+func _kick_u(f: float) -> float:
+	var st: float = float(maxi(_p_startup, 1))
+	var hold: float = float(maxi(_p_active + _follow_frames(), 1))
+	var rest: float = maxf(float(_p_recovery - _follow_frames()), 1.0)
+	if _move_kind == "round_kick" or _move_kind == "front_kick":
+		return _snap_kick_u(_move_kind, f, st, hold, rest)
+	if f < st:
+		return f / st
+	if f < st + hold:
+		return 1.0 + (f - st) / hold
+	return minf(2.0 + (f - st - hold) / rest, 3.0)
+
+
+## A mocap kick's own speed curve (see round_kick_chamber_frames in the tuning; the
+## front kick has the same tunables under front_kick_): slow wind-up, a held chamber, a
+## fast whip into contact, a snap back, a slow settle. `kick` is the tunables' prefix.
+func _snap_kick_u(kick: String, f: float, st: float, hold: float, rest: float) -> float:
+	var chamber_u: float = float(tuning.get(kick + "_chamber_u"))
+	var chamber_end_u: float = float(tuning.get(kick + "_chamber_end_u"))
+	var snap_u: float = float(tuning.get(kick + "_snap_u"))
+	if f < st:
+		var c0: float = minf(float(tuning.get(kick + "_chamber_frames")), st - 2.0)
+		var c1: float = minf(c0 + float(tuning.get(kick + "_chamber_hold")), st - 1.0)
+		if f < c0:
+			return f / c0 * chamber_u
+		if f < c1:
+			return lerpf(chamber_u, chamber_end_u, (f - c0) / (c1 - c0))
+		return lerpf(chamber_end_u, 1.0, (f - c1) / (st - c1))
+	if f < st + hold:
+		return 1.0 + (f - st) / hold
+	var r: float = f - st - hold
+	var snap: float = minf(float(tuning.get(kick + "_snap_frames")), rest - 1.0)
+	if r < snap:
+		return 2.0 + r / snap * snap_u
+	return minf(2.0 + snap_u + (r - snap) / (rest - snap) * (1.0 - snap_u), 3.0)
+
+
+## Lays the kick's keyframe track over `pose` at the current frame. Each key is
+## {"u": track time, "pose": {part: degrees}, "hips": metres (x right, y up, z back),
+## "heel": 0..1, "turn": degrees}; a part or value a key leaves out is the stance there.
+## Between keys every value follows one smooth curve through all of them (a cubic with
+## Catmull-Rom tangents), so the knee and the shin move together instead of in steps.
+func _apply_kick_keys(pose: Dictionary, keys: Array) -> void:
+	_kick_exact = true
+	var u: float = _kick_u(_punch_t)
+	var times: PackedFloat32Array = []
+	for k: Dictionary in keys:
+		times.append(float(k.get("u", 0.0)))
+	var parts: Dictionary = {}
+	for k: Dictionary in keys:
+		for key: String in _side(k.get("pose", {}), _punch_side):
+			parts[key] = true
+	var base: Dictionary = pose.duplicate()
+	for key: String in parts:
+		var vals: Array = []
+		for k: Dictionary in keys:
+			vals.append(_side(k.get("pose", {}), _punch_side).get(key, base.get(key, Vector3.ZERO)))
+		pose[key] = _track_curve(times, vals, u)
+	var hips_vals: Array = []
+	var heel_vals: Array = []
+	var turn_vals: Array = []
+	var mirror: float = 1.0 if _punch_side == "r" else -1.0
+	for k: Dictionary in keys:
+		var h: Vector3 = k.get("hips", Vector3.ZERO)
+		hips_vals.append(Vector3(h.x * mirror, h.y, h.z))
+		heel_vals.append(Vector3(float(k.get("heel", 0.0)), 0, 0))
+		turn_vals.append(Vector3(float(k.get("turn", 0.0)), 0, 0))
+	_hips_offset += _track_curve(times, hips_vals, u) as Vector3
+	_kick_heel = clampf((_track_curve(times, heel_vals, u) as Vector3).x, 0.0, 1.0)
+	_kick_turn = (_track_curve(times, turn_vals, u) as Vector3).x * mirror
+	if _move_kind == "round_kick" or _move_kind == "front_kick":
+		_kick_pull(_move_kind, u)
+	if _move_kind == "round_kick":
+		# The kicking side's hand moves clear of the knee as it re-chambers.
+		var arm: String = "arm_" + _punch_side
+		var aw: float = 0.0
+		if u > 1.8 and u < 2.7:
+			aw = smoothstep(1.8, 2.05, u) if u < 2.05 else 1.0 - smoothstep(2.35, 2.7, u)
+		var off: Vector3 = tuning.round_kick_arm_clear
+		off = Vector3(off.x, off.y * mirror, off.z * mirror)
+		pose[arm] = (pose.get(arm, Vector3.ZERO) as Vector3) + off * aw
+
+
+## Stops a mocap kick's foot at the opponent's body instead of sinking into it: when the
+## opponent stands closer than the foot reaches, the hips draw back by the overlap (only
+## back, never forward), easing in through the whip and out through the snap back.
+## `kick` is the tunables' prefix (round_kick_foot_reach, front_kick_foot_reach...).
+func _kick_pull(kick: String, u: float) -> void:
+	if not look_enabled or _rig_root == null:
+		return
+	var to: Vector3 = look_target - _rig_root.global_position
+	to.y = 0.0
+	var room: float = to.length() - float(tuning.get(kick + "_contact_depth"))
+	var over: float = maxf(float(tuning.get(kick + "_foot_reach")) - room, 0.0)
+	var w: float = 0.0
+	var u0: float = float(tuning.get(kick + "_chamber_end_u"))
+	var u3: float = 2.0 + float(tuning.get(kick + "_snap_u"))
+	if u > u0 and u < u3:
+		w = smoothstep(u0, 1.0, u) if u < 1.0 else (1.0 - smoothstep(2.0, u3, u) if u > 2.0 else 1.0)
+	_hips_offset.z += minf(over, float(tuning.get(kick + "_pull_max"))) * w
+
+
+## Value at time u of a smooth curve through vals at times (sorted): cubic Hermite with
+## monotone tangents (_track_tangent), flat at both ends; holds the end values outside.
+## Monotone so the curve never swings past a key: a knee that opens to -6 and holds there
+## must not overshoot into a backwards bend on the way.
+static func _track_curve(times: PackedFloat32Array, vals: Array, u: float) -> Vector3:
+	var n: int = times.size()
+	if n == 0:
+		return Vector3.ZERO
+	if u <= times[0]:
+		return vals[0]
+	if u >= times[n - 1]:
+		return vals[n - 1]
+	var i: int = 0
+	while i < n - 2 and u >= times[i + 1]:
+		i += 1
+	var t0: float = times[i]
+	var t1: float = times[i + 1]
+	var dt: float = maxf(t1 - t0, 0.0001)
+	var p0: Vector3 = vals[i]
+	var p1: Vector3 = vals[i + 1]
+	var m0: Vector3 = _track_tangent(times, vals, i)
+	var m1: Vector3 = _track_tangent(times, vals, i + 1)
+	var s: float = (u - t0) / dt
+	var s2: float = s * s
+	var s3: float = s2 * s
+	return p0 * (2 * s3 - 3 * s2 + 1) + m0 * dt * (s3 - 2 * s2 + s) + p1 * (-2 * s3 + 3 * s2) + m1 * dt * (s3 - s2)
+
+
+## Tangent at key i, per axis: Catmull-Rom, but zero at a turning point or a flat side and
+## capped at 3x the smaller neighbouring slope (Fritsch-Carlson), so no axis overshoots.
+static func _track_tangent(times: PackedFloat32Array, vals: Array, i: int) -> Vector3:
+	var n: int = times.size()
+	if i <= 0 or i >= n - 1:
+		return Vector3.ZERO
+	var a: Vector3 = ((vals[i] as Vector3) - (vals[i - 1] as Vector3)) / maxf(times[i] - times[i - 1], 0.0001)
+	var b: Vector3 = ((vals[i + 1] as Vector3) - (vals[i] as Vector3)) / maxf(times[i + 1] - times[i], 0.0001)
+	var m: Vector3 = ((vals[i + 1] as Vector3) - (vals[i - 1] as Vector3)) / maxf(times[i + 1] - times[i - 1], 0.0001)
+	for ax: int in 3:
+		if a[ax] * b[ax] <= 0.0:
+			m[ax] = 0.0
+		else:
+			var cap: float = 3.0 * minf(absf(a[ax]), absf(b[ax]))
+			m[ax] = clampf(m[ax], -cap, cap)
+	return m
+
+
+## How far a kick's recoil pose is laid on at punch frame f: rises over kick_recoil_frames
+## after the hold at contact, then fades out by kick_recoil_end of the way to the end.
+func _kick_recoil_weight(f: float) -> float:
+	var hold_end: float = float(_p_startup + _p_active + _follow_frames())
+	var g: float = f - hold_end
+	if g < 0.0:
+		return 0.0
+	var rise: float = maxf(tuning.kick_recoil_frames, 1.0)
+	var fade_end: float = maxf((float(_frames_total()) - hold_end) * tuning.kick_recoil_end, rise + 1.0)
+	if g < rise:
+		var k: float = g / rise
+		return 1.0 - (1.0 - k) * (1.0 - k)
+	var k2: float = clampf((g - rise) / (fade_end - rise), 0.0, 1.0)
+	return 1.0 - k2 * k2 * (3.0 - 2.0 * k2)
+
+
+func _is_kick() -> bool:
+	return _move_kind == "front_kick" or _move_kind == "low_kick" or _move_kind == "round_kick"
+
+
 func _follow_frames() -> int:
+	if _move_kind == "round_kick":
+		return tuning.round_kick_follow_frames
+	if _move_kind == "front_kick":
+		return tuning.front_kick_follow_frames
+	if _is_kick():
+		return tuning.kick_follow_frames
 	return tuning.heavy_follow_frames if _punch_heavy else tuning.follow_frames
 
 
@@ -1227,6 +1576,8 @@ func _punch_weights(f: float) -> Vector2:
 	if f < snap_start:
 		# Anticipation: ease out into the wind-up, then hold it until the snap.
 		var share: float = t.heavy_wind_share if _punch_heavy else t.jab_wind_share
+		if _is_kick():
+			share = t.kick_wind_share
 		var wind: float = maxf(snap_start * share, 1.0)
 		var k: float = clampf(f / wind, 0.0, 1.0)
 		# Moving hold: once wound up, keep coiling a little deeper until the snap, so the
@@ -1433,9 +1784,12 @@ func _apply_hit(pose: Dictionary) -> void:
 	var roll: float = t.hit_variant_roll * turn
 	if take != 0:
 		size *= t.hit_variant_scale
-	var body: bool = _hit_zone == &"gut" or _hit_zone == &"legs"
+	var legs: bool = _hit_zone == &"legs" and not t.hit_legs_pose.is_empty()
+	var body: bool = (_hit_zone == &"gut" or _hit_zone == &"legs") and not legs
 	var over: Dictionary = t.hit_pose
-	if body and not t.hit_body_pose.is_empty():
+	if legs:
+		over = t.hit_legs_pose
+	elif body and not t.hit_body_pose.is_empty():
 		over = t.hit_body_pose
 	elif _hit_zone == &"chest" and not t.hit_chest_pose.is_empty():
 		over = t.hit_chest_pose
@@ -1450,6 +1804,9 @@ func _apply_hit(pose: Dictionary) -> void:
 	if body:
 		# Folding over the blow: the hips are driven back and the knees give more.
 		push = Vector2(push.x * t.hit_body_push_scale, push.y + t.hit_body_sink)
+	elif legs:
+		# The leg is knocked out from under: the hips drop, barely pushed back.
+		push = Vector2(push.x * t.hit_legs_push_scale, push.y + t.hit_legs_sink)
 	_hips_offset += Vector3(0, -push.y, push.x * _hit_sign) * k
 
 
@@ -1611,9 +1968,9 @@ func _plant_feet(dt: float, gait: float) -> void:
 		if stepping_side == drag_side:
 			(_feet[drag_side] as Dictionary)["step"] = -1.0
 			stepping_side = ""
-	# The flying knee's leg leaves the ground (the punch side's rear leg, mirrored).
+	# The flying knee's or a kick's leg leaves the ground (the punch side's rear leg, mirrored).
 	var knee_leg: String = ""
-	if _move_kind == "knee" and _punch_side != "":
+	if (_move_kind == "knee" or _is_kick()) and _punch_side != "":
 		knee_leg = _punch_side
 	for side: String in SIDES:
 		if not _has_leg(side):
@@ -1653,13 +2010,15 @@ func _plant_feet(dt: float, gait: float) -> void:
 			w = maxf(0.0, w - t.release_rate * dt)
 			target = fk.lerp(ft["lock"] as Vector3, w)
 		elif standing:
-			var dragging: bool = side == drag_side
+			# A kick's support foot stays put (no stepping) and can rise onto its toes.
+			var support: bool = _kick_exact and _punch_side != "" and side != _punch_side
+			var dragging: bool = side == drag_side and not support
 			if not bool(ft["planted"]) or skid or dragging:
 				ft["planted"] = true
 				ft["lock"] = fk_ground
 				ft["yaw"] = fk_yaw
 			var st: float = float(ft["step"])
-			if st < 0.0 and stepping_side == "" and not skid and not dragging:
+			if st < 0.0 and stepping_side == "" and not skid and not dragging and not support:
 				var off: float = Vector2(fk.x - (ft["lock"] as Vector3).x, fk.z - (ft["lock"] as Vector3).z).length()
 				var turned: float = absf(rad_to_deg(wrapf(fk_yaw - float(ft["yaw"]), -PI, PI)))
 				var reach: float = t.step_distance * (0.6 if drag_side != "" else 1.0)
@@ -1691,6 +2050,9 @@ func _plant_feet(dt: float, gait: float) -> void:
 			w = minf(1.0, w + t.plant_rate * dt)
 			flat = 1.0
 			target = fk.lerp(target, w)
+			if support:
+				target.y += _kick_heel * t.kick_heel_lift * scale
+				flat = 1.0 - _kick_heel
 			if st < 0.0:
 				# A planted foot the body has lunged away from skids after it along the
 				# ground; it never hangs in the air on a straight leg (that leg pops bent
@@ -1721,7 +2083,10 @@ func _plant_feet(dt: float, gait: float) -> void:
 		ft["w"] = w
 		if w <= 0.0001 and flat <= 0.0:
 			continue
-		solves.append([side, to_rig * target, w * flat, float(ft["yaw"]) - root_yaw, w if flat > 0.0 else 0.0])
+		var yaw_out: float = float(ft["yaw"]) - root_yaw
+		if _kick_exact and _punch_side != "" and side != _punch_side:
+			yaw_out += deg_to_rad(_kick_turn)
+		solves.append([side, to_rig * target, w * flat, yaw_out, w if flat > 0.0 else 0.0])
 	_drop_pelvis(solves, dt)
 	for sv: Array in solves:
 		_solve_leg(sv[0], sv[1], sv[2], sv[3])

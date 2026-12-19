@@ -330,10 +330,10 @@ func view_rewind(player: Player, cap: bool = true) -> float:
 func resolve_hit(attacker: Player, m: MoveData) -> void:
 	if not multiplayer.is_server():
 		return
-	if attacker.fight.action == FighterState.Action.GRAB:
+	if attacker.fight.action == FighterState.Action.GRAB or attacker.fight.action == FighterState.Action.DONUT:
 		_try_grab(attacker)
 		return
-	if attacker.fight.action == FighterState.Action.THROWING:
+	if attacker.fight.action == FighterState.Action.THROWING or attacker.fight.action == FighterState.Action.DONUT_HOLD:
 		_resolve_throw(attacker, m)
 		return
 	var rewind: float = view_rewind(attacker)
@@ -393,15 +393,18 @@ func resolve_hit(attacker: Player, m: MoveData) -> void:
 
 # --- Grabs (host) -------------------------------------------------------------------
 
-## Host: `attacker`'s grab is on a catch frame. Catches the first fighter in reach that
-## can be grabbed (lag compensated, like hits). A grab meeting a grab is a throw break.
+## Host: `attacker`'s grab (or Donut) is on a catch frame. Catches the first fighter in
+## reach that can be grabbed (lag compensated, like hits). A grab meeting a grab is a
+## throw break. A Donut catch impales instead of holding for a throw.
 func _try_grab(attacker: Player) -> void:
+	var donut: bool = attacker.fight.action == FighterState.Action.DONUT
+	var reach: MoveData = COMBAT.donut if donut else COMBAT.grab
 	var rewind: float = view_rewind(attacker)
 	for target: Player in get_players():
 		if target == attacker:
 			continue
 		var seen_at: Vector3 = target.position_at(rewind)
-		var reached: bool = FighterSim.in_reach(attacker.global_position, attacker.facing_yaw(), COMBAT.grab, seen_at, COMBAT) \
+		var reached: bool = FighterSim.in_reach(attacker.global_position, attacker.facing_yaw(), reach, seen_at, COMBAT) \
 				and absf(seen_at.y - attacker.global_position.y) <= COMBAT.grab_max_height
 		Lobby.netlog.lag_comp(attacker.peer_id, target.peer_id, attacker.fight.action, rewind, seen_at, target.global_position, reached)
 		if not reached:
@@ -414,33 +417,45 @@ func _try_grab(attacker: Player) -> void:
 			return
 		if not FighterSim.can_be_grabbed(target.fight, COMBAT):
 			continue
-		var late: int = 0
-		if target.peer_id != 1 and not target.is_bot():
-			late = FighterSim.slow_time_delay([Lobby.pings.get(target.peer_id, 0)], COMBAT)
-		FighterSim.start_throw(attacker.fight, target.fight, COMBAT, late)
+		if donut:
+			FighterSim.start_impale(attacker.fight, target.fight, COMBAT)
+		else:
+			var late: int = 0
+			if target.peer_id != 1 and not target.is_bot():
+				late = FighterSim.slow_time_delay([Lobby.pings.get(target.peer_id, 0)], COMBAT)
+			FighterSim.start_throw(attacker.fight, target.fight, COMBAT, late)
 		_holds[attacker.peer_id] = target.peer_id
 		target.face_toward(attacker.global_position)
 		attacker.face_toward(target.global_position)
-		target.pull_toward(attacker.global_position, COMBAT.throw_hold_distance)
+		target.pull_toward(attacker.global_position, COMBAT.donut_hold_distance if donut else COMBAT.throw_hold_distance)
 		_grab_event(attacker, target, FighterSim.HitResult.GRAB_CAUGHT)
 		return
 
 
-## Host: the thrower's knee or throw lands on whoever it holds.
+## Host: the thrower's knee or throw (or Donut's impale and rip) lands on whoever it holds.
 func _resolve_throw(thrower: Player, m: MoveData) -> void:
 	var target: Player = get_player(int(_holds.get(thrower.peer_id, 0)))
-	if target == null or target.fight.action != FighterState.Action.GRABBED:
+	var held: FighterState.Action = FighterState.Action.IMPALED if thrower.fight.action == FighterState.Action.DONUT_HOLD else FighterState.Action.GRABBED
+	if target == null or target.fight.action != held:
 		_holds.erase(thrower.peer_id)
 		return
-	var final: bool = m == COMBAT.throw_finish
+	var final: bool = m == COMBAT.throw_finish or m == COMBAT.donut_rip
+	if m == COMBAT.donut_impale or m == COMBAT.donut_rip:
+		# Impale: the hole stays in their body for the rest of the round. Rip: blood
+		# out of the front as the fist comes back. Every peer.
+		var rip: bool = m == COMBAT.donut_rip
+		_donut_hole(target.peer_id, rip)
+		for peer: int in ready_peers:
+			if peer != 1:
+				Lobby.send(self, peer, &"_donut_hole", [target.peer_id, rip])
 	var hp_before: int = target.fight.hp
 	var before: FighterState = target.fight.copy()
-	var outcome: Dictionary = FighterSim.apply_throw_hit(target.fight, m, final)
+	var outcome: Dictionary = FighterSim.apply_throw_hit(target.fight, m, final, COMBAT.knockdown_frames)
 	var result: FighterSim.HitResult = outcome["result"]
 	if result == FighterSim.HitResult.IGNORED:
 		return
 	result = _dummy_rules(thrower, target, result, m.hitstun)
-	if final or target.fight.action != FighterState.Action.GRABBED:
+	if final or target.fight.action != held:
 		_holds.erase(thrower.peer_id)
 	if final:
 		target.apply_knockback(thrower.global_position, m, false)
@@ -450,14 +465,45 @@ func _resolve_throw(thrower: Player, m: MoveData) -> void:
 	var zone: StringName = m.zone_for_hit(0)
 	var args: Array = [thrower.peer_id, target.peer_id, int(result), lost, target.fight.hp, true, m.hitstop, Player.swing_key(thrower.fight), MoveData.ZONES.find(zone)]
 	print("[fight] t=%.2f %s %s %s: %s, %d damage, %d hp left, landed on the %s" % [Engine.get_physics_frames() / float(FighterSim.TICK_RATE),
-		thrower.display_name, "threw" if final else "kneed", target.display_name, FighterSim.HitResult.keys()[result], lost, target.fight.hp, zone])
-	Lobby.netlog.hit(args + ["throw" if final else "knee"], false)
+		thrower.display_name, _hold_verb(m), target.display_name, FighterSim.HitResult.keys()[result], lost, target.fight.hp, zone])
+	var label: String = "throw" if m == COMBAT.throw_finish else ("knee" if m == COMBAT.throw_knee else m.resource_path.get_file().get_basename())
+	Lobby.netlog.hit(args + [label], false)
 	_show_hit(args)
 	for peer: int in ready_peers:
 		if peer != 1:
 			Lobby.send(self, peer, &"_hit_event", [args])
 	if result == FighterSim.HitResult.KO and not target.is_dummy():
 		_on_knockout(thrower.peer_id)
+
+
+func _hold_verb(m: MoveData) -> String:
+	if m == COMBAT.donut_impale:
+		return "donut-impaled"
+	if m == COMBAT.donut_rip:
+		return "ripped Donut out of"
+	return "threw" if m == COMBAT.throw_finish else "kneed"
+
+
+## Every peer: Donut punched a hole through this player (it stays until the next round),
+## or, with `rip`, the fist was torn back out of it.
+@rpc("authority", "call_remote", "reliable")
+func _donut_hole(peer_id: int, rip: bool = false) -> void:
+	var p: Player = get_player(peer_id)
+	if p == null:
+		return
+	if rip:
+		p.show_donut_rip()
+	else:
+		p.show_donut_hole()
+
+
+## A Donut hit (impale or rip): its blood comes from _donut_hole, so the usual punch
+## sparks and Hamon ring are left out.
+static func _is_donut_hit(attacker: Player, target: Player) -> bool:
+	const A := FighterState.Action
+	if target != null and (target.fight.action == A.IMPALED or target.display_fight.action == A.IMPALED):
+		return true
+	return attacker != null and (attacker.fight.action == A.DONUT_HOLD or attacker.display_fight.action == A.DONUT_HOLD)
 
 
 ## Host: a caught fighter broke free (its own step already put it in blockstun).
@@ -484,8 +530,11 @@ func check_hold(thrower: Player) -> void:
 	if thrower.fight.action == FighterState.Action.THROWING and target != null \
 			and target.fight.action == FighterState.Action.GRABBED:
 		return
+	if thrower.fight.action == FighterState.Action.DONUT_HOLD and target != null \
+			and target.fight.action == FighterState.Action.IMPALED:
+		return
 	_holds.erase(thrower.peer_id)
-	if target != null and target.fight.action == FighterState.Action.GRABBED:
+	if target != null and (target.fight.action == FighterState.Action.GRABBED or target.fight.action == FighterState.Action.IMPALED):
 		FighterSim.break_throw(target.fight, COMBAT)
 
 
@@ -533,7 +582,9 @@ func _show_hit(args: Array) -> void:
 	var target: Player = get_player(int(args[1]))
 	var result: FighterSim.HitResult = int(args[2]) as FighterSim.HitResult
 	var damage: int = int(args[3])
-	var hitstop: float = clampf(float(args[6]), 0.0, 0.3)
+	# Hitstop is capped at 0.3 s, except Donut's impale (its long freeze is the impact).
+	var impale_hit: bool = target != null and (target.display_fight.action == FighterState.Action.IMPALED or target.fight.action == FighterState.Action.IMPALED)
+	var hitstop: float = clampf(float(args[6]), 0.0, maxf(0.3, COMBAT.donut_impale.hitstop) if impale_hit and COMBAT.donut_impale != null else 0.3)
 	if target == null:
 		return
 	# Clients learn health from state updates too; this shows it without waiting.
@@ -584,9 +635,11 @@ func _show_hit(args: Array) -> void:
 	# A local attacker already showed its own impact the moment it swung (Player._predict_impact).
 	if not predicted:
 		var dir: Vector3 = target.global_position - attacker.global_position if attacker != null else Vector3.ZERO
-		HitFx.impact(self, contact_point(attacker, target), kind, dir)
+		var donut: bool = _is_donut_hit(attacker, target)
+		if not donut:
+			HitFx.impact(self, contact_point(attacker, target), kind, dir)
 		if attacker != null:
-			if result != FighterSim.HitResult.BLOCKED:
+			if result != FighterSim.HitResult.BLOCKED and not donut:
 				attacker.show_hamon_impact(contact_point(attacker, target))
 			attacker.show_landed(hitstop)
 	if ko and attacker != null:
@@ -927,6 +980,7 @@ func _physics_process(delta: float) -> void:
 	_holds.clear()
 	for p: Player in get_players():
 		p.reset_for_round()
+		p.clear_donut_hole()
 	_face_local_player()
 	_clear_combos()
 	print("[fight] round %d" % round_number)
@@ -952,6 +1006,8 @@ func _round_state(score_list: Dictionary, number: int, winner: int, left: float)
 		Lobby.netlog.event("round %d" % number)
 		_face_local_player()
 		_clear_combos()
+		for p: Player in get_players():
+			p.clear_donut_hole()
 	round_changed.emit()
 
 

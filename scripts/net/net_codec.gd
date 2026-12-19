@@ -12,6 +12,8 @@ const FLAG_BARRAGE: int = 32
 const FLAG_GUARD: int = 64
 const FLAG_BREATHE: int = 128
 const FLAG_GRAB: int = 256
+const FLAG_KICK: int = 512
+const FLAG_SPECIAL: int = 1024
 const MAX_NAME_LENGTH: int = 16
 const DEFAULT_NAME: String = "Player"
 
@@ -33,6 +35,10 @@ class InputFrame:
 	var breathe: bool = false
 	## Buffered press, like light.
 	var grab: bool = false
+	## Buffered press, like light.
+	var kick: bool = false
+	## Buffered press: the special move (Donut).
+	var special: bool = false
 	## Where the player wants to face (world yaw): toward the lock-on target, or the way
 	## it moves. The client chooses it, like the camera yaw.
 	var face: float = 0.0
@@ -62,6 +68,10 @@ static func pack_input(f: InputFrame) -> Array:
 		flags |= FLAG_BREATHE
 	if f.grab:
 		flags |= FLAG_GRAB
+	if f.kick:
+		flags |= FLAG_KICK
+	if f.special:
+		flags |= FLAG_SPECIAL
 	return [f.seq, f.move, f.yaw, flags, f.face]
 
 
@@ -94,6 +104,8 @@ static func unpack_input(data: Variant) -> InputFrame:
 	f.guard = (flags & FLAG_GUARD) != 0
 	f.breathe = (flags & FLAG_BREATHE) != 0
 	f.grab = (flags & FLAG_GRAB) != 0
+	f.kick = (flags & FLAG_KICK) != 0
+	f.special = (flags & FLAG_SPECIAL) != 0
 	f.face = wrapf(face, -PI, PI)
 	return f
 

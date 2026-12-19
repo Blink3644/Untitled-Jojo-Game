@@ -65,6 +65,9 @@ const WRIST_AT: float = 0.76
 ## (a little above the bone, so a shoe or boot heel stays whole with the foot).
 const KNEE_AT: float = 0.54
 const ANKLE_AT: float = 0.055
+## Voxels above the ankle cut where the shin's own width is measured (for the ankle's
+## joint ball): high enough to clear the shoe, low enough to be the ankle.
+const ANKLE_RING_ABOVE: int = 3
 ## The spine bends this share of the height above the hip joints (the waist): below
 ## it is the hips part, above it the chest ("torso").
 ## Fist: share of the open hand kept from the wrist, and knuckle block depth (voxels).
@@ -84,6 +87,9 @@ const CROTCH_MIN: float = 0.42
 const CROTCH_MAX: float = 0.52
 ## The hip joints sit this share of the height above the crotch.
 const HIP_ABOVE_CROTCH: float = 0.03
+## The shoulder joint sits this share of the height under the top of the shoulder (a real
+## one is 4-6 cm under it; CMU mocap puts it at 0.82-0.83 of the height).
+const SHOULDER_JOINT_BELOW_TOP: float = 0.03
 ## Longest an arm can be from the top of the shoulder to the fingertips (share of the
 ## height). Where the arm touches the body or a coat, it is followed down to here.
 const ARM_LENGTH: float = 0.42
@@ -313,7 +319,11 @@ static func split(model: Dictionary, head_cut: int = -1) -> Dictionary:
 		var ankle: Dictionary = _cut_flat(grid, size, label, leg[1], leg[2], maxi(int(h * ANKLE_AT), 1), true)
 		if not ankle.is_empty():
 			pivots[PART_NAMES[leg[2] - 1]] = ankle["pivot"]
-			radius[PART_NAMES[leg[2] - 1]] = ankle["radius"]
+			# The ankle cut runs through the whole shoe, toe to heel, so its width would
+			# size a joint ball reaching far up the shin, and that copy of the shin's inside
+			# swings out of the leg when the ankle bends. Size it from the shin just above.
+			var shin_r: float = _ring_radius(grid, size, label, leg[1], maxi(int(h * ANKLE_AT), 1) + ANKLE_RING_ABOVE)
+			radius[PART_NAMES[leg[2] - 1]] = minf(ankle["radius"], shin_r) if shin_r > 0.0 else ankle["radius"]
 	_adopt_strays(grid, size, label)  # the finer cuts can leave crumbs too
 
 	var parts: Dictionary = {}
@@ -374,6 +384,25 @@ static func _cut_flat(grid: PackedByteArray, size: Vector3i, label: PackedByteAr
 		if below == to_below:
 			label[i] = to
 	return {"pivot": Vector3(c.x + 0.5, c.y + 0.5, z), "radius": maxf(r * 0.85, 1.5)}
+
+
+## Joint-ball radius from part `part`'s cross-section at slice z (two slices), measured
+## scaled like _cut_flat's. 0 if the part has no cells there.
+static func _ring_radius(grid: PackedByteArray, size: Vector3i, label: PackedByteArray, part: int, z: int) -> float:
+	z = clampi(z, 1, size.z - 1)
+	var ring: Array[Vector2i] = []
+	for dz: int in [0, -1]:
+		ring.append_array(_cells(grid, size, z + dz, label, part))
+	if ring.size() < 2:
+		return 0.0
+	var c := Vector2.ZERO
+	for q: Vector2i in ring:
+		c += Vector2(q)
+	c /= ring.size()
+	var r: float = 0.0
+	for q: Vector2i in ring:
+		r = maxf(r, Vector2(q).distance_to(c))
+	return maxf(r * 0.85, 1.5)
 
 
 ## Splits an arm (label `upper`, shoulder pivot) into upper arm, forearm and hand along
@@ -564,17 +593,19 @@ static func _find_arm(grid: PackedByteArray, size: Vector3i, label: PackedByteAr
 		hi_y = maxi(hi_y, c.y)
 	width = maxf(hi_y - lo_y + 1, hi_x - lo_x + 1)
 
-	# 2. Shoulder: above the armpit, whatever lies outside the inner edge.
-	var shoulder_top: int = mini(head_cut - 1, armpit + int(width * 1.5) + 2)
+	# 2. Shoulder: above the armpit, whatever lies outside the inner edge, all the way up
+	#    to the top of the shoulder (the first slice with nothing out there). Stopping
+	#    short of it left the shoulder's top on the torso, so the arm swung from below it.
 	var arm_top: int = armpit
-	for z: int in range(armpit + 1, shoulder_top + 1):
+	for z: int in range(armpit + 1, head_cut):
 		var any: bool = false
 		for c: Vector2i in _cells(grid, size, z, label, 0):
 			if (c.y + 0.5 - mid_y) * side >= inner:
 				label[c.x + size.x * c.y + sxy * z] = part
 				any = true
-		if any:
-			arm_top = z
+		if not any:
+			break
+		arm_top = z
 	# 3. Down from the armpit: follow the arm's own piece. Where it meets the body or a
 	#    coat, carry on as a round limb: the cells within the arm's last free radius of a
 	#    line through its last free centres (it hangs at a slant), so the arm can't spread
@@ -638,8 +669,9 @@ static func _find_arm(grid: PackedByteArray, size: Vector3i, label: PackedByteAr
 		last = now
 		z2 -= 1
 
-	# Pivot: the middle of the arm, one half-width below its top.
-	var pz: float = arm_top + 1.0 - width * 0.5
+	# Pivot: the shoulder joint, in the middle of the arm, SHOULDER_JOINT_BELOW_TOP of the
+	# height under the top of the shoulder (no deeper than half the arm's width).
+	var pz: float = arm_top + 1.0 - minf(h * SHOULDER_JOINT_BELOW_TOP, width * 0.5)
 	var band: PackedVector2Array = []
 	for z: int in range(maxi(int(pz) - 1, 0), mini(int(pz) + 2, size.z)):
 		for c: Vector2i in _cells(grid, size, z, label, part):

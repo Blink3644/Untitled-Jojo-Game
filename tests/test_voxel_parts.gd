@@ -83,6 +83,8 @@ func _init() -> void:
 			loose.append(name)
 	check(loose.is_empty(), "every part is one piece, joint ball included (%s)" % ", ".join(loose))
 	_test_detached_ball()
+	_test_high_shoulder()
+	_test_long_shoe()
 	_test_claim_side_bits()
 	_test_fist(parts["hand_l"])
 	_test_rig(model)
@@ -97,13 +99,14 @@ func _finish() -> void:
 ## A block figure 128 tall, symmetric about y = 13: legs (y 6..11 and 14..19, z 0..55),
 ## torso (y 5..20, z 56..109), head (y 8..17, z 110..127), arms hanging free beside the
 ## torso (y 0..3 and 22..25, z 50..103) joined to it by a shoulder band (z 98..103).
-func _figure() -> Dictionary:
-	var size := Vector3i(12, 26, 128)
+## shoe: how far the feet reach forward (+X) past the body, in voxels, below the ankle.
+func _figure(shoe: int = 0) -> Dictionary:
+	var size := Vector3i(12 + shoe, 26, 128)
 	var v := PackedByteArray()
 	for z: int in size.z:
 		for y: int in size.y:
-			for x: int in range(1, 11):
-				var leg: bool = z < 56 and ((y >= 6 and y <= 11) or (y >= 14 and y <= 19))
+			for x: int in range(1, 11 + shoe):
+				var leg: bool = z < 56 and ((y >= 6 and y <= 11) or (y >= 14 and y <= 19)) and (x < 11 or z < 9)
 				var torso: bool = z >= 56 and z < 110 and y >= 5 and y <= 20
 				var head: bool = z >= 110 and y >= 8 and y <= 17 and x >= 2 and x <= 9
 				var arm: bool = z >= 50 and z < 104 and x >= 3 and x <= 8 and ((y >= 0 and y <= 3) or (y >= 22 and y <= 25))
@@ -119,6 +122,42 @@ func _palette() -> PackedColorArray:
 	p.resize(256)
 	p.fill(Color.GRAY)
 	return p
+
+
+## Thin arms under broad, high shoulders (like Josuke): the arm comes loose from the body
+## far below the top of the shoulder. The whole shoulder must still go with the arm and
+## the pivot sit near its top, or the arm swings from below the shoulder.
+func _test_high_shoulder() -> void:
+	var size := Vector3i(12, 26, 128)
+	var v := PackedByteArray()
+	for z: int in size.z:
+		for y: int in size.y:
+			for x: int in range(1, 11):
+				var leg: bool = z < 56 and ((y >= 6 and y <= 11) or (y >= 14 and y <= 19))
+				var torso: bool = z >= 56 and z < 110 and y >= 5 and y <= 20
+				var head: bool = z >= 110 and y >= 8 and y <= 17 and x >= 2 and x <= 9
+				var arm: bool = z >= 50 and z < 110 and x >= 4 and x <= 7 and ((y >= 0 and y <= 3) or (y >= 22 and y <= 25))
+				var shoulder: bool = z >= 86 and z < 110 and y >= 0 and y <= 25 and x >= 3 and x <= 8
+				if leg or torso or head or arm or shoulder:
+					v.append_array([x, y, z, 1])
+	var r: Dictionary = Parts.split({"size": size, "voxels": v, "palette": _palette()}, 110)
+	var sp: Vector3 = r["pivots"].get("arm_r", Vector3.ZERO)
+	check(_count_at(r["parts"].get("arm_r", PackedByteArray()), Vector3i(5, 1, 109)) == 1, "the top of a high shoulder goes with the arm")
+	check(_count_at(r["parts"].get("torso", PackedByteArray()), Vector3i(5, 1, 109)) == 0, "the top of a high shoulder is not left on the torso")
+	check(sp.z > 104.0 and sp.z < 109.0, "the shoulder pivot sits just under the top of the shoulder (%s)" % sp)
+
+## A long shoe (toe to heel far wider than the shin) must not size the ankle's joint
+## ball: that ball's copy of the shin's inside would reach far up the leg and swing out
+## of it when the ankle bends.
+func _test_long_shoe() -> void:
+	var model: Dictionary = _figure(14)
+	var r: Dictionary = Parts.split(model)
+	var foot: PackedByteArray = (r["parts"] as Dictionary).get("foot_r", PackedByteArray())
+	var ankle: Vector3 = (r["pivots"] as Dictionary).get("foot_r", Vector3.ZERO)
+	var top: int = 0
+	for i: int in foot.size() / 4:
+		top = maxi(top, foot[i * 4 + 2])
+	check(not foot.is_empty() and top <= int(ankle.z) + 7, "a long shoe's ankle filler stays near the ankle (top z %d, ankle z %.1f)" % [top, ankle.z])
 
 
 ## A ball copy that doesn't touch its part is left out (it would float when the part
