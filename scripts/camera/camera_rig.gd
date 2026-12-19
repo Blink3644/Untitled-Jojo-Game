@@ -116,11 +116,19 @@ func _film_close(delta: float) -> void:
 	var base_yaw: float = victim.facing_yaw() if victim != null else body.global_rotation.y
 	_film_yaw = lerp_angle(_film_yaw, base_yaw + deg_to_rad(Lobby.film_donut_angle), turn)
 	global_position = _film_at
-	rotation = Vector3(deg_to_rad(-4.0), _film_yaw, 0.0)
+	rotation = Vector3(deg_to_rad(-4.0 if Lobby.film_dist <= 2.3 else -14.0), _film_yaw, 0.0)
+	if _film_fill == null:
+		# Dev film mode only: a soft fill light from the camera so dark costumes read.
+		_film_fill = DirectionalLight3D.new()
+		_film_fill.light_energy = 0.9
+		_film_fill.shadow_enabled = false
+		add_child(_film_fill)
+	_film_fill.global_rotation = Vector3(deg_to_rad(-35.0), _film_yaw, 0.0)
 	_arm.spring_length = Lobby.film_dist
 	_camera.fov = 40.0 if Lobby.film_dist <= 2.3 else 50.0
 
 
+var _film_fill: DirectionalLight3D
 var _film_at: Vector3 = Vector3.INF
 var _film_yaw: float = 0.0
 
