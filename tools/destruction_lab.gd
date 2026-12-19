@@ -10,7 +10,8 @@ extends SceneTree
 ##
 ## Args: --out=dir, --record (write frames), --seconds=12, --cam=bay|wide|close,
 ##       --schedule=column (default) | chip | sag (column, then heavies on the sagging
-##       bay until it comes down).
+##       bay until it comes down) | chunks (a heavy and a jab combo on the east wall) |
+##       column2 (two clean heavies on the column).
 ## Writes <out>/perf.json: frame times, every command's cost (carve, strain, islands,
 ## mesh), pieces, chips, and match = host and client voxel checksums are equal.
 
@@ -124,6 +125,17 @@ func _build_schedule(kind: String) -> void:
 	var col := Vector3(9.4, 0, 2.5)
 	var push := Vector3(1, 0, -0.15).normalized()
 	var t: float = 1.0
+	if kind == "chunks":
+		# Review clip: one heavy (18) on the east wall, then a jab combo (6, 6, 10) beside it.
+		_schedule.append([1.0, Vector3(12.02, 1.2, -0.9), 18.0, push])
+		for k: int in 3:
+			_schedule.append([5.0 + k * 0.3, Vector3(12.02, 1.2, 1.1), [6.0, 6.0, 10.0][k], push])
+		return
+	if kind == "column2":
+		# Review clip: two clean heavies on the centre of the column at one height.
+		_schedule.append([1.0, col + Vector3(-0.36, 1.2, 0.0), 18.0, push])
+		_schedule.append([3.0, col + Vector3(-0.36, 1.2, 0.0), 18.0, push])
+		return
 	if kind == "wall":
 		# Punch a doorway through the east wall into the garden (2 m wide, 2.4 m high),
 		# from the hall side, row by row from the floor up.
