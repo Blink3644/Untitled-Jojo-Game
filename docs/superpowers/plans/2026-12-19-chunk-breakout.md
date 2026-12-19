@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** A hit crushes a small crater, cracks a ring around it, and breaks 1 to 3 real chunks of the wall's own voxels out of that ring. Cracked stone weakens the strain solver, so damage builds up and fails gradually. Summoned debris drops from 70 cubes per hit to about 8.
+**Goal:** A hit crushes a small crater and adds stress to the stone around it. Stress opens cracks that run along organic, irregular borders (never the voxel grid) and grow across hits. A chunk of the wall's own voxels breaks off wherever cracks join up and cut it free: there is no fixed chunks-per-hit number. Cracked stone weakens the strain solver, so damage builds up and fails gradually. Summoned debris drops from 70 cubes per hit to about 8.
 
-**Architecture:** Every change lives inside the existing host-command pipeline (`CMD_CARVE` → `_carve_work` on a worker → strain solve → islands → meshing → `_commit`). The carve is split into crush and crack. Breakout reuses `VoxelGrid.noise_at` and `interlock`-style noise to cut the cracked ring, then hands freed parts to the existing island path, so meshing, colliders and spawning are unchanged. The crack weakness rides on the existing `VoxelGrid.CRACKED` voxel bit, which strain reads in `_count_cell`.
+**Architecture:** Every change lives inside the existing host-command pipeline (`CMD_CARVE` → `_carve_work` on a worker → strain solve → islands → meshing → `_commit`). Each structure has one fixed crack pattern: the borders of a noisy 3D Voronoi field seeded once per structure (like grain or mortar lines in the stone). A hit adds stress to a per-voxel stress field that falls off with distance. Where stress passes a threshold on a crack border, that border voxel opens. Because every hit opens the same borders, cracks from separate hits join into one network. Any region the opened borders fully enclose is cut free and goes down the existing island path, so meshing, colliders and spawning stay the same. Weakness rides on the existing `VoxelGrid.CRACKED` bit, which strain reads in `_count_cell`.
 
 **Tech Stack:** Godot 4.8, GDScript (static typing), Jolt physics, headless tests (`godot --headless --script res://tests/<file>.gd`).
 
@@ -16,6 +16,8 @@
 - Everything is derived from the host command and its seed: host and client checksums must match (`VoxelStructure.checksum()`).
 - Hinged sag halves keep clean edges: no breakout or interlock on pieces with a hinge.
 - Debris: at most about 8 chips per hit, coloured and lit like the stone.
+- Cracks follow organic borders (noisy Voronoi), never cell or voxel grid lines. No fixed chunk count: chunks form only where cracks enclose a region (Elijah, 2026-12-19).
+- Chunks stay for the round as rubble (existing freeze-to-rubble). Opened cracks show as visible dark lines on the surface (default; Elijah didn't object).
 - Budget on Elijah's PC (all_columns lab, 2 runs): worst frame < 33 ms, p95 < 16.7 ms, median hit-to-break < 200 ms, slowest hit-to-break no worse than 598 ms, peak bodies ≤ 120.
 - The gallery bay must still "bow, hold, and more damage drops it" (`tests/test_voxel_sag.gd` stays green).
 - Lab only: the arena still spawns no voxel structures.
@@ -24,6 +26,7 @@
 ## Review Focus
 
 1. **A hit on a hinged sag half.** Expect no breakout and no jam. Test in Task 3.
+1b. **Cracks along the grid.** Open crack voxels must not line up with 40 cm cell faces. Test in Task 2: under 20% of opened crack voxels may sit on a cell-face plane.
 2. **Hits at the grid edge or on the floor slab.** Expect no chunk from anchored voxels, and no index past the grid. Test in Task 3.
 3. **Many hits on one spot.** The crack ring keeps growing but crush stays small: after 20 hits the wall has a hole, not a tunnel through the room. Test in Task 2.
 4. **A quiet (client catch-up) replay.** Expect the same chunks and no chips. Checksum test in Task 3.
@@ -53,10 +56,16 @@
 - Test: `tests/test_voxel_damage.gd`
 
 **Interfaces:**
-- Produces: tuning `crush_fraction: float = 0.33` (crush radius / today's carve radius) and `crack_ring: float = 1.0` (ring outer radius / today's carve radius). `VoxelGrid.carve(...)` removes only `r * crush_fraction` and sets `CRACKED` out to `r * crack_ring`. Returns `{"removed", "old", "cracked": PackedInt32Array}`.
+- Produces:
+  - Tuning: `crush_fraction: float = 0.33` (crush radius / today's carve radius), `stress_reach: float = 3.0` (stress falloff radius / crush radius), `crack_open: float = 1.0` (stress at which a border voxel opens), `crack_cell: float = 0.25` (m, Voronoi cell size), `crack_width: float = 0.6` (voxels, border thickness).
+  - `VoxelGrid.stress: PackedFloat32Array` (per voxel), plus a `crack_seed: int` fixed per structure.
+  - `static func VoxelGrid.on_crack_border(x: int, y: int, z: int, seed: int, cell: float, width: float) -> bool`: true when F2 − F1 of the noisy Voronoi distance is under `width`.
+  - `VoxelGrid.carve(...)` removes only `r * crush_fraction`, adds stress out to `r * crush_fraction * stress_reach`, and opens border voxels whose stress passes `crack_open`: they are removed and their neighbours are set `CRACKED`. Returns `{"removed", "old", "opened": PackedInt32Array}`.
 
 - [ ] Step 1: Failing tests:
-  - `test_crush_small`: a 35-damage hit removes ≤ 15% of the voxels today's carve removes (measure today's first and assert against that number), and marks ≥ 300 voxels `CRACKED`.
+  - `test_crush_small`: a 35-damage hit removes ≤ 15% of the voxels today's carve removes (measure today's first and assert against that number).
+  - `test_cracks_organic`: after 6 hits, under 20% of opened voxels lie on a 40 cm cell-face plane, and the opened set is not a single straight line (its bounding box is ≥ 3 voxels in two axes).
+  - `test_cracks_join`: two hits 0.5 m apart open more border voxels between them than either hit alone.
   - `test_many_hits_one_spot`: 20 hits at one point leave the wall voxels behind the hit at depth ≥ 0.6 m solid.
 - [ ] Step 2: Run. Expect FAIL.
 - [ ] Step 3: Implement it in `VoxelGrid.carve`, keeping `carve_jag` for the crater edge.
@@ -66,16 +75,17 @@
 ### Task 3: Chunk breakout
 
 **Files:**
-- Modify: `scripts/destruction/voxel_structure.gd` (new `_breakout(job: Dictionary, center: Vector3, push: Vector3, seed: int) -> void`, called from `_carve_work` after the carve and before the strain solve), `scripts/destruction/voxel_grid.gd` (new `crack_cut(lo: Vector3i, hi: Vector3i, center: Vector3, count: int, seed: int, scale: int) -> Array[PackedInt32Array]`), tuning
+- Modify: `scripts/destruction/voxel_structure.gd` (new `_breakout(job: Dictionary, opened: PackedInt32Array, push: Vector3) -> void`, called from `_carve_work` after the carve and before the strain solve), tuning
 - Test: `tests/test_voxel_damage.gd`
 
 **Interfaces:**
-- Consumes: the `cracked` index list from Task 2; `_components`, `_fold_slivers`, `_take_island` and `trimmed` (existing).
-- Produces: tuning `chunk_count_min: int = 1`, `chunk_count_max: int = 3`, `chunk_force_per: float` (damage for each extra chunk), `spall_depth: float = 0.15` (m), `chunk_push: float`. Each freed part is appended to `job.new_pieces` exactly like an island, with `chips: false`.
-- Algorithm: `crack_cut` splits the cracked voxels into `count` noisy Voronoi groups around seeds placed on the hit's face (noise_at, `crack_scale`). A group is freed when `_components` finds no path from it to anchored or uncracked stone that doesn't cross another group. A glancing hit (depth into the wall < `spall_depth`) only frees voxels within `spall_depth` of the face.
+- Consumes: `opened` from Task 2; `_components`, `_fold_slivers`, `_take_island` and `trimmed` (existing).
+- Produces: tuning `chunk_max_voxels: int` (larger freed regions are left to the strain solver, not breakout) and `chunk_push: float`. Each freed part is appended to `job.new_pieces` exactly like an island, with `chips: false`.
+- Algorithm: flood-fill the solid voxels within `stress_reach` of the hit, without crossing removed or opened voxels. A component that touches no anchored voxel and no solid voxel outside that region is enclosed, so it is cut free. A component under `sliver_voxels` folds into its neighbour (`_fold_slivers`). There is no count cap: the crack network decides.
 
 - [ ] Step 1: Failing tests:
-  - `test_breakout_real_voxels`: after one 35-damage hit, `s.pieces.size()` is between 1 and 3, and every piece voxel's world position was solid in the grid before the hit.
+  - `test_breakout_real_voxels`: hits on one spot until a piece forms (≤ 8 hits). Every piece voxel's world position was solid in the grid before the first hit.
+  - `test_first_jab_no_chunk`: one 10-damage hit on a fresh 1 m wall makes no piece, but opens some cracks.
   - `test_breakout_deterministic`: two structures given the same command give equal `checksum()`, and one replays it quiet.
   - `test_no_breakout_hinged`: a hit on a hinged sag half adds no piece.
   - `test_no_breakout_anchored`: a hit on the floor slab frees no anchored voxel.
@@ -108,7 +118,7 @@
 - [ ] Step 1: Use godot-optimization. Run the lab headless in the cloud, then on Elijah's PC via Remote Control (check the machine first, run twice). Compare against the Global Constraints budget.
 - [ ] Step 2: Render the wall doorway clip (`tools/destruction_lab.sh <out> --schedule=wall --seconds=16 --cam=wall`). Make the half-speed version and the storyboard, and copy all three to `/mnt/project-files/art/previews/walls/`.
 - [ ] Step 3: Use verification-before-completion. Re-run every suite and confirm the numbers before reporting.
-- [ ] Step 4: Write the changes note (`Changed: Hits now crack real chunks out of walls instead of spraying cubes.`). Add a progress note.
+- [ ] Step 4: Write the changes note (`Changed: Hits now crack the stone, and chunks of the wall itself break off where the cracks meet, instead of spraying cubes.`). Add a progress note.
 - [ ] Step 5: Commit and push to PR 48.
 
 Feel tuning (one tunable at a time, named) follows Elijah's review and is not a task here.
