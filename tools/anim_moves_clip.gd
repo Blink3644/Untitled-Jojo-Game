@@ -27,6 +27,8 @@ var beats: Array = [
 
 
 func _initialize() -> void:
+	if not CharacterModel.require_rigged(self, ["josuke", "dio"]):
+		return
 	var w := Node3D.new()
 	root.add_child(w)
 	var env := WorldEnvironment.new()

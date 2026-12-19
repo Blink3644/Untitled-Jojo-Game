@@ -137,6 +137,8 @@ var b_track: Array = []
 
 
 func _initialize() -> void:
+	if not CharacterModel.require_rigged(self, ["josuke", "dio"]):
+		return
 	world = Node3D.new()
 	root.add_child(world)
 	_build_stage()

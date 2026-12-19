@@ -77,3 +77,8 @@
 - 2026-12-18 front kick rebuilt from mocap (Elijah: "looking weird, doesn't follow mocap"). The old keys were hand-made and leaned 9° forward with a locked knee; the mocap leans 35° back with a bent knee. Now plays CMU 135_04 (`front_kick_gut_135_04`): the kicking leg swings 12° lower about the hip (`lower` in library.json) so it lands at 1.04-1.06 m (gut), cut at the re-chamber (frame 840) since the take steps through, then eases back to the stance (`settle` 0.5 + one `settle_keys` key lifting the foot so it doesn't drag). Round kick's speed curve and foot stop, generalised (`front_kick_*` tunables: 7 f wind-up, 2 f chamber, 4 f whip, 2 f hold, 5 f snap). Frame data unchanged (13/3/20). Lint: no clip findings (old kick: foot ~1000-2000 voxels into the defender). Left: the attacker's support foot skids ~0.3 m when the hit pushes the attacker back (same in the round kick and the old kick; the planted foot follows the body).
 
 - Token efficiency: CLAUDE.md has a Token Efficiency section; `tools/cloud_setup.sh` sets up Godot, models and import in one step (Godot cached in the shared project folder).
+
+## 2026-12-19: Claude-made models removed
+- Deleted built-in duelist_a/b (unrigged), their concept art and make_concepts.py. Host/client default to pack models josuke/dio; no pack means a placeholder capsule.
+- Clip tools refuse to film without rigged pack models (CharacterModel.require_rigged, clip.sh exit 3). fx_mannequin stays for effect-only mockups (combat_fx_clip); hamon_fx_clip shows the real characters, so it needs the pack too.
+- Builds without the pack (CI tag release) have no characters; release from the PC.

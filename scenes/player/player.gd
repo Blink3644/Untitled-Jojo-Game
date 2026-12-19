@@ -12,8 +12,8 @@ extends CharacterBody3D
 const HOST_COLOR: Color = Color(0.25, 0.45, 0.95)
 const CLIENT_COLOR: Color = Color(0.9, 0.3, 0.3)
 ## Voxel model per side when nobody picked one. Drop <id>.vox into user://characters/ to swap one (see CharacterModel).
-const HOST_MODEL_ID: String = "duelist_a"
-const CLIENT_MODEL_ID: String = "duelist_b"
+const HOST_MODEL_ID: String = "josuke"
+const CLIENT_MODEL_ID: String = "dio"
 ## The training dummy's player id. Real peer ids are random, so this one is just reserved.
 const DUMMY_ID: int = 999_999_999
 ## The CPU opponent's id (host-driven by CpuBrain, like the dummy, but it fights for real).

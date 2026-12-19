@@ -5,7 +5,7 @@ extends SceneTree
 ##
 ## Options:
 ##   --id <name>          save as user://characters/<name>.vox, so CharacterModel picks it up
-##                        (duelist_a = host, duelist_b = client). Default: the file's own name.
+##                        (josuke = host, dio = client). Default: the file's own name.
 ##   --out <path>         save somewhere else instead
 ##   --height <voxels>    feet-to-crown height, default 128 (64 = chunkier, cheaper). The in-game
 ##                        height stays about 1.9 m (a <name>.json beside the .vox holds the scale)
