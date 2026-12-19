@@ -1297,13 +1297,20 @@ func _kick_u(f: float) -> float:
 	var st: float = float(maxi(_p_startup, 1))
 	var hold: float = float(maxi(_p_active + _follow_frames(), 1))
 	var rest: float = maxf(float(_p_recovery - _follow_frames()), 1.0)
-	if _move_kind == "round_kick" or _move_kind == "front_kick":
+	if _snap_kick():
 		return _snap_kick_u(_move_kind, f, st, hold, rest)
 	if f < st:
 		return f / st
 	if f < st + hold:
 		return 1.0 + (f - st) / hold
 	return minf(2.0 + (f - st - hold) / rest, 3.0)
+
+
+## A kick with its own speed curve and foot stop (its <kick>_chamber_frames etc. tunables).
+func _snap_kick() -> bool:
+	if _move_kind == "round_kick":
+		return true
+	return (_move_kind == "front_kick" or _move_kind == "low_kick") and not _kick_keys().is_empty()
 
 
 ## A mocap kick's own speed curve (see round_kick_chamber_frames in the tuning; the
@@ -1317,10 +1324,16 @@ func _snap_kick_u(kick: String, f: float, st: float, hold: float, rest: float) -
 		var c0: float = minf(float(tuning.get(kick + "_chamber_frames")), st - 2.0)
 		var c1: float = minf(c0 + float(tuning.get(kick + "_chamber_hold")), st - 1.0)
 		if f < c0:
-			return f / c0 * chamber_u
+			# windup_ease < 1 front-loads the wind-up, so the chamber swing (the low kick's
+			# mocap foot is fastest there) doesn't outrun the whip.
+			var wind_p: float = float(tuning.get(kick + "_windup_ease")) if kick + "_windup_ease" in tuning else 1.0
+			return pow(f / c0, wind_p) * chamber_u
 		if f < c1:
 			return lerpf(chamber_u, chamber_end_u, (f - c0) / (c1 - c0))
-		return lerpf(chamber_end_u, 1.0, (f - c1) / (st - c1))
+		# The whip into contact: whip_ease > 1 starts it slower and lands it faster (the
+		# low kick's mocap foot slows into full extension; this keeps it speeding up).
+		var ease_p: float = float(tuning.get(kick + "_whip_ease")) if kick + "_whip_ease" in tuning else 1.0
+		return lerpf(chamber_end_u, 1.0, pow((f - c1) / (st - c1), ease_p))
 	if f < st + hold:
 		return 1.0 + (f - st) / hold
 	var r: float = f - st - hold
@@ -1363,7 +1376,7 @@ func _apply_kick_keys(pose: Dictionary, keys: Array) -> void:
 	_hips_offset += _track_curve(times, hips_vals, u) as Vector3
 	_kick_heel = clampf((_track_curve(times, heel_vals, u) as Vector3).x, 0.0, 1.0)
 	_kick_turn = (_track_curve(times, turn_vals, u) as Vector3).x * mirror
-	if _move_kind == "round_kick" or _move_kind == "front_kick":
+	if _snap_kick():
 		_kick_pull(_move_kind, u)
 	if _move_kind == "round_kick":
 		# The kicking side's hand moves clear of the knee as it re-chambers.
@@ -1464,8 +1477,8 @@ func _is_kick() -> bool:
 func _follow_frames() -> int:
 	if _move_kind == "round_kick":
 		return tuning.round_kick_follow_frames
-	if _move_kind == "front_kick":
-		return tuning.front_kick_follow_frames
+	if _snap_kick():
+		return int(tuning.get(_move_kind + "_follow_frames"))
 	if _is_kick():
 		return tuning.kick_follow_frames
 	return tuning.heavy_follow_frames if _punch_heavy else tuning.follow_frames
@@ -1980,9 +1993,16 @@ func _plant_feet(dt: float, gait: float) -> void:
 			ft["planted"] = false
 			ft["step"] = -1.0
 			ft["w"] = maxf(0.0, float(ft["w"]) - t.release_rate * 2.0 * dt)
-			if float(ft["w"]) > 0.0:
-				var fkw: Vector3 = world * _in_rig(rig["foot_" + side]).origin
-				solves.append([side, to_rig * fkw.lerp(ft["lock"] as Vector3, float(ft["w"])), 0.0, float(ft["yaw"]) - root_yaw, 0.0])
+			var fkw: Vector3 = world * _in_rig(rig["foot_" + side]).origin
+			# A kick's track can swing the foot through the floor (a mocap kicker who winds
+			# up from another stance, the hips turning before the foot lifts): it stays on
+			# the ground there instead, sliding along it until the track lifts it.
+			var under: bool = _kick_exact and side == knee_leg and fkw.y < ground_y
+			if float(ft["w"]) > 0.0 or under:
+				var goal: Vector3 = fkw.lerp(ft["lock"] as Vector3, float(ft["w"]))
+				if under:
+					goal.y = ground_y
+				solves.append([side, to_rig * goal, 0.0, float(ft["yaw"]) - root_yaw, 0.0])
 			continue
 		var fk_rig: Vector3 = _in_rig(rig["foot_" + side]).origin
 		var fk: Vector3 = world * fk_rig

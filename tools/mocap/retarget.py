@@ -128,6 +128,35 @@ def _axis_angle(axis: np.ndarray, ang: float) -> np.ndarray:
     return np.eye(3) + math.sin(ang) * k + (1.0 - math.cos(ang)) * (k @ k)
 
 
+def mat_quat(m: np.ndarray) -> np.ndarray:
+    """Unit quaternion (w, x, y, z) of rotation matrix m (Shepperd: branch on the largest
+    diagonal term, so turns near 180 degrees keep the right signs)."""
+    tr = m[0, 0] + m[1, 1] + m[2, 2]
+    if tr > 0.0:
+        s = math.sqrt(tr + 1.0) * 2.0
+        q = [0.25 * s, (m[2, 1] - m[1, 2]) / s, (m[0, 2] - m[2, 0]) / s, (m[1, 0] - m[0, 1]) / s]
+    elif m[0, 0] > m[1, 1] and m[0, 0] > m[2, 2]:
+        s = math.sqrt(1.0 + m[0, 0] - m[1, 1] - m[2, 2]) * 2.0
+        q = [(m[2, 1] - m[1, 2]) / s, 0.25 * s, (m[0, 1] + m[1, 0]) / s, (m[0, 2] + m[2, 0]) / s]
+    elif m[1, 1] > m[2, 2]:
+        s = math.sqrt(1.0 + m[1, 1] - m[0, 0] - m[2, 2]) * 2.0
+        q = [(m[0, 2] - m[2, 0]) / s, (m[0, 1] + m[1, 0]) / s, 0.25 * s, (m[1, 2] + m[2, 1]) / s]
+    else:
+        s = math.sqrt(1.0 + m[2, 2] - m[0, 0] - m[1, 1]) * 2.0
+        q = [(m[1, 0] - m[0, 1]) / s, (m[0, 2] + m[2, 0]) / s, (m[1, 2] + m[2, 1]) / s, 0.25 * s]
+    q = np.array(q)
+    return q / np.linalg.norm(q)
+
+
+def quat_mat(q: np.ndarray) -> np.ndarray:
+    w, x, y, z = q
+    return np.array([
+        [1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
+        [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
+        [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)],
+    ])
+
+
 def yaw_rot(deg: float) -> np.ndarray:
     return bvh.axis_rot("Y", np.array([deg]))[0]
 
@@ -320,11 +349,12 @@ def rig_rest() -> dict[str, np.ndarray]:
 
 class Clip:
     def __init__(self, sk: bvh.Skeleton, frames: list[int], side: str, facing: str,
-                 mirror: bool, lower: float = 0.0) -> None:
+                 mirror: bool, lower: float = 0.0, smooth: int = 0) -> None:
         self.sk = sk
         self.frames = frames
         self.side = side
         self.mirror = mirror
+        self.smooth = smooth
         self.idx = np.arange(frames[0], frames[3] + 1)
         self.pos, self.rot = bvh.fk(sk, self.idx)
         self.rest = bvh.rest_positions(sk)
@@ -435,7 +465,32 @@ class Clip:
         for upper, lower, sign in (("arm_l", "forearm_l", 1.0), ("arm_r", "forearm_r", 1.0),
                                    ("leg_l", "shin_l", -1.0), ("leg_r", "shin_r", -1.0)):
             out[upper], out[lower] = self._solve_hinge(upper, lower, sign, out[upper], out[lower])
+            if self.smooth > 0:
+                out[upper], out[lower] = self._smooth_limb(out[upper], out[lower])
         return out
+
+    def _smooth_limb(self, g_up: np.ndarray, g_lo: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Averages an upper limb's rotation (quaternions) and its hinge angle over
+        self.smooth mocap frames each side, keeping the lower part a pure X turn. For a take
+        with noisy markers, where the hinge solve on a near-straight limb (whose bend
+        direction the markers barely define) jumps about from frame to frame."""
+        n = len(g_up)
+        loc = np.einsum("fji,fjk->fik", g_up, g_lo)  # lower part relative to upper: X turn
+        hinge = np.arctan2(loc[:, 2, 1], loc[:, 1, 1])
+        q = np.array([mat_quat(m) for m in g_up])
+        for f in range(1, n):
+            if float(np.dot(q[f], q[f - 1])) < 0.0:
+                q[f] = -q[f]
+        k = self.smooth
+        up = np.empty_like(g_up)
+        lo = np.empty_like(g_lo)
+        for f in range(n):
+            a, b = max(0, f - k), min(n, f + k + 1)
+            qm = q[a:b].sum(axis=0)
+            up[f] = quat_mat(qm / np.linalg.norm(qm))
+            hm = float(np.unwrap(hinge[a:b]).mean())
+            lo[f] = up[f] @ bvh.axis_rot("X", np.array([math.degrees(hm)]))[0]
+        return up, lo
 
     def _torso_frames(self) -> np.ndarray:
         j = self.sk.index
@@ -596,20 +651,31 @@ def stance_pose() -> dict[str, np.ndarray]:
     return out
 
 
-def retime_u(frames: list[int], settle: float = 0.0) -> np.ndarray:
+def retime_u(frames: list[int], settle: float = 0.0, lead: float = 0.0) -> np.ndarray:
     """Track time u of every mocap frame from frames[0] to frames[3]. With settle > 0 the
     recovery frames end at u 3 - settle, leaving the rest of the recovery to ease back
-    into the stance (a clip cut mid-motion would otherwise pop to the stance at the end)."""
+    into the stance (a clip cut mid-motion would otherwise pop to the stance at the end).
+    lead does the same at the start: the startup frames begin at u lead."""
     a, b, c, d = frames
     out = []
     for f in range(a, d + 1):
         if f <= b:
-            out.append((f - a) / max(b - a, 1))
+            out.append(lead + (f - a) / max(b - a, 1) * (1.0 - lead))
         elif f <= c:
             out.append(1.0 + (f - b) / max(c - b, 1))
         else:
             out.append(2.0 + (f - c) / max(d - c, 1) * (1.0 - settle))
     return np.array(out)
+
+
+def window_w(uu: np.ndarray, fx: dict) -> np.ndarray:
+    """0..1 weight over track time: eases in over fx["in"] = [u0, u1], holds, and eases
+    out over fx["out"] = [u2, u3] (smoothstep both ways)."""
+    a0, a1 = fx["in"]
+    b0, b1 = fx["out"]
+    w_in = np.clip((uu - a0) / max(a1 - a0, 1e-6), 0.0, 1.0)
+    w_out = np.clip((uu - b0) / max(b1 - b0, 1e-6), 0.0, 1.0)
+    return (w_in * w_in * (3 - 2 * w_in)) * (1.0 - w_out * w_out * (3 - 2 * w_out))
 
 
 def build(spec: dict, bvh_path: str, args: argparse.Namespace) -> dict:
@@ -619,18 +685,44 @@ def build(spec: dict, bvh_path: str, args: argparse.Namespace) -> dict:
         raise SystemExit(f"{spec['name']}: frames {frames} must rise and fit in {len(sk.motion)} frames")
     side = spec.get("side", "r")
     clip = Clip(sk, frames, side, spec.get("facing", "pelvis"), mirror=(side == "l"),
-                lower=float(spec.get("lower", 0.0)))
+                lower=float(spec.get("lower", 0.0)), smooth=int(spec.get("smooth", 0)))
     parts = []
     for p in spec.get("parts", "all").split("+"):
         parts += GROUPS.get(p, [p])
     parts = [p for p in ORDER if p in parts]
     eul = clip.local_eulers()
+    # fixed: parts posed by hand instead, for a joint the take tracks badly (141_14's foot
+    # markers fold the foot onto the shin and spin it). {"pose": degrees, "in": [u0, u1],
+    # "out": [u2, u3]}: the stance pose until u0, easing to "pose" by u1, held, and back to
+    # the stance from u2 to u3 (track time u, see retime_u).
+    fixed = spec.get("fixed", {})
+    if fixed:
+        stance = stance_pose()
+        uu = retime_u(frames, float(spec.get("settle", 0.0)), float(spec.get("lead", 0.0)))
+        for p_, fx in fixed.items():
+            w = window_w(uu, fx)
+            base = stance.get(p_, np.zeros(3))
+            eul[p_] = base[None, :] + (np.asarray(fx["pose"], dtype=float) - base)[None, :] * w[:, None]
+    # offset: degrees added to a part over a window (same "in"/"out" easing as fixed), for a
+    # take that starts from another stance: 141_14's kicker starts turned ~55 deg from ours,
+    # so its foot skims the floor as it swings through; more knee early lifts it clear.
+    # A part may list several windows (lift on the way out and on the way back).
+    uu = retime_u(frames, float(spec.get("settle", 0.0)), float(spec.get("lead", 0.0)))
+    for p_, fxs in spec.get("offset", {}).items():
+        for fx in (fxs if isinstance(fxs, list) else [fxs]):
+            eul[p_] = eul[p_] + np.asarray(fx["pose"], dtype=float)[None, :] * window_w(uu, fx)[:, None]
+    # knee_lock: the most a knee may open (shin X, degrees, <= 0), for a take whose knee
+    # snaps past straight at full extension (the rig's knee would bend backwards).
+    if "knee_lock" in spec:
+        for p_ in ("shin_l", "shin_r"):
+            eul[p_][:, 0] = np.minimum(eul[p_][:, 0], float(spec["knee_lock"]))
     hips = clip.hips_offset()
     travel = float(spec.get("travel", args.travel))
     hips[:, 0] *= travel
     hips[:, 2] *= travel
     settle = float(spec.get("settle", 0.0))
-    u = retime_u(frames, settle)
+    lead = float(spec.get("lead", 0.0))
+    u = retime_u(frames, settle, lead)
 
     # Channels to thin together: every part's Euler degrees, hips (cm), heel, turn.
     chans = [eul[p] for p in parts]
@@ -643,6 +735,13 @@ def build(spec: dict, bvh_path: str, args: argparse.Namespace) -> dict:
         rise, yaw = clip.support_foot(support)
         heel = np.clip(rise / args.heel_lift, 0.0, 1.0)
         turn = yaw
+        # pivot: {"turn": degrees, "heel": 0..1, "in", "out"} added to the support foot,
+        # for a take whose kicker doesn't turn on the standing foot (141_14).
+        pv = spec.get("pivot")
+        if pv:
+            w = window_w(u, pv)
+            turn = turn + float(pv.get("turn", 0.0)) * w
+            heel = np.clip(heel + float(pv.get("heel", 0.0)) * w, 0.0, 1.0)
         chans.append(np.stack([heel * 20.0, turn, np.zeros_like(turn)], axis=1))
         tol.append(np.array([1.0, args.tolerance, 1.0]))
     vals = np.concatenate(chans, axis=1)
@@ -662,13 +761,20 @@ def build(spec: dict, bvh_path: str, args: argparse.Namespace) -> dict:
         if support:
             key["heel"] = round(float(heel[i]), 3)
             key["turn"] = round(float(turn[i]), 1)
-        first, last = n == 0, n == len(keep) - 1 and not settle
+        first, last = n == 0 and not lead, n == len(keep) - 1 and not settle
         if (first and ends in ("stance", "start")) or (last and ends in ("stance", "end")):
             key = {"u": key["u"], "pose": {}, "hips": np.zeros(3)}
             if support:
                 key["heel"] = 0.0
                 key["turn"] = 0.0
         keys.append(key)
+    if lead:
+        # The clip's first frame is a real key; the stance leads into it from u 0.
+        start = {"u": 0.0, "pose": {}, "hips": np.zeros(3)}
+        if support:
+            start["heel"] = 0.0
+            start["turn"] = 0.0
+        keys.insert(0, start)
     if settle:
         # The clip's last frame is a real key; the stance follows at the end of the recovery.
         # settle_keys shape the way there (a clip cut mid-motion, e.g. a kick that steps
