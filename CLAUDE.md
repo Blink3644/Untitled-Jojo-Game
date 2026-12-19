@@ -132,6 +132,7 @@ Film moves with one command instead of writing a one-off recorder:
 - Tunables: `data/`
 - Networking: `autoload/lobby.gd`
 - Design decisions: `docs/game-design.md`
+- Animation craft and checklist: `docs/animation-guide.md` (read it before adding or changing any pose, move, flinch or keyframe track)
 - Traits and Stand Awakening spec: `docs/stand-awakening.md` (read it when touching traits, dialogue requirements, Stands or respec)
 - Stand roster data: `docs/reference/stand-roster.md`; matching reference sim: `docs/reference/trait_sim/` (Python, for porting only)
 - Progress log: `docs/progress.md`
