@@ -20,11 +20,26 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	if OS.has_environment("DMG_ONLY"):
+		call(OS.get_environment("DMG_ONLY"))
+		print("voxel damage: %d failure(s)" % failures)
+		quit(1 if failures > 0 else 0)
+		return
 	_test_chips_capped()
 	_test_crush_small()
 	_test_cracks_organic()
 	_test_cracks_join()
 	_test_many_hits_one_spot()
+	_test_first_jab_no_chunk()
+	_test_breakout_real_voxels()
+	_test_walkable_hole(PackedFloat32Array([18.0]), "heavy")
+	_test_walkable_hole(PackedFloat32Array([6.0, 6.0, 10.0]), "jab combo")
+	_test_column_big_bite()
+	_test_split_is_mild()
+	_test_breakout_deterministic()
+	_test_no_breakout_anchored()
+	_test_thin_wall_punch()
+	_test_no_breakout_sagging()
 	print("voxel damage: %d failure(s)" % failures)
 	quit(1 if failures > 0 else 0)
 
@@ -198,4 +213,212 @@ func _test_many_hits_one_spot() -> void:
 	var one: float = 4.0 / 3.0 * PI * pow(r * (1.0 + t.carve_jag) / 0.05, 3.0)
 	check(crushed <= one * 1.5, "many hits: 20 hits crush %d voxels (one crater is about %d)" % [crushed, int(one)])
 	check(f1 >= f0 * 0.98, "many hits: stone past stress reach + a cell stays (%d of %d)" % [f1, f0])
+	s.queue_free()
+
+
+const STEP_UP: float = 0.35   # knee-high rubble a player steps over
+const CAPSULE_R: float = 0.4
+const CAPSULE_H: float = 1.8
+
+
+## A 0.6 m stone wall, 4 m wide and 3 m tall, standing on an anchored floor and held at
+## the top (like the hall's east wall under the sills). Front face at z = 0.5.
+func _wall06(depth: float = 0.6) -> VoxelGrid:
+	var g := VoxelGrid.new(Vector3i(96, 72, 32), 0.05, Vector3.ZERO)
+	g.fill_box(AABB(Vector3(0, 0, 0), Vector3(4.8, 0.2, 1.6)), &"stone", true)
+	g.fill_box(AABB(Vector3(0.4, 0.2, 0.5), Vector3(4.0, 3.0, depth)), &"stone")
+	g.anchor_box(AABB(Vector3(0.4, 3.15, 0.5), Vector3(4.0, 0.05, depth)))
+	return g
+
+
+## A bay: four 0.8 m stone columns 3 m tall carrying a 0.3 m slab.
+func _column_bay() -> VoxelGrid:
+	var g := VoxelGrid.new(Vector3i(96, 72, 96), 0.05, Vector3.ZERO)
+	g.fill_box(AABB(Vector3(0, 0, 0), Vector3(4.8, 0.2, 4.8)), &"stone", true)
+	for c: Vector3 in [Vector3(0.4, 0.2, 0.4), Vector3(3.6, 0.2, 0.4), Vector3(0.4, 0.2, 3.6), Vector3(3.6, 0.2, 3.6)]:
+		g.fill_box(AABB(c, Vector3(0.8, 3.0, 0.8)), &"stone")
+	g.fill_box(AABB(Vector3(0.2, 3.2, 0.2), Vector3(4.4, 0.3, 4.4)), &"stone")
+	return g
+
+
+## Applies a hit of `damage` at `at` pushing along `push`; returns its stats.
+func _hit(s: VoxelStructure, at: Vector3, damage: float, push: Vector3 = Vector3.BACK, quiet: bool = true) -> Dictionary:
+	var got: Array = []
+	var f := func(st: Dictionary) -> void: got.append(st)
+	s.applied.connect(f)
+	s.apply_command(s.make_carve(at, s.radius_for_damage(damage), push * 4.0, _seed), quiet)
+	_seed += 1
+	s.applied.disconnect(f)
+	s._spawn_pending(-1)
+	var out: Dictionary = {}
+	for st: Dictionary in got:
+		if st.get("cmd", "") == "carve" and out.is_empty():
+			out = st
+	return out
+
+
+func _test_first_jab_no_chunk() -> void:
+	var s := _make(_wall06())
+	var st: Dictionary = _hit(s, Vector3(2.4, 1.2, 0.5), 6.0)
+	check(int(st.get("opened", 0)) > 0, "first jab: it opens cracks (%d voxels)" % int(st.get("opened", 0)))
+	check(int(st.get("freed", -1)) == 0 and s.pieces.is_empty(), "first jab: no chunk breaks out yet (%d freed)" % int(st.get("freed", -1)))
+	s.queue_free()
+
+
+## Heavies on one spot until a chunk breaks out: it is made of the wall's own stone.
+func _test_breakout_real_voxels() -> void:
+	var g := _wall06()
+	var before: PackedByteArray = g.data.duplicate()
+	var s := _make(g)
+	var hits: int = 0
+	while s.pieces.is_empty() and hits < 8:
+		_hit(s, Vector3(2.4, 1.2, 0.5), 18.0)
+		hits += 1
+	var ok: bool = not s.pieces.is_empty()
+	var vox: int = 0
+	for p: VoxelPiece in s.pieces.values():
+		var pg: VoxelGrid = p.grid
+		for i: int in pg.data.size():
+			if pg.data[i] == 0:
+				continue
+			vox += 1
+			var w: Vector3i = g.to_voxel(pg.voxel_center(pg.coords(i)))
+			if not g.inside(w) or before[g.index(w.x, w.y, w.z)] == 0:
+				ok = false
+	check(ok, "breakout: %d hit(s) free %d piece(s), %d voxels, all stone that was in the wall" % [hits, s.pieces.size(), vox])
+	s.queue_free()
+
+
+## Solid wall voxels left where a player capsule would pass straight through the wall
+## at x (from knee height, over the floor rubble, to head height).
+func _capsule_blocked(g: VoxelGrid, x: float) -> int:
+	return _count(g, AABB(Vector3(x - CAPSULE_R, 0.2 + STEP_UP, 0.45), Vector3(CAPSULE_R * 2.0, CAPSULE_H - STEP_UP, 0.7)))
+
+
+func _test_walkable_hole(damages: PackedFloat32Array, what: String) -> void:
+	var s := _make(_wall06())
+	var full: int = _capsule_blocked(s.grid, 2.4)
+	var freed: int = 0
+	for d: float in damages:
+		freed += int(_hit(s, Vector3(2.4, 1.2, 0.5), d).get("freed", 0))
+	var left: int = _capsule_blocked(s.grid, 2.4)
+	# Organic crack borders leave a few small nubs at the hole's edge; a capsule slides
+	# past those. A wall slab or a lintel across the way would be far over 4%.
+	check(left <= full * 0.04, "walkable hole (%s): a player fits through (%d of %d voxels still in the way, max 4%%; %d freed, %d pieces)" % [what, left, full, freed, s.pieces.size()])
+	s.queue_free()
+
+
+## Solid voxels in a column's cross-section slice at height y (0.2 m thick).
+func _slice(g: VoxelGrid, y: float) -> int:
+	return _count(g, AABB(Vector3(0.4, y - 0.1, 0.4), Vector3(0.8, 0.2, 0.8)))
+
+
+func _test_column_big_bite() -> void:
+	for d: Array in [[[18.0], 0.2, "heavy"], [[6.0, 6.0, 10.0], 0.25, "jab combo"]]:
+		var s := _make(_column_bay())
+		var full: int = _slice(s.grid, 1.2)
+		for dmg: float in d[0]:
+			_hit(s, Vector3(0.8, 1.2, 0.4), dmg, Vector3.BACK)
+		var lost: float = 1.0 - _slice(s.grid, 1.2) / float(full)
+		check(lost >= float(d[1]), "column bite (%s): %d%% of the cross-section gone (min %d%%)" % [d[2], roundi(lost * 100), roundi(float(d[1]) * 100)])
+		s.queue_free()
+
+
+## Load-bearing stone is a bit tougher: the same heavy frees more of a free-standing wall
+## than of a loaded column, and load_toughness 1 removes that edge.
+func _test_split_is_mild() -> void:
+	var freed: Array = []
+	for lt: float in [-1.0, 1.0]:
+		var t := VoxelDestructionTuning.new()
+		if lt > 0.0:
+			t.load_toughness = lt
+		var w := _make(_wall06(), {}, t)
+		var c := _make(_column_bay(), {}, t)
+		var fw: int = int(_hit(w, Vector3(2.4, 1.2, 0.5), 18.0).get("freed", 0))
+		var fc: int = int(_hit(c, Vector3(0.8, 1.2, 0.4), 18.0, Vector3.BACK).get("freed", 0))
+		freed.append([fw, fc])
+		w.queue_free()
+		c.queue_free()
+	check(freed[0][0] >= freed[0][1] * 1.5, "split: a heavy frees %d voxels of a wall, %d of a loaded column (wall >= 1.5x)" % freed[0])
+	check(freed[1][1] > freed[0][1], "split: with load_toughness 1 the column loses more (%d vs %d)" % [freed[1][1], freed[0][1]])
+
+
+func _test_breakout_deterministic() -> void:
+	var a := _make(_wall06())
+	var b := _make(_wall06())
+	for k: int in 3:
+		var cmd: Array = a.make_carve(Vector3(1.6 + k * 0.6, 1.2, 0.5), a.radius_for_damage(18.0), Vector3.BACK * 4.0, 50 + k)
+		a.apply_command(cmd, false)
+		b.apply_command(cmd, true)
+	a.flush()
+	b.flush()
+	check(not a.pieces.is_empty() and a.checksum() == b.checksum(), "breakout: host and quiet replay match (%d pieces, %d vs %d)" % [a.pieces.size(), a.checksum(), b.checksum()])
+	a.queue_free()
+	b.queue_free()
+
+
+func _test_no_breakout_anchored() -> void:
+	var g := _wall06()
+	var s := _make(g)
+	var anch: int = 0
+	for i: int in g.data.size():
+		if g.anchor[i] and g.data[i] != 0:
+			anch += 1
+	for k: int in 4:
+		_hit(s, Vector3(0.2 + k * 0.05, 0.19, 0.3), 35.0, Vector3.DOWN)   # floor, at the grid edge
+	_hit(s, Vector3(4.79, 0.1, 1.59), 35.0, Vector3.DOWN)                 # grid corner
+	var left: int = 0
+	for i: int in g.data.size():
+		if g.anchor[i] and g.data[i] != 0:
+			left += 1
+	var crushed: int = anch - left
+	check(crushed < 400, "anchored: hits on the floor free no anchored stone (%d anchored voxels lost, only crush)" % crushed)
+	s.queue_free()
+
+
+func _test_thin_wall_punch() -> void:
+	var s := _make(_wall06(0.4))
+	_hit(s, Vector3(2.4, 1.2, 0.5), 70.0)
+	var spans: bool = false
+	var smallest: int = 1 << 30
+	for p: VoxelPiece in s.pieces.values():
+		var pg: VoxelGrid = p.grid
+		smallest = mini(smallest, pg.count_solid())
+		if pg.size.z * pg.voxel_size >= 0.35:
+			spans = true
+	check(spans, "thin wall: a 70 hit punches a chunk through its full depth (%d pieces)" % s.pieces.size())
+	check(s.pieces.is_empty() or smallest >= s.tuning.sliver_voxels, "thin wall: no piece under sliver size (smallest %d)" % smallest)
+	s.queue_free()
+
+
+## A hit on stone that is sagging (drawn dipped) cracks no chunk out of it: a piece would
+## pop out of place, and the hinged halves keep clean edges.
+func _test_no_breakout_sagging() -> void:
+	var t := VoxelDestructionTuning.new()
+	var cracks: float = t.stress_per_damage
+	t.crush_fraction = 1.0
+	t.stress_per_damage = 0.0
+	t.sag_hit_cap = 2
+	t.creep_rate = 0.0
+	t.sag_min_links = 4
+	var g := VoxelGrid.new(Vector3i(96, 72, 64), 0.05, Vector3.ZERO)
+	g.fill_box(AABB(Vector3(0, 0, 0), Vector3(4.8, 0.2, 3.2)), &"stone", true)
+	for c: Vector3 in [Vector3(0.4, 0, 0.4), Vector3(3.6, 0, 0.4), Vector3(0.4, 0, 2.4), Vector3(3.6, 0, 2.4)]:
+		g.fill_box(AABB(c, Vector3(0.4, 3.0, 0.4)), &"stone")
+	g.fill_box(AABB(Vector3(0.2, 3.0, 0.2), Vector3(4.4, 0.3, 2.8)), &"stone")
+	var s := _make(g, {}, t)
+	_seed = 1   # the same cut as test_voxel_sag (whether it sags or falls depends on it)
+	for k: int in 10:
+		for z: float in [0.45, 0.6, 0.75]:
+			var at := Vector3(0.6, 1.2 + (k % 2) * 0.1, z)
+			if s.sag_stage == 0 and s.touches(at, 0.3):
+				s.apply_command(s.make_carve(at, 0.3, Vector3.RIGHT, _seed), true)
+				_seed += 1
+				if OS.has_environment("DMG_DEBUG"):
+					print("  cut %s stage %d" % [at, s.sag_stage])
+	var sagging: bool = s.sag_stage > 0
+	t.crush_fraction = 0.33
+	t.stress_per_damage = cracks
+	var st: Dictionary = _hit(s, Vector3(0.9, 3.0, 0.9), 18.0, Vector3.UP)
+	check(sagging and int(st.get("freed", -1)) == 0, "sagging: a heavy under the dipping slab cracks no chunk out (stage %d, %d freed, %d opened)" % [s.sag_stage, int(st.get("freed", -1)), int(st.get("opened", 0))])
 	s.queue_free()

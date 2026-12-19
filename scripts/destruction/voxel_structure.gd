@@ -355,7 +355,8 @@ func _carve_work(job: Dictionary) -> void:
 		stats.removed = removed.size()
 		job.removed = removed
 		job.old = res.old
-		var cr: Dictionary = grid.crack(center, tuning.damage_for_radius(radius), tuning.crack_params(), tuning.toughness)
+		var cr: Dictionary = grid.crack(center, tuning.damage_for_radius(radius), tuning.crack_params(), tuning.toughness,
+				_tough_cells(center), strain.cdim, strain.cs)
 		var opened: PackedInt32Array = cr.opened
 		stats.opened = opened.size()
 		job.opened = opened
@@ -370,9 +371,10 @@ func _carve_work(job: Dictionary) -> void:
 		removed.append_array(opened)
 		strain.refresh(lo, hi)
 		_add_chunks(chunk_set, lo - Vector3i.ONE, hi + Vector3i.ONE)
+		_breakout(job, removed, push, chunk_set)
 	stats.strain_ms = 0.0
 	stats.islands_ms = 0.0
-	var count: int = 0
+	var count: int = int(stats.get("pieces", 0))
 	strain.begin_hit(ceili(tuning.sag_tear_radius / (strain.cs * grid.voxel_size)))
 	var policy: Dictionary = _creep_policy(float(cmd[6])) if creep else _sag_policy(center)
 	# Snap, cut loose, and look again: removing a piece can leave what is left
@@ -448,6 +450,107 @@ func _carve_work(job: Dictionary) -> void:
 	job.chunks = full
 	job.empty_chunks = empty
 	stats.data_ms = (Time.get_ticks_usec() - t0) / 1000.0
+
+
+## Per strain cell, how much tougher its stone is against cracks: load_toughness where
+## the cell carries something else (a slab, a beam), more than load_toughness_from times
+## the stone stacked straight above it; 1 where it only holds itself up (a wall, a free
+## column, a wall hung from its top). Only cells within stress reach of the hit.
+func _tough_cells(center: Vector3) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	if is_equal_approx(tuning.load_toughness, 1.0):
+		return out
+	out.resize(strain.ccount)
+	out.fill(1.0)
+	var cs: int = strain.cs
+	var reach: int = ceili(tuning.stress_reach / (grid.voxel_size * cs)) + 1
+	var c: Vector3i = grid.to_voxel(center) / cs
+	var lo: Vector3i = (c - Vector3i.ONE * reach).clamp(Vector3i.ZERO, strain.cdim - Vector3i.ONE)
+	var hi: Vector3i = (c + Vector3i.ONE * reach).clamp(Vector3i.ZERO, strain.cdim - Vector3i.ONE)
+	var cdy: int = strain.cdim.y
+	for z: int in range(lo.z, hi.z + 1):
+		for x: int in range(lo.x, hi.x + 1):
+			# Stone stacked straight above, from the top of the column of cells down.
+			var stack := PackedFloat32Array()
+			stack.resize(cdy + 1)
+			for y: int in range(cdy - 1, -1, -1):
+				var ci: int = strain.cell_index(Vector3i(x, y, z))
+				stack[y] = stack[y + 1] + strain.mass[ci] if strain.solid[ci] > 0 else 0.0
+			for y: int in range(lo.y, hi.y + 1):
+				var ci: int = strain.cell_index(Vector3i(x, y, z))
+				if strain.solid[ci] > 0 and strain.load[ci] - stack[y] > tuning.load_toughness_from * stack[y]:
+					out[ci] = tuning.load_toughness
+	return out
+
+
+## Chunk breakout: wherever this hit's crush and opened cracks finished cutting a part of
+## the stone free (it touches no anchored voxel and is no bigger than chunk_max_voxels),
+## that part leaves as a piece of the wall's own voxels, thrown along the hit. The crack
+## network decides how many; there is no count. Parts in a sagging zone stay (the dip is
+## drawn displaced, a piece would pop out of place).
+func _breakout(job: Dictionary, removed: PackedInt32Array, push: Vector3, chunk_set: Dictionary) -> void:
+	var stats: Dictionary = job.stats
+	stats.freed = 0
+	if removed.is_empty() or tuning.chunk_max_voxels <= 0:
+		return
+	if _mark.size() != grid.data.size():
+		_mark.resize(grid.data.size())
+	_mark.fill(0)
+	var sx: int = grid.size.x
+	var sy: int = grid.size.y
+	var sz: int = grid.size.z
+	var sxy: int = sx * sy
+	var parts: Array = []
+	for r: int in removed:
+		var rx: int = r % sx
+		var ry: int = (r / sx) % sy
+		var rz: int = r / sxy
+		for k: int in 6:
+			var s: int
+			match k:
+				0:
+					if rx + 1 >= sx: continue
+					s = r + 1
+				1:
+					if rx == 0: continue
+					s = r - 1
+				2:
+					if ry + 1 >= sy: continue
+					s = r + sx
+				3:
+					if ry == 0: continue
+					s = r - sx
+				4:
+					if rz + 1 >= sz: continue
+					s = r + sxy
+				_:
+					if rz == 0: continue
+					s = r - sxy
+			if grid.data[s] == 0 or _mark[s] != 0:
+				continue
+			var found: Array = _flood(s, tuning.chunk_max_voxels)
+			var visited: PackedInt32Array = found[0]
+			var supported: bool = found[1]
+			for j: int in visited:
+				_mark[j] = 2 if supported else 3
+			if supported:
+				continue
+			if sag_stage > 0 and _sag_zone.has_point(grid.voxel_center(grid.coords(visited[0]))):
+				continue
+			visited.sort()
+			parts.append(visited)
+	var count: int = 0
+	for part: PackedInt32Array in parts:
+		var isl: Dictionary = _island_info(part)
+		var np: Dictionary = _take_island(isl, push, count, int(job.budget))
+		np.lin = Vector3.ZERO if np.rubble else push * tuning.chunk_push
+		job.new_pieces.append(np)
+		stats.freed += part.size()
+		if not np.chips:
+			count += 1
+		_add_chunks(chunk_set, isl.lo - Vector3i.ONE, isl.hi + Vector3i.ONE)
+		strain.refresh(isl.lo, isl.hi)
+	stats.pieces = count
 
 
 ## Ragged break lines: every face where a loose part still touches material (where it
