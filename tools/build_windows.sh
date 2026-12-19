@@ -35,7 +35,14 @@ rm -rf "$OUT" && mkdir -p "$OUT"
 echo "== Importing project"
 "$GODOT" --headless --path "$ROOT" --import
 echo "== Running tests"
-"$GODOT" --headless --path "$ROOT" --script res://tests/run_tests.gd
+# A script that fails to compile can still end in "0 failed" (Godot retries the load once
+# the autoloads exist), so any SCRIPT ERROR stops the build too.
+TEST_LOG="$(mktemp)"
+"$GODOT" --headless --path "$ROOT" --script res://tests/run_tests.gd 2>&1 | tee "$TEST_LOG"
+if grep -q "SCRIPT ERROR" "$TEST_LOG"; then
+  echo "A script failed to compile while running the tests (see SCRIPT ERROR above)" >&2
+  exit 1
+fi
 echo "== Baking the network fingerprint"
 "$GODOT" --headless --path "$ROOT" --script res://tools/write_net_fingerprint.gd
 echo "== Exporting Windows build"

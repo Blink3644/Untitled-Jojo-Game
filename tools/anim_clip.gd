@@ -70,6 +70,8 @@ var pending_hits: Array = []  # [frame, who_hit, heavy, hitstop, blocked]
 
 
 func _initialize() -> void:
+	if not CharacterModel.require_rigged(self, ["josuke", "dio"]):
+		return
 	var w := Node3D.new()
 	root.add_child(w)
 	_build_stage(w)

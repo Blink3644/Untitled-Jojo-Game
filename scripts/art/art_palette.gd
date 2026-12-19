@@ -2,10 +2,10 @@ class_name ArtPalette
 extends RefCounted
 ## The "Gaslight" palette from docs/art-direction.md, as light / mid / dark ramps.
 ##
-## Mirrors the palette in docs/art/tools/make_concepts.py, in the same order, so a
+## This is now the only copy of the palette (make_concepts.py was removed). Keep the order so a
 ## material's .vox colour index is the same everywhere (entry i is index i + 1). A
 ## .vox stores each material's mid tone; the toon shader picks light / dark from the
-## ramp. Keep both lists in step when adding materials: append, never reorder.
+## ramp. Append new materials, never reorder.
 
 const MATERIALS: Array = [
 	["Skin warm", "#f2c7a5", "#d99a78", "#a86a55"],

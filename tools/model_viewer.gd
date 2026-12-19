@@ -64,7 +64,7 @@ func _refresh_list() -> void:
 
 func _show() -> void:
 	if ids.is_empty():
-		label.text = "No .vox models found in res://assets/characters or user://characters"
+		label.text = "No .vox models found in the character pack or user://characters"
 		return
 	model.model_id = ids[current]
 	model.reload()

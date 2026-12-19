@@ -74,7 +74,7 @@ All design decisions: `docs/game-design.md`, organized by milestone. Before star
 - Diagnose first, always: when something looks wrong, work out WHY, tell Elijah the diagnosis and the fix you'd make, then wait for his OK before changing anything.
 - Use installed skills wherever they fit: `godot-optimization` (perf, destruction), `systematic-debugging` (any bug), `code-review` (before a PR), `verification-before-completion` (before saying "done"). Starting a thread with the right skill named is part of the job.
 - Fresh threads: new work starts in a new thread with a short carried-over summary, not on top of a long one.
-- Reviews are lean: one half-speed clip plus one storyboard (key frames), numbers before renders. Onion skins are optional and never the main visual. Elijah often reviews on an iPhone, so keep images readable small.
+- Reviews are lean: one full-speed clip, one half-speed clip and one storyboard (key frames), numbers before renders. Onion skins are optional and never the main visual. Elijah often reviews on an iPhone, so keep images readable small.
 - Every move or animation change: read `docs/animation-guide.md` first, compare against mocap (`/mnt/project-files/mocap/README.md`), run the anim lint (`lint=1`), measure the real contact height with `tools/clip.sh`, and make the `hit_zones` tag and flinch match it. Report the numbers with the review. Animation takes several rounds, so catch problems before he sees it.
 - Learning rule: when a mistake or fix teaches something, add a row to the mistakes table in `docs/animation-guide.md` (or the relevant doc) before finishing the thread.
 - Destruction goal: procedural, emergent destruction like THE FINALS. Columns bow deep and crack realistically, driven by load and stress, never scripted.
@@ -91,7 +91,7 @@ All design decisions: `docs/game-design.md`, organized by milestone. Before star
 Elijah wants every session lean. Docs and tooling rules, not gameplay.
 - Start cloud sessions with `eval "$(tools/cloud_setup.sh)"` (Godot cached in `/mnt/project-files/cache/`, models staged, project imported once). Don't set these up by hand.
 - Numbers before pixels: run the headless tests, the `[contact]` check and `lint=1` first. Render only after they pass, and fix what they flag before showing anything.
-- One review = one half-speed clip + one storyboard. Skip full-speed, onion skins and extra variants unless asked. Look at the storyboard image once; open the video only if motion between key frames is in question.
+- One review = one full-speed clip + one half-speed clip + one storyboard (Elijah asked for full speed too, 2026-12-18). Skip onion skins and extra variants unless asked. Look at the storyboard image once; open the videos only if motion between key frames is in question.
 - Read line ranges (`Read` with offset/limit, or `grep -n` first), never whole big files. `docs/progress.md` and `docs/art-direction.md` are large: read the section you need.
 - Use agents for the grunt work: searches, file reads, log scans and render-and-measure loops (run clip, report `[contact]`/lint numbers) go to a cheaper subagent (`Explore`, or `model: haiku`/`sonnet`). Keep the main model for judging animation and design, and for deciding what to change. Give agents exact questions and ask for a short answer; skip them for work that takes one or two tool calls.
 - Character models are cached in `/mnt/project-files/art/models_anim_ready/characters_unzipped/` (josuke, dio; `characters_shoulderfix/` is the same plus PR 56's shoulder arms, use `cloud_setup.sh shoulderfix=1`). `cloud_setup.sh` copies them; never re-stage from the PC unless a model changed.
@@ -132,6 +132,7 @@ Film moves with one command instead of writing a one-off recorder:
 - Tunables: `data/`
 - Networking: `autoload/lobby.gd`
 - Design decisions: `docs/game-design.md`
+- Animation craft and checklist: `docs/animation-guide.md` (read it before adding or changing any pose, move, flinch or keyframe track)
 - Traits and Stand Awakening spec: `docs/stand-awakening.md` (read it when touching traits, dialogue requirements, Stands or respec)
 - Stand roster data: `docs/reference/stand-roster.md`; matching reference sim: `docs/reference/trait_sim/` (Python, for porting only)
 - Progress log: `docs/progress.md`

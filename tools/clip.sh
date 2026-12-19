@@ -56,7 +56,10 @@ for id in "$a" "$b"; do
 		mkdir -p "$chars"
 		cp -r "$src/$id".* "$src/${id}"_* "$chars/" 2>/dev/null || true
 	fi
-	[ -f "$chars/$id.vox" ] || echo "clip.sh: warning: no model '$id' in $chars (it will fall back)" >&2
+	if [ ! -f "$chars/$id.vox" ] || [ ! -d "$chars/${id}_parts" ]; then
+		echo "clip.sh: no character-pack model '$id' in $chars. There are no stand-in characters, so I won't film. Run: eval \"\$(tools/cloud_setup.sh)\"" >&2
+		exit 3
+	fi
 done
 
 # Import when the checkout is new or a script changed since (new class names, e.g. after

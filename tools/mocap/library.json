@@ -155,6 +155,113 @@
    "license": "cmu"
   },
   {
+   "name": "low_kick_141_14",
+   "category": "kicks",
+   "take": "141_14",
+   "license": "cmu",
+   "description": "Quick round kick, right leg, hip high (first kick of the take; it re-chambers and kicks again at frame 298). Lowered to the thigh for the game's low kick.",
+   "frames": [
+    222,
+    256,
+    262,
+    282
+   ],
+   "side": "r",
+   "support": "l",
+   "facing": "target:foot_r",
+   "move": "low_kick",
+   "max_keys": 40,
+   "fixed": {
+    "foot_r": {
+     "pose": [
+      -30,
+      0,
+      0
+     ],
+     "in": [
+      0.55,
+      0.85
+     ],
+     "out": [
+      2.0,
+      2.5
+     ]
+    }
+   },
+   "knee_lock": -3,
+   "lower": 10,
+   "smooth": 6,
+   "lead": 0.25,
+   "offset": {
+    "shin_r": {
+     "pose": [
+      -35,
+      0,
+      0
+     ],
+     "in": [
+      0.0,
+      0.25
+     ],
+     "out": [
+      0.45,
+      0.65
+     ]
+    },
+    "leg_r": {
+     "pose": [
+      -15,
+      40,
+      45
+     ],
+     "in": [
+      0.3,
+      0.75
+     ],
+     "out": [
+      2.3,
+      2.7
+     ]
+    }
+   },
+   "settle": 0.45,
+   "settle_keys": [
+    {
+     "u": 2.8,
+     "pose": {
+      "leg_r": [
+       15.0,
+       18,
+       6
+      ],
+      "shin_r": [
+       -60.0,
+       0,
+       0
+      ],
+      "foot_r": [
+       20,
+       0,
+       0
+      ]
+     },
+     "heel": 0.3
+    }
+   ],
+   "pivot": {
+    "turn": 60,
+    "heel": 0.3,
+    "in": [
+     0.3,
+     0.8
+    ],
+    "out": [
+     2.2,
+     2.8
+    ]
+   }
+  },
+  {
    "name": "side_kick_135_11",
    "category": "kicks",
    "take": "135_11",

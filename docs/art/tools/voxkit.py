@@ -5,7 +5,7 @@ models from capsules and boxes, renders them isometrically with posterized
 3-tone shading, manga ink outlines and halftone on shadow faces, and can export
 MagicaVoxel .vox files so the models can be opened, edited and later imported.
 
-Run with: python3 -I docs/art/tools/make_concepts.py
+(make_concepts.py was removed 2026-12-19; this kit has no runner now.)
 """
 from __future__ import annotations
 

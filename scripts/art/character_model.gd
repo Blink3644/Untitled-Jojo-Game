@@ -2,7 +2,7 @@ class_name CharacterModel
 extends MeshInstance3D
 ## Shows a character's voxel model, chosen by name. Swapping a model needs no code:
 ##
-## - Replace res://assets/characters/<model_id>.vox (ships with the game), or
+## - (No built-in characters ship any more; res://assets/characters/ is only a drop-in folder.)
 ## - drop <model_id>.vox into user://characters/ on any PC (wins over the built-in
 ##   one, no rebuild needed), or
 ## - put it in the character pack next to the game's .exe (wins over both; the build
@@ -16,7 +16,7 @@ extends MeshInstance3D
 const USER_DIR: String = "user://characters/"
 const RES_DIR: String = "res://assets/characters/"
 
-@export var model_id: String = "duelist_a":
+@export var model_id: String = "josuke":
 	set(value):
 		model_id = value
 		if is_inside_tree():
@@ -560,6 +560,21 @@ static func resolve_path(id: String) -> String:
 		if FileAccess.file_exists(p):
 			return p
 	return ""
+
+
+## Filming guard for the clip tools: every id must be a pack model with animation parts.
+## There are no built-in stand-in characters, so a tool that can't find the real ones stops
+## here instead of filming a frozen placeholder. Quits the tree with code 1 when one is missing.
+static func require_rigged(tree: SceneTree, ids: Array) -> bool:
+	var bad := PackedStringArray()
+	for id: Variant in ids:
+		if not has_rig(str(id)):
+			bad.append(str(id))
+	if bad.is_empty():
+		return true
+	push_error("Refusing to film: no animated pack model for %s. Stage the character pack (eval \"$(tools/cloud_setup.sh)\") or use the PC." % ", ".join(bad))
+	tree.quit(1)
+	return false
 
 
 ## Whether a model has animation parts (an <id>_parts set in its sidecar). Models without

@@ -391,6 +391,22 @@ extends Resource
 @export var front_kick_foot_reach: float = 1.1
 @export var front_kick_contact_depth: float = 0.18
 @export var front_kick_pull_max: float = 0.35
+## The low kick's (CMU 141_14 lowered to the thigh): the knee re-chambers at u 0.77 and
+## the whip opens it, so the curve is the same shape at its 10-frame startup.
+@export var low_kick_chamber_frames: int = 6
+@export var low_kick_chamber_hold: int = 1
+@export var low_kick_chamber_u: float = 0.72
+@export var low_kick_chamber_end_u: float = 0.78
+@export var low_kick_snap_frames: int = 4
+## Power on the whip into contact: 1 = even, above 1 = speeds up into the hit.
+@export var low_kick_whip_ease: float = 1.5
+## Power on the wind-up to the chamber: 1 = even, below 1 = fast start, slow into the chamber.
+@export var low_kick_windup_ease: float = 0.6
+@export var low_kick_snap_u: float = 0.55
+@export var low_kick_follow_frames: int = 1
+@export var low_kick_foot_reach: float = 1.1
+@export var low_kick_contact_depth: float = 0.18
+@export var low_kick_pull_max: float = 0.35
 ## Share of a kick's wind-up spent rising into the chamber (the rest is a slow creep).
 ## High, so the knee keeps travelling up instead of parking in the chamber.
 @export var kick_wind_share: float = 0.85
